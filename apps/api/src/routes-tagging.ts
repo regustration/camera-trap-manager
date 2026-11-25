@@ -1,0 +1,298 @@
+// Species list and event-level observations (Camtrap DP "observations"). Reading needs VIEWER,
+// changing anything needs EDITOR. Species must belong to the same project as the event they tag.
+import type { PrismaClient } from "@ctm/db";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+
+const OBSERVATION_TYPES = ["animal", "human", "vehicle", "blank", "unknown", "unclassified"] as const;
+
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((s) => (s === "" ? null : s))
+    .nullable()
+    .optional();
+
+const speciesBody = z.object({
+  commonName: z.string().trim().min(1).max(100),
+  scientificName: text(200),
+});
+
+const observationBody = z.object({
+  type: z.enum(OBSERVATION_TYPES).default("animal"),
+  speciesId: z.uuid().nullable().optional(),
+  count: z.number().int().min(1).max(9999).nullable().optional(),
+  lifeStage: z.enum(["adult", "subadult", "juvenile"]).nullable().optional(),
+  sex: z.enum(["female", "male"]).nullable().optional(),
+  behavior: text(200),
+  comments: text(1000),
+});
+type ObservationInput = z.infer<typeof observationBody>;
+
+/** Business rules shared by create and update. Returns an error message or the normalized fields. */
+function normalize(b: ObservationInput): { error: string } | { data: Record<string, unknown> } {
+  if (b.type === "animal") {
+    if (!b.speciesId) return { error: "動物必須選擇物種" };
+    return {
+      data: {
+        observationType: "animal",
+        speciesId: b.speciesId,
+        count: b.count ?? 1,
+        lifeStage: b.lifeStage ?? null,
+        sex: b.sex ?? null,
+        behavior: b.behavior ?? null,
+        comments: b.comments ?? null,
+      },
+    };
+  }
+  if (b.speciesId) return { error: "只有「動物」可以指定物種" };
+  return {
+    data: {
+      observationType: b.type,
+      speciesId: null,
+      count: b.count ?? null,
+      lifeStage: null,
+      sex: null,
+      behavior: null,
+      comments: b.comments ?? null,
+    },
+  };
+}
+
+export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient) {
+  const audit = (userId: string, action: string, entityId: string, detail?: object) =>
+    prisma.auditLog.create({ data: { userId, action, entity: "Observation", entityId, detail } });
+
+  // ------------------------------------------------------------------ species
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/species", async (req, reply) => {
+    if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
+    const rows = await prisma.species.findMany({
+      where: { projectId: req.params.id },
+      orderBy: { commonName: "asc" },
+      include: { _count: { select: { observations: true } } },
+    });
+    return rows.map((s) => ({
+      id: s.id,
+      commonName: s.commonName,
+      scientificName: s.scientificName,
+      usageCount: s._count.observations,
+    }));
+  });
+
+  app.post<{ Params: { id: string } }>("/api/projects/:id/species", async (req, reply) => {
+    const who = await authorize(prisma, req, reply, req.params.id, "EDITOR");
+    if (!who) return reply;
+    const parsed = speciesBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請輸入物種名稱" });
+    const dup = await prisma.species.findUnique({
+      where: { projectId_commonName: { projectId: req.params.id, commonName: parsed.data.commonName } },
+    });
+    if (dup) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
+    const s = await prisma.species.create({
+      data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null },
+    });
+    await audit(who.userId, "species.create", s.id, { projectId: req.params.id, name: s.commonName });
+    return reply.code(201).send({ id: s.id, commonName: s.commonName, scientificName: s.scientificName, usageCount: 0 });
+  });
+
+  const loadSpecies = (id: string) => prisma.species.findUnique({ where: { id } });
+
+  app.patch<{ Params: { id: string } }>("/api/species/:id", async (req, reply) => {
+    const sp = await loadSpecies(req.params.id);
+    const who = await authorize(prisma, req, reply, sp?.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = speciesBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請輸入物種名稱" });
+    const clash = await prisma.species.findFirst({
+      where: { projectId: sp!.projectId, commonName: parsed.data.commonName, id: { not: sp!.id } },
+    });
+    if (clash) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
+    await prisma.species.update({
+      where: { id: sp!.id },
+      data: { commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null },
+    });
+    await audit(who.userId, "species.update", sp!.id, { name: parsed.data.commonName });
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/species/:id", async (req, reply) => {
+    const sp = await loadSpecies(req.params.id);
+    const who = await authorize(prisma, req, reply, sp?.projectId, "EDITOR");
+    if (!who) return reply;
+    const used = await prisma.observation.count({ where: { speciesId: sp!.id } });
+    if (used > 0) return reply.code(409).send({ error: "in_use", message: `這個物種已被 ${used} 筆觀察紀錄使用，無法刪除` });
+    await prisma.species.delete({ where: { id: sp!.id } });
+    await audit(who.userId, "species.delete", sp!.id, { name: sp!.commonName });
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------ events + observations
+
+  const observationView = (o: {
+    id: string;
+    observationType: string;
+    speciesId: string | null;
+    count: number | null;
+    lifeStage: string | null;
+    sex: string | null;
+    behavior: string | null;
+    comments: string | null;
+    updatedAt: Date;
+    species: { commonName: string; scientificName: string | null } | null;
+    createdBy: { name: string | null; email: string } | null;
+  }) => ({
+    id: o.id,
+    type: o.observationType,
+    speciesId: o.speciesId,
+    speciesName: o.species?.commonName ?? null,
+    scientificName: o.species?.scientificName ?? null,
+    count: o.count,
+    lifeStage: o.lifeStage,
+    sex: o.sex,
+    behavior: o.behavior,
+    comments: o.comments,
+    updatedAt: o.updatedAt,
+    taggedBy: o.createdBy ? (o.createdBy.name ?? o.createdBy.email) : null,
+  });
+  const obsInclude = {
+    species: { select: { commonName: true, scientificName: true } },
+    createdBy: { select: { name: true, email: true } },
+  } as const;
+
+  app.get<{ Params: { id: string } }>("/api/deployments/:id/events", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id } });
+    if (!(await authorize(prisma, req, reply, dep?.projectId, "VIEWER"))) return reply;
+    const events = await prisma.event.findMany({
+      where: { deploymentId: dep!.id },
+      orderBy: { startAt: "asc" },
+      include: {
+        media: {
+          where: { deletedAt: null },
+          orderBy: { takenAt: "asc" },
+          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true },
+        },
+        observations: { orderBy: { createdAt: "asc" }, include: obsInclude },
+      },
+    });
+    return {
+      timezone: dep!.timezone,
+      events: events.map((e) => ({
+        id: e.id,
+        startAt: e.startAt,
+        endAt: e.endAt,
+        media: e.media.map((m) => ({
+          id: m.id,
+          filename: m.originalFilename,
+          type: m.type,
+          hasThumb: m.thumbPath !== null,
+          hasProxy: m.proxyPath !== null,
+          durationSec: m.durationSec,
+        })),
+        observations: e.observations.map(observationView),
+      })),
+    };
+  });
+
+  const loadEvent = (id: string) =>
+    prisma.event.findUnique({ where: { id }, include: { deployment: { select: { projectId: true } } } });
+
+  /** Species ids must belong to the project (never trust an id from the client). */
+  async function speciesProblem(projectId: string, speciesId: string | null | undefined): Promise<string | null> {
+    if (!speciesId) return null;
+    const sp = await prisma.species.findUnique({ where: { id: speciesId } });
+    return sp && sp.projectId === projectId ? null : "找不到這個物種";
+  }
+
+  app.post<{ Params: { id: string } }>("/api/events/:id/observations", async (req, reply) => {
+    const ev = await loadEvent(req.params.id);
+    const who = await authorize(prisma, req, reply, ev?.deployment.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = observationBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "欄位不正確", issues: parsed.error.issues });
+    const rule = normalize(parsed.data);
+    if ("error" in rule) return reply.code(422).send({ error: "invalid_observation", message: rule.error });
+    const bad = await speciesProblem(ev!.deployment.projectId, parsed.data.speciesId);
+    if (bad) return reply.code(422).send({ error: "invalid_species", message: bad });
+
+    const o = await prisma.observation.create({
+      data: { ...rule.data, eventId: ev!.id, observationLevel: "event", classificationMethod: "human", createdById: who.userId },
+      include: obsInclude,
+    });
+    await audit(who.userId, "observation.create", o.id, { eventId: ev!.id, type: o.observationType });
+    return reply.code(201).send(observationView(o));
+  });
+
+  /**
+   * Mark many events as "no animal" at once (empty shots are usually the bulk of a card).
+   * Never overwrites someone's tagging: an event that already has anything other than the "unclassified"
+   * placeholder is skipped and reported. The placeholder itself is replaced, since "blank" is the answer to it.
+   */
+  app.post<{ Params: { id: string } }>("/api/deployments/:id/events/mark-blank", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
+    const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = z.object({ eventIds: z.array(z.uuid()).min(1).max(500) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請選擇 1 到 500 個事件" });
+    const ids = [...new Set(parsed.data.eventIds)];
+
+    const result = await prisma.$transaction(async (tx) => {
+      // Read inside the transaction: someone may have tagged an event a moment ago.
+      const events = await tx.event.findMany({
+        where: { id: { in: ids }, deploymentId: dep!.id }, // ids of other deployments are simply not found
+        select: { id: true, observations: { select: { observationType: true } } },
+      });
+      const todo = events.filter((e) => !e.observations.some((o) => o.observationType !== "unclassified")).map((e) => e.id);
+      if (todo.length) {
+        await tx.observation.deleteMany({ where: { eventId: { in: todo }, observationType: "unclassified" } });
+        await tx.observation.createMany({
+          data: todo.map((eventId) => ({
+            eventId,
+            observationType: "blank",
+            observationLevel: "event",
+            classificationMethod: "human",
+            createdById: who.userId,
+          })),
+        });
+      }
+      return { marked: todo.length, skipped: events.length - todo.length, notFound: ids.length - events.length, todo };
+    });
+    if (result.marked) await audit(who.userId, "observation.batch_blank", dep!.id, { count: result.marked, eventIds: result.todo });
+    const { todo: _todo, ...summary } = result;
+    return summary;
+  });
+
+  const loadObservation = (id: string) =>
+    prisma.observation.findUnique({
+      where: { id },
+      include: { event: { include: { deployment: { select: { projectId: true } } } } },
+    });
+
+  app.patch<{ Params: { id: string } }>("/api/observations/:id", async (req, reply) => {
+    const ob = await loadObservation(req.params.id);
+    const who = await authorize(prisma, req, reply, ob?.event?.deployment.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = observationBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "欄位不正確", issues: parsed.error.issues });
+    const rule = normalize(parsed.data);
+    if ("error" in rule) return reply.code(422).send({ error: "invalid_observation", message: rule.error });
+    const bad = await speciesProblem(ob!.event!.deployment.projectId, parsed.data.speciesId);
+    if (bad) return reply.code(422).send({ error: "invalid_species", message: bad });
+
+    const o = await prisma.observation.update({ where: { id: ob!.id }, data: rule.data, include: obsInclude });
+    await audit(who.userId, "observation.update", o.id, { type: o.observationType });
+    return observationView(o);
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/observations/:id", async (req, reply) => {
+    const ob = await loadObservation(req.params.id);
+    const who = await authorize(prisma, req, reply, ob?.event?.deployment.projectId, "EDITOR");
+    if (!who) return reply;
+    await prisma.observation.delete({ where: { id: ob!.id } });
+    await audit(who.userId, "observation.delete", ob!.id, { eventId: ob!.eventId });
+    return { ok: true };
+  });
+}

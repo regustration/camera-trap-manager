@@ -1,0 +1,142 @@
+// Web upload import. The browser creates a batch, sends the files one request each (raw bytes, so a
+// 150 MB video never sits in memory and progress is easy), then closes the batch.
+// Needs EDITOR on the deployment's project.
+//
+//   POST /api/deployments/:id/import-batches                          -> { batchId }
+//   PUT  /api/import-batches/:id/files?name=<file name>&lastModified=<ms>   (body = file bytes)
+//   POST /api/import-batches/:id/finish                               -> { imported, suspect }
+import type { Storage } from "@ctm/core";
+import type { PrismaClient } from "@ctm/db";
+import type { FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform } from "node:stream";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+import { finishBatch, importFiles } from "./services/import.ts";
+
+export const ALLOWED_FILE = /\.(mp4|mov|avi|jpe?g)$/i;
+const DEFAULT_MAX_BYTES = 2 * 1024 ** 3;
+
+const fileQuery = z.object({
+  name: z.string().min(1).max(300),
+  lastModified: z.coerce.number().int().positive().optional(),
+});
+
+/** A file name from the browser, reduced to a plain base name (never a path). */
+export function safeName(raw: string): string | null {
+  const name = basename(raw.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").trim();
+  if (!name || name.startsWith(".") || name.length > 200) return null;
+  return name;
+}
+
+export function registerUploadRoutes(
+  app: FastifyInstance,
+  deps: { prisma: PrismaClient; storage: Storage },
+  opts: { maxBytes?: number; tmpRoot?: string } = {},
+) {
+  const { prisma } = deps;
+  const maxBytes = opts.maxBytes ?? (Number(process.env.UPLOAD_MAX_BYTES) || DEFAULT_MAX_BYTES);
+  const tmpRoot = opts.tmpRoot ?? tmpdir();
+
+  // Hand the raw request stream to the route instead of buffering it.
+  app.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
+
+  const audit = (userId: string, action: string, entityId: string, detail?: object) =>
+    prisma.auditLog.create({ data: { userId, action, entity: "ImportBatch", entityId, detail } });
+
+  app.post<{ Params: { id: string } }>("/api/deployments/:id/import-batches", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
+    const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
+    if (!who) return reply;
+    const batch = await prisma.importBatch.create({
+      data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB" },
+    });
+    await audit(who.userId, "import.start", batch.id, { deploymentId: dep!.id });
+    return reply.code(201).send({ batchId: batch.id });
+  });
+
+  async function loadBatch(id: string) {
+    const batch = await prisma.importBatch.findUnique({ where: { id }, include: { deployment: { select: { projectId: true } } } });
+    return { batch, projectId: batch?.deployment?.projectId };
+  }
+
+  // bodyLimit: Fastify checks Content-Length against it before our parser runs (default is only 1 MB).
+  app.put<{ Params: { id: string } }>("/api/import-batches/:id/files", { bodyLimit: maxBytes }, async (req, reply) => {
+    const { batch, projectId } = await loadBatch(req.params.id);
+    const who = await authorize(prisma, req, reply, projectId, "EDITOR");
+    if (!who) return reply;
+    if (batch!.status !== "UPLOADING") {
+      return reply.code(409).send({ error: "batch_closed", message: "這個匯入批次已經結束，請重新開始匯入" });
+    }
+    const q = fileQuery.safeParse(req.query);
+    const name = q.success ? safeName(q.data.name) : null;
+    if (!q.success || !name) return reply.code(400).send({ error: "invalid_name", message: "檔名不正確" });
+    if (!ALLOWED_FILE.test(name)) {
+      return reply.code(415).send({ error: "unsupported_type", message: "只支援 MP4、MOV、AVI、JPG 檔案" });
+    }
+    const declared = Number(req.headers["content-length"] ?? 0);
+    if (declared > maxBytes) return reply.code(413).send({ error: "too_large", message: "檔案太大" });
+    if (!(req.body && typeof (req.body as NodeJS.ReadableStream).pipe === "function")) {
+      return reply.code(415).send({ error: "invalid_body", message: "請以 application/octet-stream 傳送檔案內容" });
+    }
+
+    const dir = join(tmpRoot, `ctm-upload-${randomUUID()}`);
+    const path = join(dir, name);
+    try {
+      await mkdir(dir, { recursive: true });
+      let received = 0;
+      const limit = new Transform({
+        transform(chunk: Buffer, _enc, cb) {
+          received += chunk.length;
+          cb(received > maxBytes ? new Error("too_large") : null, chunk);
+        },
+      });
+      try {
+        await pipeline(req.body as NodeJS.ReadableStream, limit, createWriteStream(path));
+      } catch (e) {
+        const tooLarge = (e as Error).message === "too_large";
+        return reply
+          .code(tooLarge ? 413 : 400)
+          .send({ error: tooLarge ? "too_large" : "upload_interrupted", message: tooLarge ? "檔案太大" : "上傳中斷" });
+      }
+      if (received === 0) return reply.code(400).send({ error: "empty_file", message: "檔案是空的" });
+
+      // Keep the card's own modified time: it is one of the clocks the time checks compare.
+      if (q.data.lastModified) {
+        const t = new Date(q.data.lastModified);
+        await utimes(path, t, t);
+      }
+      const result = await importFiles(deps, {
+        deploymentId: batch!.deploymentId!,
+        uploadedById: who.userId,
+        paths: [path],
+        originalNames: { [path]: name },
+        batchId: batch!.id,
+        finalize: false,
+        source: "WEB",
+      });
+      const done = result.imported[0];
+      if (done) return { status: "imported" as const, mediaId: done.mediaId, timeStatus: done.timeStatus, issues: done.issues };
+      if (result.duplicates.length) return { status: "duplicate" as const };
+      // The raw reason names server paths and commands: keep it in the log, give the person a plain message.
+      req.log.warn({ file: name, reason: result.failed[0]?.error }, "upload import failed");
+      return { status: "failed" as const, error: "無法讀取這個檔案（可能不是有效的影片，或檔案已損毀）" };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/import-batches/:id/finish", async (req, reply) => {
+    const { batch, projectId } = await loadBatch(req.params.id);
+    const who = await authorize(prisma, req, reply, projectId, "EDITOR");
+    if (!who) return reply;
+    const summary = await finishBatch(prisma, batch!.id);
+    await audit(who.userId, "import.finish", batch!.id, summary);
+    return summary;
+  });
+}

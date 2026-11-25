@@ -1,0 +1,167 @@
+// Dev CLI (no auth yet):
+//   pnpm --filter @ctm/api cli seed-dev                 create demo user/project/camera/deployment, print ids
+//   pnpm --filter @ctm/api cli import <dir> <deploymentId> <userId>
+//   pnpm --filter @ctm/api cli list <deploymentId>
+import { LocalStorage } from "@ctm/core";
+import { createPrisma } from "@ctm/db";
+import { readdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { hashPassword, validatePassword } from "./auth/password.ts";
+import { importFiles } from "./services/import.ts";
+import { enqueueMissingDerived, jobSummary, requeueFailed } from "./services/jobs.ts";
+import { recomputeDeploymentTimes } from "./services/time.ts";
+
+const [cmd, ...args] = process.argv.slice(2);
+const prisma = createPrisma();
+const storage = new LocalStorage(process.env.STORAGE_DIR ?? resolve(process.cwd(), "../../.storage"));
+
+/** Password from CTM_PASSWORD (scripts) or a hidden terminal prompt. Never echoed, never logged. */
+async function readPassword(): Promise<string> {
+  const fromEnv = process.env.CTM_PASSWORD;
+  const pw =
+    fromEnv ??
+    (await new Promise<string>((done) => {
+      const prompt = "Password (hidden): ";
+      const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+      (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s) => {
+        if (s.includes(prompt)) process.stdout.write(s);
+      };
+      rl.question(prompt, (a) => {
+        rl.close();
+        process.stdout.write("\n");
+        done(a);
+      });
+    }));
+  const weak = validatePassword(pw);
+  if (weak) throw new Error(weak);
+  return pw;
+}
+
+async function createUser(email: string, name?: string) {
+  const addr = email.trim().toLowerCase();
+  if (await prisma.user.findUnique({ where: { email: addr } })) throw new Error(`User exists: ${addr} (use set-password)`);
+  // The very first account is the system administrator; otherwise nobody could manage accounts in the web UI.
+  const first = (await prisma.user.count({ where: { isSuperuser: true } })) === 0;
+  const user = await prisma.user.create({
+    data: { email: addr, name: name ?? null, passwordHash: await hashPassword(await readPassword()), isSuperuser: first },
+  });
+  console.log(`created ${user.email}${first ? " (system administrator: no one else had that role yet)" : ""}`);
+}
+
+async function setSuperuser(email: string, on: boolean) {
+  const addr = email.trim().toLowerCase();
+  const user = await prisma.user.findUnique({ where: { email: addr } });
+  if (!user) throw new Error(`No such user: ${addr}`);
+  await prisma.user.update({ where: { id: user.id }, data: { isSuperuser: on } });
+  console.log(`${addr} is ${on ? "now" : "no longer"} a system administrator`);
+}
+
+async function setPassword(email: string) {
+  const addr = email.trim().toLowerCase();
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: addr } });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(await readPassword()) } });
+  await prisma.session.deleteMany({ where: { userId: user.id } }); // force re-login everywhere
+  console.log(`password updated for ${addr}; existing sessions revoked`);
+}
+
+async function addMember(projectId: string, email: string, role: string) {
+  if (!["VIEWER", "EDITOR", "ADMIN"].includes(role)) throw new Error("role must be VIEWER | EDITOR | ADMIN");
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: email.trim().toLowerCase() } });
+  await prisma.projectMember.upsert({
+    where: { projectId_userId: { projectId, userId: user.id } },
+    update: { role: role as "VIEWER" | "EDITOR" | "ADMIN" },
+    create: { projectId, userId: user.id, role: role as "VIEWER" | "EDITOR" | "ADMIN" },
+  });
+  console.log(`${user.email} is now ${role} of ${projectId}`);
+}
+
+async function seedDev() {
+  // No usable password on purpose: run `pnpm cli set-password dev@example.com` to choose one.
+  const user = await prisma.user.upsert({
+    where: { email: "dev@example.com" },
+    update: {},
+    create: { email: "dev@example.com", name: "Dev", passwordHash: "!", isSuperuser: true },
+  });
+  const project =
+    (await prisma.project.findFirst({ where: { name: "Dev Project" } })) ??
+    (await prisma.project.create({ data: { name: "Dev Project" } }));
+  await prisma.projectMember.upsert({
+    where: { projectId_userId: { projectId: project.id, userId: user.id } },
+    update: {},
+    create: { projectId: project.id, userId: user.id, role: "ADMIN" },
+  });
+  const camera =
+    (await prisma.camera.findFirst({ where: { projectId: project.id, name: "dev-cam" } })) ??
+    (await prisma.camera.create({ data: { projectId: project.id, name: "dev-cam", brand: "BUSHNELL" } }));
+  const deployment =
+    (await prisma.deployment.findFirst({ where: { cameraId: camera.id } })) ??
+    (await prisma.deployment.create({
+      data: {
+        projectId: project.id,
+        cameraId: camera.id,
+        timezone: "Asia/Taipei",
+        deploymentStart: new Date("2026-07-01T00:00:00Z"),
+        deploymentEnd: new Date("2026-10-01T00:00:00Z"),
+      },
+    }));
+  console.log(JSON.stringify({ userId: user.id, projectId: project.id, deploymentId: deployment.id }, null, 2));
+}
+
+async function importDir(dir: string, deploymentId: string, userId: string) {
+  const names = (await readdir(dir)).filter((n) => /\.(mp4|mov|avi|jpe?g)$/i.test(n)).sort();
+  const res = await importFiles(
+    { prisma, storage },
+    { deploymentId, uploadedById: userId, paths: names.map((n) => join(dir, n)) },
+  );
+  console.log(JSON.stringify(res, null, 2));
+}
+
+async function list(deploymentId: string) {
+  const rows = await prisma.media.findMany({
+    where: { deploymentId },
+    orderBy: { takenAt: "asc" },
+    select: { originalFilename: true, takenAt: true, cameraTimeRaw: true, timeStatus: true, timeNote: true },
+  });
+  console.table(
+    rows.map((r) => ({
+      file: r.originalFilename,
+      raw: r.cameraTimeRaw.toISOString().slice(0, 19),
+      takenAtUtc: r.takenAt.toISOString().slice(0, 19),
+      status: r.timeStatus,
+      note: r.timeNote ?? "",
+    })),
+  );
+}
+
+try {
+  if (cmd === "seed-dev") await seedDev();
+  else if (cmd === "import" && args[0] && args[1] && args[2]) await importDir(resolve(args[0]), args[1], args[2]);
+  else if (cmd === "list" && args[0]) await list(args[0]);
+  else if (cmd === "create-user" && args[0]) await createUser(args[0], args[1]);
+  else if (cmd === "set-password" && args[0]) await setPassword(args[0]);
+  else if (cmd === "make-superuser" && args[0]) await setSuperuser(args[0], true);
+  else if (cmd === "remove-superuser" && args[0]) await setSuperuser(args[0], false);
+  else if (cmd === "add-member" && args[0] && args[1] && args[2]) await addMember(args[0], args[1], args[2]);
+  else if (cmd === "jobs") {
+    const s = await jobSummary(prisma);
+    console.table(s.counts);
+    if (s.failed.length) console.table(s.failed);
+  } else if (cmd === "enqueue-missing") {
+    console.log(`queued ${await enqueueMissingDerived(prisma, args[0])} job(s)`); // optional <deploymentId>
+  } else if (cmd === "requeue-failed") {
+    console.log(`requeued ${await requeueFailed(prisma)} failed job(s)`);
+  } else if (cmd === "recompute" && args[0]) {
+    // Re-derive takenAt/status/events from raw times + corrections (e.g. after the rules changed).
+    console.log(`recomputed ${await recomputeDeploymentTimes(prisma, args[0])} media`);
+  } else {
+    console.error(
+      "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
+        "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
+        "       jobs | enqueue-missing [deploymentId] | requeue-failed",
+    );
+    process.exitCode = 2;
+  }
+} finally {
+  await prisma.$disconnect();
+}

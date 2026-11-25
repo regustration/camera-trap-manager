@@ -1,0 +1,9 @@
+{
+  "name": "@ctm/pcloud",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "p0": "node --env-file=../../.env scripts/p0.mjs"
+  }
+}

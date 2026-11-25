@@ -1,0 +1,839 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { api, type EventRow, type Observation, type ObservationType, type Species } from "../api";
+import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
+import { chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../player";
+import { isTagged, keyCommand, quickSpecies } from "../tagging";
+
+const props = defineProps<{
+  event: EventRow;
+  species: Species[];
+  projectId: string;
+  tz: string;
+  /** The event the panel will move to after this one: its first clip is fetched in the background. */
+  nextEvent?: EventRow | null;
+  /** A viewer can watch and move between events but not tag. */
+  readonly?: boolean;
+}>();
+/**
+ * changed: something was saved, reload. With `advance` the event just got its first tag, so move on to the next
+ * untagged one; with `goto` show that event again (after an undo).
+ */
+const emit = defineEmits<{
+  close: [];
+  changed: [opts?: { advance?: boolean; goto?: string }];
+  go: [direction: "next" | "prev"];
+}>();
+
+const TYPES: ObservationType[] = ["animal", "blank", "human", "vehicle", "unknown", "unclassified"];
+const NEW = "__new";
+const PHOTO_MS = 2500; // a photo in a multi-clip event stays this long before the next clip
+
+const editingId = ref<string | null>(null); // null = adding
+const busy = ref(false);
+const error = ref<string | null>(null);
+const confirmDelete = ref<string | null>(null);
+
+const blankForm = () => ({
+  type: "animal" as ObservationType,
+  speciesId: "",
+  newCommonName: "",
+  newScientificName: "",
+  count: 1 as number | null,
+  lifeStage: "",
+  sex: "",
+  behavior: "",
+  comments: "",
+});
+const form = reactive(blankForm());
+
+const isAnimal = computed(() => form.type === "animal");
+const canSave = computed(() => {
+  if (!isAnimal.value) return true;
+  return form.speciesId === NEW ? form.newCommonName.trim() !== "" : form.speciesId !== "";
+});
+
+function startAdd() {
+  editingId.value = null;
+  Object.assign(form, blankForm());
+  error.value = null;
+}
+function startEdit(o: Observation) {
+  editingId.value = o.id;
+  Object.assign(form, {
+    type: o.type,
+    speciesId: o.speciesId ?? "",
+    newCommonName: "",
+    newScientificName: "",
+    count: o.count ?? 1,
+    lifeStage: o.lifeStage ?? "",
+    sex: o.sex ?? "",
+    behavior: o.behavior ?? "",
+    comments: o.comments ?? "",
+  });
+  error.value = null;
+}
+
+async function run(fn: () => Promise<void>) {
+  busy.value = true;
+  error.value = null;
+  try {
+    await fn();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+// ---------------------------------------------------------------- inline player
+const MUTE_KEY = "ctm.playerMuted";
+const clip = ref(0);
+const wantOriginal = ref(false);
+const muted = ref(localStorage.getItem(MUTE_KEY) !== "false"); // silent unless the person turned sound on
+const rate = ref(1);
+const playerError = ref<string | null>(null);
+const isFull = ref(false);
+const videoEl = ref<HTMLVideoElement | null>(null);
+const wrapEl = ref<HTMLDivElement | null>(null);
+let photoTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch(muted, (v) => {
+  localStorage.setItem(MUTE_KEY, String(v));
+  if (videoEl.value) videoEl.value.muted = v;
+});
+
+const clips = computed(() => props.event.media);
+const current = computed(() => clips.value[clip.value] ?? null);
+const kind = computed(() => (current.value ? chooseSource(current.value, wantOriginal.value) : null));
+const urlFor = (m: { id: string }, k: "image" | "proxy" | "original") => (k === "proxy" ? api.proxyUrl(m.id) : api.streamUrl(m.id));
+const src = computed(() => (current.value && kind.value ? urlFor(current.value, kind.value) : ""));
+const canToggleSource = computed(() => current.value?.type === "VIDEO" && current.value.hasProxy);
+const sourceLabel = computed(() =>
+  kind.value === "image" ? "相片" : kind.value === "proxy" ? "瀏覽版 720p" : current.value?.hasProxy === false ? "原始檔（瀏覽版還在處理）" : "原始檔",
+);
+
+// The next event's first clip, fetched in the background so that moving on starts playing at once. The server
+// marks the 720p copy cacheable for exactly this; the original is too big to prefetch.
+const preloadSrc = computed(() => {
+  const m = props.nextEvent?.media[0];
+  return m && m.type === "VIDEO" && m.hasProxy ? api.proxyUrl(m.id) : "";
+});
+
+// Switching between the small copy and the original keeps the moment you are looking at.
+let resumeAt: number | null = null;
+function setOriginal(on: boolean) {
+  resumeAt = videoEl.value && !videoEl.value.ended ? videoEl.value.currentTime : null;
+  wantOriginal.value = on;
+}
+
+/** The new <video> knows its length: apply the chosen speed and go back to where the previous source was. */
+function applyRate() {
+  const v = videoEl.value;
+  if (!v) return;
+  v.playbackRate = rate.value;
+  if (resumeAt !== null) {
+    v.currentTime = Math.min(resumeAt, Math.max(0, (v.duration || resumeAt) - 0.05));
+    resumeAt = null;
+  }
+}
+
+function onEnded() {
+  // single-clip events loop by themselves (the loop attribute); several clips play one after another, then round again
+  if (clips.value.length > 1) clip.value = nextClip(clip.value, clips.value.length);
+}
+
+function onVideoError() {
+  if (kind.value === "proxy") {
+    setOriginal(true); // the small copy would not load: try the original before giving up
+    playerError.value = "瀏覽版載入失敗，改播原始檔。";
+  } else playerError.value = "這支影片無法播放（可能還在上傳或檔案損毀）。可以按 C 換下一支。";
+}
+
+watch([clip, kind], () => {
+  clearTimeout(photoTimer);
+  if (kind.value === "image" && clips.value.length > 1) {
+    photoTimer = setTimeout(() => (clip.value = nextClip(clip.value, clips.value.length)), PHOTO_MS);
+  }
+});
+
+// A new event starts from its first clip with the small copy; speed and sound stay as the person set them.
+watch(
+  () => props.event.id,
+  () => {
+    clip.value = 0;
+    wantOriginal.value = false;
+    resumeAt = null;
+    playerError.value = null;
+  },
+);
+watch([clip, wantOriginal], () => (playerError.value = null));
+watch(clip, () => (resumeAt = null)); // another clip starts from its beginning
+
+function togglePlay() {
+  const v = videoEl.value;
+  if (!v) return;
+  if (v.paused) void v.play().catch(() => {});
+  else v.pause();
+}
+function stepFrame(direction: -1 | 1) {
+  const v = videoEl.value;
+  if (!v) return;
+  v.pause();
+  v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + direction * frameSeconds()));
+}
+function changeRate(direction: -1 | 1) {
+  rate.value = stepRate(rate.value, direction);
+  applyRate();
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void wrapEl.value?.requestFullscreen?.().catch(() => {});
+}
+const onFullscreenChange = () => (isFull.value = document.fullscreenElement === wrapEl.value);
+
+// ---------------------------------------------------------------- fast path: one key or click per event
+const AUTO_KEY = "ctm.autoAdvance";
+const autoAdvance = ref(localStorage.getItem(AUTO_KEY) !== "false"); // on unless the person turned it off
+watch(autoAdvance, (v) => localStorage.setItem(AUTO_KEY, String(v)));
+
+// The key order is fixed when the panel opens. Ranking by live usage would reshuffle after every tag, and "2"
+// would silently start meaning a different species mid-session. A species created meanwhile joins at the end.
+const keyOrder = quickSpecies(props.species).map((s) => s.id);
+const quick = computed(() => {
+  const byId = new Map(props.species.map((s) => [s.id, s]));
+  const ordered = keyOrder.map((id) => byId.get(id)).filter((s): s is Species => s !== undefined);
+  const extra = props.species.filter((s) => !keyOrder.includes(s.id));
+  return [...ordered, ...extra].slice(0, 9);
+});
+const tagged = computed(() => isTagged(props.event));
+const hasBlank = computed(() => props.event.observations.some((o) => o.type === "blank"));
+const flash = ref<string | null>(null);
+let lastQuick: { observationId: string; eventId: string; label: string } | null = null;
+
+const QUICK_TYPES = [
+  { type: "blank", key: "B" },
+  { type: "human", key: "H" },
+  { type: "vehicle", key: "V" },
+  { type: "unknown", key: "X" },
+] as const;
+
+/** A blank shot next to a recorded animal (or the reverse) contradicts itself, so the shortcut refuses. */
+const quickBlocked = (type: ObservationType) => (type === "blank" ? tagged.value : type === "animal" ? hasBlank.value : false);
+
+function quickTag(type: ObservationType, speciesId: string | null, label: string): Promise<void> {
+  if (busy.value || quickBlocked(type)) return Promise.resolve();
+  // A clicked button keeps the keyboard focus, and then Space would press it again instead of pausing the video.
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  const advance = !tagged.value && autoAdvance.value; // only the FIRST tag of an event moves on; a second species stays
+  const eventId = props.event.id;
+  return run(async () => {
+    const o = await api.addObservation(eventId, type === "animal" ? { type, speciesId, count: 1 } : { type });
+    lastQuick = { observationId: o.id, eventId, label };
+    flash.value = `已標記：${label}（按 Z 復原）`;
+    emit("changed", { advance });
+  });
+}
+const quickSpeciesTag = (s: Species) => quickTag("animal", s.id, s.commonName);
+const quickTypeTag = (type: ObservationType) => quickTag(type, null, OBS_TYPE_LABEL[type] ?? type);
+
+function undo(): Promise<void> {
+  const last = lastQuick;
+  if (!last || busy.value) return Promise.resolve();
+  lastQuick = null;
+  return run(async () => {
+    await api.deleteObservation(last.observationId);
+    flash.value = `已復原：${last.label}`;
+    emit("changed", { goto: last.eventId });
+  });
+}
+
+function onKey(e: KeyboardEvent) {
+  if (document.querySelector("dialog[open]")) return; // the video dialog has its own keys
+  const t = e.target as HTMLElement | null;
+  const cmd = keyCommand({
+    key: e.key,
+    ctrlKey: e.ctrlKey,
+    altKey: e.altKey,
+    metaKey: e.metaKey,
+    targetTag: t?.tagName,
+    editable: t?.isContentEditable,
+  });
+  if (!cmd) return;
+  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo")) return;
+  switch (cmd.kind) {
+    case "species": {
+      const s = quick.value[cmd.index];
+      if (!s) return;
+      e.preventDefault();
+      void quickSpeciesTag(s);
+      return;
+    }
+    case "type":
+      e.preventDefault();
+      void quickTypeTag(cmd.type);
+      return;
+    case "next":
+    case "prev":
+      e.preventDefault();
+      emit("go", cmd.kind);
+      return;
+    case "undo":
+      e.preventDefault();
+      void undo();
+      return;
+    case "close":
+      if (!document.fullscreenElement) emit("close"); // Esc leaves fullscreen first
+      return;
+    case "play":
+      e.preventDefault(); // otherwise Space scrolls the page
+      togglePlay();
+      return;
+    case "step":
+      e.preventDefault();
+      stepFrame(cmd.direction);
+      return;
+    case "rate":
+      e.preventDefault();
+      changeRate(cmd.direction);
+      return;
+    case "fullscreen":
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    case "original":
+      if (canToggleSource.value) setOriginal(!wantOriginal.value);
+      return;
+    case "mute":
+      muted.value = !muted.value;
+      return;
+    case "clip":
+      clip.value = nextClip(clip.value, clips.value.length);
+      return;
+  }
+}
+onMounted(() => {
+  window.addEventListener("keydown", onKey);
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKey);
+  document.removeEventListener("fullscreenchange", onFullscreenChange);
+  clearTimeout(photoTimer);
+});
+// One panel instance serves every event (no :key in the parent), so the last quick tag can still be undone after
+// moving on and its confirmation stays visible. Only what belongs to the previous event resets.
+watch(
+  () => props.event.id,
+  () => {
+    startAdd();
+    confirmDelete.value = null;
+  },
+);
+
+// ---------------------------------------------------------------- full form (several species, age, sex, notes…)
+function save() {
+  return run(async () => {
+    const advance = !tagged.value && autoAdvance.value && !editingId.value;
+    let speciesId: string | null = null;
+    if (isAnimal.value) {
+      if (form.speciesId === NEW) {
+        speciesId = (await api.addSpecies(props.projectId, form.newCommonName.trim(), form.newScientificName.trim())).id;
+      } else speciesId = form.speciesId;
+    }
+    const body = {
+      type: form.type,
+      speciesId,
+      count: isAnimal.value ? (form.count ?? 1) : null,
+      lifeStage: (isAnimal.value && form.lifeStage ? form.lifeStage : null) as Observation["lifeStage"],
+      sex: (isAnimal.value && form.sex ? form.sex : null) as Observation["sex"],
+      behavior: isAnimal.value ? form.behavior.trim() || null : null,
+      comments: form.comments.trim() || null,
+    };
+    if (editingId.value) await api.updateObservation(editingId.value, body);
+    else await api.addObservation(props.event.id, body);
+    flash.value = null;
+    startAdd();
+    emit("changed", { advance });
+  });
+}
+
+const remove = (o: Observation) =>
+  run(async () => {
+    confirmDelete.value = null;
+    await api.deleteObservation(o.id);
+    if (editingId.value === o.id) startAdd();
+    emit("changed");
+  });
+</script>
+
+<template>
+  <section class="panel" aria-label="標記事件">
+    <header>
+      <h2>標記事件</h2>
+      <button class="link" @click="emit('close')">關閉</button>
+    </header>
+    <p class="muted when">
+      {{ formatInstant(event.startAt, tz) }} ～ {{ formatInstant(event.endAt, tz) }}（{{ tz }}）· {{ event.media.length }} 個檔案
+      <span v-if="event.media[0]?.durationSec"> · 首支 {{ formatDuration(event.media[0].durationSec) }}</span>
+    </p>
+
+    <div class="layout">
+      <!-- ============================================== left: watch -->
+      <div class="watch">
+        <div ref="wrapEl" class="player" :class="{ full: isFull }">
+          <video
+            v-if="kind && kind !== 'image'"
+            :key="src"
+            ref="videoEl"
+            :src="src"
+            :muted="muted"
+            :loop="clips.length === 1"
+            autoplay
+            playsinline
+            controls
+            preload="auto"
+            @ended="onEnded"
+            @error="onVideoError"
+            @loadedmetadata="applyRate"
+          />
+          <img v-else-if="kind === 'image'" :key="src" :src="src" :alt="current?.filename" />
+          <p v-else class="none">這個事件沒有檔案可以播放。</p>
+
+          <div class="caption" aria-live="off">
+            <span v-if="current">{{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}</span>
+            <span v-if="playerError" class="warn">{{ playerError }}</span>
+            <span v-else-if="flash" class="done">{{ flash }}</span>
+          </div>
+          <!-- only visible in fullscreen, where the buttons beside the player are out of sight -->
+          <div class="legend" aria-hidden="true">
+            <span v-for="(s, i) in quick" :key="s.id"><kbd>{{ i + 1 }}</kbd>{{ s.commonName }}</span>
+            <span v-for="t in QUICK_TYPES" :key="t.type"><kbd>{{ t.key }}</kbd>{{ OBS_TYPE_LABEL[t.type] }}</span>
+            <span><kbd>Z</kbd>復原</span>
+            <span><kbd>N</kbd>下一個</span>
+          </div>
+        </div>
+
+        <div class="controls" role="toolbar" aria-label="播放控制">
+          <button type="button" title="播放／暫停（空白鍵）" :disabled="kind === 'image'" @click="togglePlay"><kbd>␣</kbd> 播放／暫停</button>
+          <button type="button" title="上一格（,）" :disabled="kind === 'image'" @click="stepFrame(-1)"><kbd>,</kbd></button>
+          <button type="button" title="下一格（.）" :disabled="kind === 'image'" @click="stepFrame(1)"><kbd>.</kbd></button>
+          <button type="button" title="慢一點（[）／快一點（]）" :disabled="kind === 'image'" @click="changeRate(1)">
+            <kbd>[ ]</kbd> {{ rate }}×
+          </button>
+          <button type="button" :aria-pressed="muted" title="靜音（M）" @click="muted = !muted"><kbd>M</kbd> {{ muted ? "靜音中" : "有聲音" }}</button>
+          <button type="button" :disabled="!canToggleSource" :aria-pressed="wantOriginal" title="切換瀏覽版／原始檔（O）" @click="setOriginal(!wantOriginal)">
+            <kbd>O</kbd> {{ wantOriginal ? "看原始檔" : "看瀏覽版" }}
+          </button>
+          <button type="button" title="全螢幕（F）：標記快捷鍵在全螢幕也能用" @click="toggleFullscreen"><kbd>F</kbd> 全螢幕</button>
+        </div>
+
+        <div v-if="clips.length > 1" class="clips" role="group" aria-label="這個事件的檔案">
+          <button
+            v-for="(m, i) in clips"
+            :key="m.id"
+            type="button"
+            class="clipbtn"
+            :class="{ on: i === clip }"
+            :aria-pressed="i === clip"
+            :aria-label="`第 ${i + 1} 支：${m.filename}`"
+            @click="clip = i"
+          >
+            <img v-if="m.hasThumb" :src="api.thumbUrl(m.id)" :alt="m.filename" width="112" height="63" />
+            <span v-else class="ph">{{ i + 1 }}</span>
+          </button>
+          <span class="muted small">按 <kbd>C</kbd> 換下一支</span>
+        </div>
+      </div>
+
+      <!-- ============================================== right: tag -->
+      <div class="tagging">
+        <div class="nav">
+          <button type="button" @click="emit('go', 'prev')">← 上一個事件</button>
+          <button type="button" @click="emit('go', 'next')">跳過，下一個未標記 →</button>
+          <label v-if="!readonly" class="auto">
+            <input v-model="autoAdvance" type="checkbox" />
+            標完自動跳到下一個未標記
+          </label>
+        </div>
+
+        <ul v-if="event.observations.length" class="list">
+          <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
+            <div>
+              <strong>{{ describeObservation(o) }}</strong>
+              <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
+              <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
+              <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
+            </div>
+            <div v-if="!readonly" class="end">
+              <template v-if="confirmDelete === o.id">
+                <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
+                <button class="link" @click="confirmDelete = null">取消</button>
+              </template>
+              <template v-else>
+                <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
+                <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
+              </template>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="muted">這個事件還沒有標記。</p>
+        <p v-if="readonly" class="muted small">你是檢視者，只能查看，不能標記。</p>
+
+        <section v-if="!readonly" class="quick" aria-label="快速標記">
+          <h3>快速標記 <span class="muted small">按一下，或按鍵盤上的鍵；數量記 1，要改年齡、性別、數量等請用下方表單</span></h3>
+          <div class="row">
+            <button
+              v-for="(s, i) in quick"
+              :key="s.id"
+              type="button"
+              :disabled="busy || hasBlank"
+              :title="hasBlank ? '這個事件已標為空拍' : ''"
+              @click="quickSpeciesTag(s)"
+            >
+              <kbd>{{ i + 1 }}</kbd> {{ s.commonName }}
+            </button>
+            <span v-if="!quick.length" class="muted small">還沒有物種：用下方表單新增第一個物種，之後這裡就會出現快速按鈕。</span>
+          </div>
+          <div class="row">
+            <button
+              v-for="t in QUICK_TYPES"
+              :key="t.type"
+              type="button"
+              :disabled="busy || quickBlocked(t.type)"
+              :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
+              @click="quickTypeTag(t.type)"
+            >
+              <kbd>{{ t.key }}</kbd> {{ OBS_TYPE_LABEL[t.type] }}
+            </button>
+            <button type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()"><kbd>Z</kbd> 復原</button>
+          </div>
+          <p class="muted small keys">← / → 或 P / N：上一個／下一個未標記　·　Esc：關閉　·　在輸入框裡打字時快捷鍵不會作用</p>
+          <p v-if="flash" class="ok" role="status">{{ flash }}</p>
+        </section>
+
+        <form v-if="!readonly" @submit.prevent="save">
+          <h3>{{ editingId ? "編輯標記" : "新增標記（完整表單）" }}</h3>
+          <div class="fields">
+            <label>
+              類型
+              <select v-model="form.type">
+                <option v-for="t in TYPES" :key="t" :value="t">{{ OBS_TYPE_LABEL[t] }}</option>
+              </select>
+            </label>
+
+            <template v-if="isAnimal">
+              <label>
+                物種
+                <select v-model="form.speciesId" required>
+                  <option value="" disabled>請選擇…</option>
+                  <option v-for="s in species" :key="s.id" :value="s.id">
+                    {{ s.commonName }}{{ s.scientificName ? `（${s.scientificName}）` : "" }}
+                  </option>
+                  <option :value="NEW">＋ 新增物種…</option>
+                </select>
+              </label>
+              <template v-if="form.speciesId === NEW">
+                <label>
+                  中文名稱
+                  <input v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌" />
+                </label>
+                <label>
+                  學名（匯出時需要）
+                  <input v-model="form.newScientificName" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi" />
+                </label>
+              </template>
+              <label class="narrow">
+                數量
+                <input v-model.number="form.count" type="number" min="1" max="9999" step="1" />
+              </label>
+              <label>
+                年齡階段
+                <select v-model="form.lifeStage">
+                  <option value="">未記錄</option>
+                  <option v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k">{{ label }}</option>
+                </select>
+              </label>
+              <label>
+                性別
+                <select v-model="form.sex">
+                  <option value="">未記錄</option>
+                  <option v-for="(label, k) in SEX_LABEL" :key="k" :value="k">{{ label }}</option>
+                </select>
+              </label>
+              <label class="wide">
+                行為
+                <input v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走" />
+              </label>
+            </template>
+
+            <label class="wide">
+              備註
+              <input v-model="form.comments" type="text" maxlength="1000" />
+            </label>
+          </div>
+
+          <p v-if="error" class="err" role="alert">{{ error }}</p>
+          <div class="actions">
+            <button class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
+            <button v-if="editingId" type="button" @click="startAdd">取消編輯</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- fetched in the background for the next event; never shown -->
+    <video v-if="preloadSrc" :key="preloadSrc" :src="preloadSrc" preload="auto" muted class="preload" aria-hidden="true" tabindex="-1" />
+  </section>
+</template>
+
+<style scoped>
+/* No frame: the opened event is the page itself, not a box on it. */
+.panel {
+  container-type: inline-size; /* the layout follows the panel's own width, not the window's */
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+h2,
+h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+h3 {
+  font-size: 0.95rem;
+  margin-bottom: 10px;
+}
+.when {
+  margin: 6px 0 12px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@container (max-width: 760px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+.watch {
+  position: sticky;
+  top: 8px; /* the player stays in view while the form on the right scrolls */
+}
+@container (max-width: 760px) {
+  .watch {
+    position: static;
+  }
+}
+.player {
+  position: relative;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  flex-direction: column;
+}
+.player video,
+.player img {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.none {
+  margin: auto;
+  color: #bbb;
+}
+.caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 4px 10px;
+  background: linear-gradient(rgb(0 0 0 / 0.65), transparent);
+  color: #eee;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+.caption .warn {
+  color: #ffd27a;
+}
+.caption .done {
+  color: #9be3b4;
+}
+.legend {
+  display: none;
+}
+.player.full {
+  aspect-ratio: auto;
+}
+.player.full .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 14px;
+  background: rgb(0 0 0 / 0.75);
+  color: #eee;
+  font-size: 1rem;
+}
+.player.full .legend kbd {
+  color: #ccc;
+  border-color: #666;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.clips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.clipbtn {
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #000;
+  width: 112px;
+  height: 63px;
+  line-height: 0;
+}
+.clipbtn.on {
+  border-color: var(--accent);
+}
+.clipbtn img {
+  width: 112px;
+  height: 63px;
+  object-fit: cover;
+  display: block;
+}
+.ph {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.preload {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.auto {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.list li:last-child {
+  border-bottom: none;
+}
+.list li.editing {
+  background: var(--corrected-bg);
+}
+.small {
+  font-size: 0.8rem;
+}
+.end {
+  white-space: nowrap;
+}
+.quick {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.quick h3 {
+  margin-bottom: 8px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.3em;
+  text-align: center;
+  padding: 0 4px;
+  margin-right: 4px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+.keys {
+  margin: 4px 0 0;
+}
+.ok {
+  color: var(--ok);
+  margin: 6px 0 0;
+}
+form {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+label.narrow input {
+  width: 6rem;
+}
+label.wide {
+  flex: 1 1 220px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.err {
+  color: var(--danger);
+}
+</style>

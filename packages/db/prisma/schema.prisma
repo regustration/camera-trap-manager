@@ -1,0 +1,393 @@
+// Camera trap manager schema.
+// Design rules:
+//  * pCloud path never contains time/camera info -> corrections only touch the DB.
+//  * Camera clock is a "wall clock" with no timezone. We store it as-is in
+//    cameraTimeRaw (a floating time kept in a UTC column), and derive takenAt (true UTC)
+//    from  cameraTimeRaw - deployment.timezone - appliedOffsetSec.
+//  * Columns named after Camtrap DP fields where practical (export = straight mapping).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum MediaType {
+  VIDEO
+  PHOTO
+}
+
+enum MediaStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum TimeStatus {
+  OK
+  SUSPECT
+  CORRECTED
+  MANUAL
+}
+
+enum TimeSource {
+  OCR_OVERLAY
+  CONTAINER
+  EXIF
+  FILE_MTIME
+  FILENAME
+  MANUAL
+}
+
+enum BatchStatus {
+  UPLOADING
+  PROCESSING
+  REVIEW
+  DONE
+}
+
+enum JobType {
+  PROBE
+  THUMBNAIL
+  PROXY
+  OCR_OVERLAY
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+model User {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  email        String           @unique
+  name         String?
+  passwordHash String // "scrypt$N$r$p$salt$hash"; "!" means no usable password yet
+  createdAt    DateTime         @default(now())
+  lastLoginAt  DateTime?
+  disabledAt   DateTime? // set => cannot log in, existing sessions rejected
+  isSuperuser  Boolean          @default(false) // system administrator: manages every account (not a project role)
+  sessions     Session[]
+  observations Observation[]
+  memberships  ProjectMember[]
+  batches      ImportBatch[]
+  corrections  TimeCorrection[]
+  auditLogs    AuditLog[]
+}
+
+// Server-side login session. The cookie carries a random token; only its sha256 is stored here,
+// so a database leak does not yield usable sessions.
+model Session {
+  id         String   @id // sha256 hex of the cookie token
+  userId     String   @db.Uuid
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime @default(now())
+  userAgent  String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Project {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime        @default(now())
+  members     ProjectMember[]
+  cameras     Camera[]
+  deployments Deployment[]
+  species     Species[]
+  tags        Tag[]
+  albums      Album[]
+}
+
+model ProjectMember {
+  projectId String  @db.Uuid
+  userId    String  @db.Uuid
+  role      Role    @default(VIEWER)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+}
+
+model Camera {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  projectId   String       @db.Uuid
+  name        String // human label, e.g. core-01
+  brand       String // BROWNING | BUSHNELL | ...
+  model       String?
+  serial      String?
+  // Text printed on the burned-in overlay (CORE_CAM / CAMERA1 / CAMERA06).
+  overlayName String?
+  note        String?
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deployments Deployment[]
+
+  @@index([projectId])
+}
+
+// One placement of one camera in the field (Camtrap DP: deployments).
+model Deployment {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  projectId             String           @db.Uuid
+  cameraId              String           @db.Uuid
+  locationName          String?
+  latitude              Float?
+  longitude             Float?
+  coordinateUncertainty Int?
+  cameraHeight          Float?
+  cameraTilt            Int?
+  detectionDistance     Float?
+  baitUse               Boolean?
+  habitat               String?
+  // IANA zone used to turn the camera wall clock into UTC, e.g. "Asia/Taipei".
+  timezone              String           @default("Asia/Taipei")
+  deploymentStart       DateTime?
+  deploymentEnd         DateTime?
+  note                  String?
+  project               Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  camera                Camera           @relation(fields: [cameraId], references: [id])
+  batches               ImportBatch[]
+  media                 Media[]
+  corrections           TimeCorrection[]
+  events                Event[]
+
+  @@index([projectId])
+  @@index([cameraId])
+}
+
+model ImportBatch {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  deploymentId String?     @db.Uuid // null until the user assigns it (inbox flow)
+  uploadedById String      @db.Uuid
+  status       BatchStatus @default(UPLOADING)
+  source       String      @default("WEB") // WEB | PCLOUD_INBOX
+  fileCount    Int         @default(0)
+  note         String?
+  createdAt    DateTime    @default(now())
+  deployment   Deployment? @relation(fields: [deploymentId], references: [id])
+  uploadedBy   User        @relation(fields: [uploadedById], references: [id])
+  media        Media[]
+}
+
+model Media {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  deploymentId String      @db.Uuid
+  batchId      String?     @db.Uuid
+  eventId      String?     @db.Uuid
+  type         MediaType
+  status       MediaStatus @default(PENDING)
+
+  // --- pCloud (path is derived from id only; never from time) ---
+  pcloudFileId BigInt?
+  pcloudPath   String?
+  proxyFileId  BigInt? // 720p H.264/AAC proxy for browsing
+  thumbFileId  BigInt?
+
+  // --- derived files (storage keys; id-only like originals) ---
+  thumbPath      String?
+  proxyPath      String?
+  proxyWidth     Int?
+  proxyHeight    Int?
+  proxySizeBytes BigInt?
+
+  // --- file facts ---
+  originalFilename String
+  sha256           String  @unique
+  sizeBytes        BigInt
+  mimeType         String?
+  width            Int?
+  height           Int?
+  fps              Float?
+  durationSec      Float?
+  videoCodec       String?
+  audioCodec       String?
+  probeJson        Json?
+
+  // --- time (see header comment) ---
+  cameraTimeRaw    DateTime // wall clock as recorded, stored as if UTC
+  cameraTimeSource TimeSource
+  fileMtime        DateTime?
+  containerTime    DateTime? // ffprobe creation_time (wall clock labelled Z by firmware)
+  overlayTime      DateTime? // OCR of burned-in strip, same floating convention
+  takenAt          DateTime // true UTC, used for sort/filter
+  appliedOffsetSec Int        @default(0)
+  timeStatus       TimeStatus @default(OK)
+  timeNote         String?
+
+  // --- overlay data (burned in the frame, not in metadata) ---
+  overlayCameraName String?
+  temperatureC      Float?
+  pressureInHg      Float?
+  moonPhase         String?
+  overlayText       String? // raw OCR text of the strip, kept to diagnose a wrong parse
+  overlayReadAt     DateTime? // set once the OCR job has run, even when nothing was readable
+  sequenceNumber    Int? // from filename (IMG_0053 -> 53, 07220012 -> 12)
+
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  deployment   Deployment    @relation(fields: [deploymentId], references: [id])
+  batch        ImportBatch?  @relation(fields: [batchId], references: [id])
+  event        Event?        @relation(fields: [eventId], references: [id])
+  jobs         Job[]
+  tags         MediaTag[]
+  albums       AlbumMedia[]
+  observations Observation[]
+
+  @@index([deploymentId, takenAt])
+  @@index([takenAt])
+  @@index([batchId])
+  @@index([timeStatus])
+}
+
+// A burst of media from one deployment close together in time (Camtrap DP: eventID).
+model Event {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  deploymentId String        @db.Uuid
+  startAt      DateTime
+  endAt        DateTime
+  deployment   Deployment    @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  media        Media[]
+  observations Observation[]
+
+  @@index([deploymentId, startAt])
+}
+
+// One user-applied clock fix for a set of media (usually a whole deployment or batch).
+model TimeCorrection {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  deploymentId   String     @db.Uuid
+  appliedById    String     @db.Uuid
+  offsetSec      Int // added to cameraTimeRaw
+  method         String // ANCHOR | SHIFT | RANGE | MANUAL
+  anchorMediaId  String?    @db.Uuid
+  anchorTrueTime DateTime? // the true wall-clock the user entered
+  scope          Json // { batchId?, mediaIds?, rawFrom?, rawTo? }
+  affectedCount  Int
+  reason         String?
+  revertedAt     DateTime?
+  createdAt      DateTime   @default(now())
+  deployment     Deployment @relation(fields: [deploymentId], references: [id])
+  appliedBy      User       @relation(fields: [appliedById], references: [id])
+
+  @@index([deploymentId])
+}
+
+model Species {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  projectId      String        @db.Uuid
+  scientificName String?
+  commonName     String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  observations   Observation[]
+
+  @@unique([projectId, commonName])
+}
+
+// Camtrap DP: observations.
+model Observation {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  eventId              String?  @db.Uuid
+  mediaId              String?  @db.Uuid
+  speciesId            String?  @db.Uuid
+  observationLevel     String   @default("event") // event | media
+  observationType      String   @default("animal") // animal | human | vehicle | blank | unknown | unclassified
+  count                Int?
+  lifeStage            String? // adult | subadult | juvenile (Camtrap DP); null = not recorded
+  sex                  String? // female | male; null = not recorded
+  behavior             String?
+  classificationMethod String   @default("human") // human | machine
+  classificationProb   Float?
+  comments             String?
+  createdById          String?  @db.Uuid
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @default(now()) @updatedAt
+  // Deleting an event removes its observations (rebuildEvents moves them first when events merge/split).
+  event                Event?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  media                Media?   @relation(fields: [mediaId], references: [id])
+  // A species still in use cannot be deleted.
+  species              Species? @relation(fields: [speciesId], references: [id], onDelete: Restrict)
+  createdBy            User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+}
+
+model Tag {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  projectId String     @db.Uuid
+  name      String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  media     MediaTag[]
+
+  @@unique([projectId, name])
+}
+
+model MediaTag {
+  mediaId String @db.Uuid
+  tagId   String @db.Uuid
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([mediaId, tagId])
+}
+
+model Album {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  projectId String       @db.Uuid
+  name      String
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  media     AlbumMedia[]
+}
+
+model AlbumMedia {
+  albumId String @db.Uuid
+  mediaId String @db.Uuid
+  album   Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, mediaId])
+}
+
+model Job {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  mediaId    String    @db.Uuid
+  type       JobType
+  status     JobStatus @default(QUEUED)
+  attempts   Int       @default(0)
+  error      String?
+  runAt      DateTime  @default(now()) // not claimed before this (retry backoff)
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime? // set when claimed; a RUNNING job with an old startedAt is considered stale
+  finishedAt DateTime?
+  media      Media     @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  detail    Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+}

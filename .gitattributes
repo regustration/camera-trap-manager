@@ -1,0 +1,7 @@
+# Consistent line endings across machines. Prisma checksums migration files, so CRLF vs LF would look like an edited migration.
+* text=auto eol=lf
+*.sql text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gz binary

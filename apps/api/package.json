@@ -1,0 +1,26 @@
+{
+  "name": "@ctm/api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "cli": "node --env-file=../../.env src/cli.ts",
+    "dev": "node --watch --env-file=../../.env src/main.ts",
+    "start": "node --env-file=../../.env src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ctm/core": "workspace:*",
+    "@ctm/db": "workspace:*",
+    "@fastify/cookie": "^11.1.5",
+    "fastify": "^5.12.8",
+    "fflate": "^0.8.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

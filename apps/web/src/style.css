@@ -1,0 +1,123 @@
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --text: #1c2420;
+  --muted: #66716b;
+  --line: #e1e5e1;
+  --accent: #2f6b4f;
+  --accent-text: #ffffff;
+  --ok: #2f6b4f;
+  --ok-bg: #e6f1ea;
+  --suspect: #a4400f;
+  --suspect-bg: #fbeadf;
+  --corrected: #1f5a99;
+  --corrected-bg: #e3eef9;
+  --warn: #7a6a1c;
+  --danger: #b3261e;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141815;
+    --surface: #1c221e;
+    --text: #e6ebe7;
+    --muted: #93a099;
+    --line: #2d362f;
+    --accent: #6fbf94;
+    --accent-text: #0f1a14;
+    --ok: #7fd0a3;
+    --ok-bg: #1d3328;
+    --suspect: #f0a572;
+    --suspect-bg: #3b2616;
+    --corrected: #8ebcf0;
+    --corrected-bg: #1b2c40;
+    --warn: #d6c56a;
+    --danger: #f2877f;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+}
+.muted {
+  color: var(--muted);
+}
+
+button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.link {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input,
+select {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.badge.OK {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.badge.SUSPECT {
+  color: var(--suspect);
+  background: var(--suspect-bg);
+}
+.badge.CORRECTED {
+  color: var(--corrected);
+  background: var(--corrected-bg);
+}

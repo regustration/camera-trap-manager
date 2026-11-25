@@ -1,0 +1,521 @@
+export type Role = "VIEWER" | "EDITOR" | "ADMIN";
+
+export interface MeResponse {
+  user: { id: string; email: string; name: string | null; isSuperuser: boolean };
+  projects: Array<{ id: string; name: string; description: string | null; role: Role }>;
+}
+
+export interface UserRow {
+  id: string;
+  email: string;
+  name: string | null;
+  createdAt: string;
+  lastLoginAt: string | null;
+  disabled: boolean;
+  isSuperuser: boolean;
+  /** false = account created without a password yet (cannot log in). */
+  hasPassword: boolean;
+  projects: Array<{ id: string; name: string; role: Role }>;
+}
+
+export interface Member {
+  userId: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  disabled: boolean;
+}
+
+export interface Camera {
+  id: string;
+  name: string;
+  brand: string;
+  model: string | null;
+  serial: string | null;
+  overlayName: string | null;
+  note: string | null;
+  deploymentCount: number;
+}
+
+export interface CameraInput {
+  name: string;
+  brand: string;
+  model?: string | null;
+  serial?: string | null;
+  overlayName?: string | null;
+  note?: string | null;
+}
+
+/** Everything the deployment form edits. Start/end are LOCAL wall-clock strings in `timezone`. */
+export interface DeploymentInput {
+  cameraId: string;
+  locationName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  coordinateUncertainty: number | null;
+  cameraHeight: number | null;
+  cameraTilt: number | null;
+  detectionDistance: number | null;
+  baitUse: boolean | null;
+  habitat: string | null;
+  timezone: string;
+  startLocal: string | null;
+  endLocal: string | null;
+  note: string | null;
+}
+
+export interface DeploymentSummary extends Omit<DeploymentInput, "startLocal" | "endLocal"> {
+  id: string;
+  projectId: string;
+  projectName: string;
+  /** The caller's role in this deployment's project. */
+  role: Role;
+  cameraName: string;
+  brand: string;
+  cameraModel: string | null;
+  /** The name the camera prints on its strip (e.g. CORE_CAM); null = not registered. */
+  cameraOverlayName: string | null;
+  startLocal: string | null;
+  endLocal: string | null;
+  deploymentStart: string | null;
+  deploymentEnd: string | null;
+  mediaCount: number;
+  suspectCount: number;
+  correctedCount: number;
+}
+
+export type TimeStatus = "OK" | "SUSPECT" | "CORRECTED";
+
+export interface MediaRow {
+  id: string;
+  originalFilename: string;
+  type: "VIDEO" | "PHOTO";
+  /** Camera wall clock as recorded (floating: read the UTC fields as-is). */
+  cameraTimeRaw: string;
+  /** Real instant. */
+  takenAt: string;
+  appliedOffsetSec: number;
+  timeStatus: TimeStatus;
+  timeNote: string | null;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  sizeBytes: number;
+  eventId: string | null;
+  sequenceNumber: number | null;
+  /** Derived-file processing: thumbnail + 720p proxy are made by the worker after import. */
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  hasThumb: boolean;
+  hasProxy: boolean;
+  proxyWidth: number | null;
+  proxyHeight: number | null;
+  proxySizeBytes: number | null;
+  overlay: OverlayInfo;
+}
+
+/** What the video dialog needs: both a table row and a search hit qualify. */
+export type PlayableMedia = Pick<
+  MediaRow,
+  "id" | "originalFilename" | "hasProxy" | "proxyHeight" | "proxySizeBytes" | "height" | "sizeBytes" | "status"
+>;
+
+export interface SearchFilters {
+  deployment?: string;
+  camera?: string;
+  /** Calendar days in each deployment's own timezone (YYYY-MM-DD). */
+  from?: string;
+  to?: string;
+  species?: string;
+  type?: ObservationType;
+  tagged?: "tagged" | "untagged";
+  status?: TimeStatus;
+  q?: string;
+  order?: "asc" | "desc";
+}
+
+export interface SearchItem extends PlayableMedia {
+  type: "VIDEO" | "PHOTO";
+  takenAt: string;
+  timeStatus: TimeStatus;
+  durationSec: number | null;
+  hasThumb: boolean;
+  deploymentId: string;
+  cameraName: string;
+  locationName: string | null;
+  timezone: string;
+  observations: Array<{ type: ObservationType; speciesName: string | null; count: number | null }>;
+}
+
+export interface StatsFilters {
+  from?: string;
+  to?: string;
+  deployment?: string;
+  /** Minutes within which records of one species at one deployment count as the same detection. */
+  gap?: number;
+}
+
+export interface SpeciesStat {
+  speciesId: string | null;
+  name: string;
+  scientificName: string | null;
+  events: number;
+  detections: number;
+  individuals: number;
+  deployments: number;
+  firstSeen: string;
+  lastSeen: string;
+  rai: number | null;
+  hourly: number[];
+}
+
+export interface DeploymentStat {
+  id: string;
+  cameraName: string;
+  locationName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  timezone: string;
+  cameraDays: number;
+  files: number;
+  events: number;
+  detections: number;
+  speciesCount: number;
+  rai: number | null;
+  top: Array<{ name: string; detections: number }>;
+}
+
+export interface ProjectStats {
+  independenceMin: number;
+  summary: {
+    deployments: number;
+    cameraDays: number;
+    files: number;
+    events: number;
+    taggedEvents: number;
+    untaggedEvents: number;
+    humanEvents: number;
+    vehicleEvents: number;
+    blankEvents: number;
+    speciesCount: number;
+    detections: number;
+    rai: number | null;
+  };
+  species: SpeciesStat[];
+  deployments: DeploymentStat[];
+  hourly: number[];
+  monthly: Array<{ month: string; detections: number }>;
+}
+
+export interface SearchResult {
+  total: number;
+  offset: number;
+  items: SearchItem[];
+}
+
+/** What the worker read off the burned-in strip. nameMatches null = cannot tell (not read yet / no name on the camera). */
+export interface OverlayInfo {
+  read: boolean;
+  cameraName: string | null;
+  temperatureC: number | null;
+  pressureInHg: number | null;
+  /** The camera clock as printed on the frame (floating, like cameraTimeRaw). */
+  time: string | null;
+  nameMatches: boolean | null;
+}
+
+export interface CorrectionRow {
+  id: string;
+  method: "ANCHOR" | "SHIFT" | "RANGE" | "MANUAL";
+  offsetSec: number;
+  scope: { rawFrom?: string | null; rawTo?: string | null };
+  anchorMediaId: string | null;
+  anchorTrueTime: string | null;
+  affectedCount: number;
+  reason: string | null;
+  createdAt: string;
+  revertedAt: string | null;
+}
+
+export interface PreviewResult {
+  method: string;
+  offsetSec: number;
+  rawFrom: string | null;
+  rawTo: string | null;
+  affected: Array<{ id: string; rawWall: string; beforeUtc: string; afterUtc: string }>;
+}
+
+export type CorrectionInput = {
+  method: "ANCHOR";
+  anchorId: string;
+  /** Floating wall clock as ISO with Z, e.g. 2026-07-15T08:00:00Z. */
+  trueWall: string;
+  spanDays?: number;
+};
+
+export interface Species {
+  id: string;
+  commonName: string;
+  scientificName: string | null;
+  usageCount: number;
+}
+
+export type ObservationType = "animal" | "human" | "vehicle" | "blank" | "unknown" | "unclassified";
+
+export interface Observation {
+  id: string;
+  type: ObservationType;
+  speciesId: string | null;
+  speciesName: string | null;
+  scientificName: string | null;
+  count: number | null;
+  lifeStage: "adult" | "subadult" | "juvenile" | null;
+  sex: "female" | "male" | null;
+  behavior: string | null;
+  comments: string | null;
+  updatedAt: string;
+  taggedBy: string | null;
+}
+
+export interface ObservationInput {
+  type: ObservationType;
+  speciesId?: string | null;
+  count?: number | null;
+  lifeStage?: Observation["lifeStage"];
+  sex?: Observation["sex"];
+  behavior?: string | null;
+  comments?: string | null;
+}
+
+export interface EventRow {
+  id: string;
+  startAt: string;
+  endAt: string;
+  media: Array<{
+    id: string;
+    filename: string;
+    type: "VIDEO" | "PHOTO";
+    hasThumb: boolean;
+    /** The 720p copy exists; otherwise the player falls back to the (large) original. */
+    hasProxy: boolean;
+    durationSec: number | null;
+  }>;
+  observations: Observation[];
+}
+
+export interface ExportOptions {
+  deploymentIds?: string[];
+  title?: string;
+  description?: string;
+  contributors?: Array<{ title: string; role?: string; organization?: string }>;
+  samplingDesign?: string;
+  licenses?: Array<{ scope: "data" | "media"; name: string }>;
+  includeUnclassified?: boolean;
+}
+
+export interface ExportIssue {
+  level: "error" | "warning";
+  where: string;
+  message: string;
+  row?: number;
+  field?: string;
+}
+
+export interface ExportCheck {
+  ok: boolean;
+  counts: { deployments: number; media: number; observations: number; events: number };
+  issues: ExportIssue[];
+}
+
+export class ApiError extends Error {
+  /** Extra detail some errors carry (e.g. export problems). */
+  issues?: ExportIssue[];
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Called when a request that needs a session comes back 401 (expired or signed out elsewhere).
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    credentials: "same-origin",
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  const text = await res.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    // Wrong credentials on the login form are a normal 401, not an expired session.
+    if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/me") onUnauthorized();
+    throw new ApiError(res.status, body?.message ?? body?.error ?? `HTTP ${res.status}`);
+  }
+  return body as T;
+}
+
+/** POST JSON, expect a file back. Errors come back as JSON like everywhere else. */
+async function download(path: string, body: unknown): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized();
+    const err = await res.json().catch(() => null);
+    const e = new ApiError(res.status, err?.message ?? `HTTP ${res.status}`);
+    e.issues = err?.issues;
+    throw e;
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const plain = /filename="([^"]+)"/i.exec(disposition)?.[1];
+  return { blob: await res.blob(), filename: star ? decodeURIComponent(star) : (plain ?? "download.zip") };
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+export type UploadResult =
+  | { status: "imported"; mediaId: string; timeStatus: string; issues: string[] }
+  | { status: "duplicate" }
+  | { status: "failed"; error: string };
+
+/**
+ * Send one file as raw bytes. XMLHttpRequest rather than fetch because only XHR reports upload progress.
+ * `signal` aborts the request (used by the cancel button).
+ */
+function uploadFile(
+  batchId: string,
+  file: File,
+  onProgress: (sent: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<UploadResult> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const qs = new URLSearchParams({ name: file.name, lastModified: String(file.lastModified) });
+    xhr.open("PUT", `/api/import-batches/${batchId}/files?${qs}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total);
+    xhr.onload = () => {
+      let body: { message?: string; error?: string } | UploadResult | null = null;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        body = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body as UploadResult);
+      if (xhr.status === 401) onUnauthorized();
+      const msg = (body as { message?: string; error?: string } | null)?.message ?? `HTTP ${xhr.status}`;
+      reject(new ApiError(xhr.status, msg));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "網路中斷或無法連線到伺服器"));
+    xhr.onabort = () => reject(new ApiError(0, "已取消"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
+export const api = {
+  login: (email: string, password: string) => request<MeResponse>("/api/auth/login", json("POST", { email, password })),
+  logout: () => request<{ ok: true }>("/api/auth/logout", json("POST")),
+  me: () => request<MeResponse>("/api/auth/me"),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: true }>("/api/auth/password", json("POST", { currentPassword, newPassword })),
+  members: (projectId: string) => request<Member[]>(`/api/projects/${projectId}/members`),
+  /** `newAccount` creates the account too (initial password required); omit it to add an existing account. */
+  addMember: (projectId: string, email: string, role: Role, newAccount?: { password: string; name?: string }) =>
+    request<{ ok: true }>(`/api/projects/${projectId}/members`, json("POST", { email, role, ...newAccount })),
+  createProject: (name: string, description: string) =>
+    request<{ id: string }>("/api/projects", json("POST", { name, description })),
+  updateProject: (id: string, name: string, description: string) =>
+    request<{ ok: true }>(`/api/projects/${id}`, json("PATCH", { name, description })),
+  deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${id}`, json("DELETE")),
+  searchMedia: (projectId: string, f: SearchFilters, offset = 0, limit = 48) => {
+    const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    return request<SearchResult>(`/api/projects/${projectId}/media?${qs}`);
+  },
+  stats: (projectId: string, f: StatsFilters) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    return request<ProjectStats>(`/api/projects/${projectId}/stats?${qs}`);
+  },
+  markEventsBlank: (deploymentId: string, eventIds: string[]) =>
+    request<{ marked: number; skipped: number; notFound: number }>(
+      `/api/deployments/${deploymentId}/events/mark-blank`,
+      json("POST", { eventIds }),
+    ),
+  users: () => request<UserRow[]>("/api/users"),
+  createUser: (email: string, password: string, name: string) =>
+    request<{ id: string }>("/api/users", json("POST", { email, password, name: name || undefined })),
+  updateUser: (id: string, patch: { name?: string; disabled?: boolean; isSuperuser?: boolean }) =>
+    request<{ ok: true }>(`/api/users/${id}`, json("PATCH", patch)),
+  resetUserPassword: (id: string, password: string) =>
+    request<{ ok: true }>(`/api/users/${id}/password`, json("POST", { password })),
+  startImport: (deploymentId: string) =>
+    request<{ batchId: string }>(`/api/deployments/${deploymentId}/import-batches`, json("POST")),
+  finishImport: (batchId: string) =>
+    request<{ imported: number; suspect: number }>(`/api/import-batches/${batchId}/finish`, json("POST")),
+  uploadFile,
+  setMemberRole: (projectId: string, userId: string, role: Role) =>
+    request<{ ok: true }>(`/api/projects/${projectId}/members/${userId}`, json("PATCH", { role })),
+  removeMember: (projectId: string, userId: string) =>
+    request<{ ok: true }>(`/api/projects/${projectId}/members/${userId}`, json("DELETE")),
+  deployments: () => request<DeploymentSummary[]>("/api/deployments"),
+  media: (deploymentId: string) =>
+    request<{ timezone: string; media: MediaRow[] }>(`/api/deployments/${deploymentId}/media`),
+  corrections: (deploymentId: string) => request<CorrectionRow[]>(`/api/deployments/${deploymentId}/corrections`),
+  preview: (tz: string, items: Array<{ id: string; rawWall: string }>, input: CorrectionInput) =>
+    request<PreviewResult>("/api/corrections/preview", {
+      method: "POST",
+      body: JSON.stringify({ tz, items, input }),
+    }),
+  applyCorrection: (deploymentId: string, input: CorrectionInput, reason?: string) =>
+    request<{ correctionId: string; offsetSec: number; affected: number }>(
+      `/api/deployments/${deploymentId}/corrections`,
+      { method: "POST", body: JSON.stringify({ input, reason: reason || undefined }) },
+    ),
+  revertCorrection: (id: string) => request<{ ok: true }>(`/api/corrections/${id}/revert`, { method: "POST" }),
+  cameras: (projectId: string) => request<Camera[]>(`/api/projects/${projectId}/cameras`),
+  addCamera: (projectId: string, body: CameraInput) =>
+    request<Camera>(`/api/projects/${projectId}/cameras`, json("POST", body)),
+  updateCamera: (id: string, body: CameraInput) => request<{ ok: true }>(`/api/cameras/${id}`, json("PATCH", body)),
+  deleteCamera: (id: string) => request<{ ok: true }>(`/api/cameras/${id}`, json("DELETE")),
+  addDeployment: (projectId: string, body: DeploymentInput) =>
+    request<{ id: string }>(`/api/projects/${projectId}/deployments`, json("POST", body)),
+  updateDeployment: (id: string, body: DeploymentInput) =>
+    request<{ ok: true; recomputed: number }>(`/api/deployments/${id}`, json("PATCH", body)),
+  deleteDeployment: (id: string) => request<{ ok: true }>(`/api/deployments/${id}`, json("DELETE")),
+  species: (projectId: string) => request<Species[]>(`/api/projects/${projectId}/species`),
+  addSpecies: (projectId: string, commonName: string, scientificName?: string | null) =>
+    request<Species>(`/api/projects/${projectId}/species`, json("POST", { commonName, scientificName: scientificName || null })),
+  updateSpecies: (id: string, commonName: string, scientificName?: string | null) =>
+    request<{ ok: true }>(`/api/species/${id}`, json("PATCH", { commonName, scientificName: scientificName || null })),
+  deleteSpecies: (id: string) => request<{ ok: true }>(`/api/species/${id}`, json("DELETE")),
+  events: (deploymentId: string) =>
+    request<{ timezone: string; events: EventRow[] }>(`/api/deployments/${deploymentId}/events`),
+  addObservation: (eventId: string, body: ObservationInput) =>
+    request<Observation>(`/api/events/${eventId}/observations`, json("POST", body)),
+  updateObservation: (id: string, body: ObservationInput) =>
+    request<Observation>(`/api/observations/${id}`, json("PATCH", body)),
+  deleteObservation: (id: string) => request<{ ok: true }>(`/api/observations/${id}`, json("DELETE")),
+  exportCheck: (projectId: string, opts: ExportOptions) =>
+    request<ExportCheck>(`/api/projects/${projectId}/export/camtrap-dp/check`, json("POST", opts)),
+  exportZip: (projectId: string, opts: ExportOptions) =>
+    download(`/api/projects/${projectId}/export/camtrap-dp.zip`, opts),
+  /** The untouched original (large, may use codecs browsers dislike). */
+  streamUrl: (mediaId: string) => `/api/media/${mediaId}/stream`,
+  /** 720p H.264/AAC browsing copy. */
+  proxyUrl: (mediaId: string) => `/api/media/${mediaId}/proxy`,
+  thumbUrl: (mediaId: string) => `/api/media/${mediaId}/thumb`,
+};

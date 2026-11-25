@@ -1,0 +1,129 @@
+import {
+  type Correction,
+  type CorrectionInput,
+  findBatchOutliers,
+  planCorrection,
+  resolveTime,
+} from "@ctm/core";
+import type { PrismaClient } from "@ctm/db";
+import { rebuildEvents } from "./events.ts";
+
+type Scope = { rawFrom?: string | null; rawTo?: string | null };
+
+export function toCoreCorrection(row: {
+  id: string;
+  offsetSec: number;
+  scope: unknown;
+  createdAt: Date;
+  revertedAt: Date | null;
+}): Correction {
+  const s = (row.scope ?? {}) as Scope;
+  return {
+    id: row.id,
+    offsetSec: row.offsetSec,
+    rawFrom: s.rawFrom ? new Date(s.rawFrom) : null,
+    rawTo: s.rawTo ? new Date(s.rawTo) : null,
+    createdAt: row.createdAt,
+    revertedAt: row.revertedAt,
+  };
+}
+
+/**
+ * Recompute takenAt / timeStatus for every media in a deployment from the stored raw times and the
+ * currently active corrections. Pure derivation: raw columns are never modified.
+ */
+export async function recomputeDeploymentTimes(prisma: PrismaClient, deploymentId: string, now = new Date()) {
+  const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: deploymentId } });
+  const rows = await prisma.timeCorrection.findMany({ where: { deploymentId } });
+  const corrections = rows.map(toCoreCorrection);
+  const media = await prisma.media.findMany({ where: { deploymentId, deletedAt: null } });
+  const outliers = findBatchOutliers(media.map((m) => m.cameraTimeRaw));
+
+  const dep = { tz: deployment.timezone, start: deployment.deploymentStart, end: deployment.deploymentEnd };
+  await prisma.$transaction(
+    media.map((m, i) => {
+      const r = resolveTime({
+        containerWall: m.containerTime,
+        exifWall: m.cameraTimeSource === "EXIF" ? m.cameraTimeRaw : null,
+        mtimeWall: m.fileMtime,
+        deployment: dep,
+        corrections,
+        batchOutlier: outliers[i],
+        // The filename month/day check needs the parsed name; recompute it from the stored sequence name.
+        filenameMonthDay: monthDayFromName(m.originalFilename),
+        now,
+      });
+      return prisma.media.update({
+        where: { id: m.id },
+        data: {
+          takenAt: r.takenAt,
+          appliedOffsetSec: r.appliedOffsetSec,
+          timeStatus: r.timeStatus,
+          timeNote: r.issues.length ? r.issues.map((x) => `${x.code}: ${x.message}`).join("; ") : null,
+        },
+      });
+    }),
+  );
+  await rebuildEvents(prisma, deploymentId);
+  return media.length;
+}
+
+function monthDayFromName(name: string): { month: number; day: number } | null {
+  const m = /^(?:bushnell-|browning-)?(\d{2})(\d{2})\d{4}\.[A-Za-z0-9]+$/i.exec(name);
+  if (!m) return null;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? { month, day } : null;
+}
+
+/** Persist a correction the user confirmed from a preview, then recompute the deployment. */
+export async function applyCorrection(
+  prisma: PrismaClient,
+  args: { deploymentId: string; userId: string; input: CorrectionInput; reason?: string },
+) {
+  const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: args.deploymentId } });
+  const media = await prisma.media.findMany({
+    where: { deploymentId: args.deploymentId, deletedAt: null },
+    select: { id: true, cameraTimeRaw: true },
+  });
+  const plan = planCorrection(
+    media.map((m) => ({ id: m.id, rawWall: m.cameraTimeRaw })),
+    args.input,
+    deployment.timezone,
+  );
+  const row = await prisma.timeCorrection.create({
+    data: {
+      deploymentId: args.deploymentId,
+      appliedById: args.userId,
+      offsetSec: plan.offsetSec,
+      method: plan.method,
+      anchorMediaId: args.input.method === "ANCHOR" ? args.input.anchorId : null,
+      anchorTrueTime: args.input.method === "ANCHOR" ? args.input.trueWall : null,
+      scope: { rawFrom: plan.rawFrom?.toISOString() ?? null, rawTo: plan.rawTo?.toISOString() ?? null },
+      affectedCount: plan.affected.length,
+      reason: args.reason,
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      userId: args.userId,
+      action: "time_correction.apply",
+      entity: "TimeCorrection",
+      entityId: row.id,
+      detail: { offsetSec: plan.offsetSec, affected: plan.affected.length },
+    },
+  });
+  await recomputeDeploymentTimes(prisma, args.deploymentId);
+  return { correctionId: row.id, offsetSec: plan.offsetSec, affected: plan.affected.length };
+}
+
+export async function revertCorrection(prisma: PrismaClient, args: { correctionId: string; userId: string }) {
+  const row = await prisma.timeCorrection.update({
+    where: { id: args.correctionId },
+    data: { revertedAt: new Date() },
+  });
+  await prisma.auditLog.create({
+    data: { userId: args.userId, action: "time_correction.revert", entity: "TimeCorrection", entityId: row.id },
+  });
+  await recomputeDeploymentTimes(prisma, row.deploymentId);
+}

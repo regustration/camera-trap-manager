@@ -1,0 +1,129 @@
+// Pure helpers for fast tagging: which event comes next, which species get a quick button, what a key press means.
+import type { EventRow, ObservationType, Species } from "./api";
+
+/** "Tagged" = something other than the "unclassified" placeholder was recorded (same rule as the events tab and the API). */
+export const isTagged = (e: Pick<EventRow, "observations">) => e.observations.some((o) => o.type !== "unclassified");
+
+/**
+ * The next event after `fromId` (in the given order) that still needs tagging, wrapping around to the start.
+ * Never returns the event it started from. null when everything else is tagged.
+ */
+export function nextUntagged<E extends Pick<EventRow, "id" | "observations">>(events: readonly E[], fromId: string | null): E | null {
+  const from = fromId === null ? -1 : events.findIndex((e) => e.id === fromId);
+  for (let step = 1; step <= events.length; step++) {
+    const e = events[(from + step + events.length) % events.length];
+    if (e && e.id !== fromId && !isTagged(e)) return e;
+  }
+  return null;
+}
+
+/** The neighbour of `fromId` (delta -1 / +1), without wrapping; null at either end or when `fromId` is unknown. */
+export function neighbour<E extends { id: string }>(events: readonly E[], fromId: string, delta: -1 | 1): E | null {
+  const i = events.findIndex((e) => e.id === fromId);
+  return i < 0 ? null : (events[i + delta] ?? null);
+}
+
+/**
+ * Species that get a one-key shortcut: the most used first (stable, so a key keeps meaning the same species from
+ * one day to the next), then by name. At most `n`, because keys 1-9 are all there are.
+ */
+export function quickSpecies(species: readonly Species[], n = 9): Species[] {
+  return [...species]
+    .sort((a, b) => b.usageCount - a.usageCount || a.commonName.localeCompare(b.commonName))
+    .slice(0, Math.min(9, n));
+}
+
+export type KeyCommand =
+  | { kind: "species"; index: number }
+  | { kind: "type"; type: Extract<ObservationType, "blank" | "human" | "vehicle" | "unknown"> }
+  | { kind: "next" }
+  | { kind: "prev" }
+  | { kind: "undo" }
+  | { kind: "close" }
+  // playback of the event's clips (the inline player)
+  | { kind: "play" }
+  | { kind: "step"; direction: -1 | 1 }
+  | { kind: "rate"; direction: -1 | 1 }
+  | { kind: "fullscreen" }
+  | { kind: "original" }
+  | { kind: "mute" }
+  | { kind: "clip" };
+
+export interface KeyInput {
+  key: string;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  /** tagName of the focused element, if any. */
+  targetTag?: string;
+  /** True inside a contenteditable element. */
+  editable?: boolean;
+}
+
+const TYPING = new Set(["INPUT", "SELECT", "TEXTAREA"]);
+/** Elements that already act on Space (a focused button clicks, the video toggles itself): doing it twice would cancel out. */
+const HANDLES_SPACE = new Set(["BUTTON", "A", "SUMMARY", "VIDEO"]);
+
+/**
+ * What a key press means while tagging, or null to leave it alone. Keys typed into a form field are never
+ * shortcuts (a "b" in the comment box is a "b"), and browser shortcuts (Ctrl/Alt/Cmd + key) are never hijacked.
+ */
+export function keyCommand(e: KeyInput): KeyCommand | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (e.editable || (e.targetTag && TYPING.has(e.targetTag.toUpperCase()))) return null;
+  if (/^[1-9]$/.test(e.key)) return { kind: "species", index: Number(e.key) - 1 };
+  const tag = e.targetTag?.toUpperCase();
+  switch (e.key) {
+    case " ":
+      return tag && HANDLES_SPACE.has(tag) ? null : { kind: "play" };
+    case ",":
+      return { kind: "step", direction: -1 };
+    case ".":
+      return { kind: "step", direction: 1 };
+    case "[":
+      return { kind: "rate", direction: -1 };
+    case "]":
+      return { kind: "rate", direction: 1 };
+    case "f":
+    case "F":
+      return { kind: "fullscreen" };
+    case "o":
+    case "O":
+      return { kind: "original" };
+    case "m":
+    case "M":
+      return { kind: "mute" };
+    case "c":
+    case "C":
+      return { kind: "clip" };
+    case "b":
+    case "B":
+      return { kind: "type", type: "blank" };
+    case "h":
+    case "H":
+      return { kind: "type", type: "human" };
+    case "v":
+    case "V":
+      return { kind: "type", type: "vehicle" };
+    case "x":
+    case "X":
+      return { kind: "type", type: "unknown" };
+    case "ArrowRight":
+      return tag === "VIDEO" ? null : { kind: "next" }; // a focused video seeks with the arrows itself
+    case "n":
+    case "N":
+      return { kind: "next" };
+    case "ArrowLeft":
+      return tag === "VIDEO" ? null : { kind: "prev" };
+    case "p":
+    case "P":
+      return { kind: "prev" };
+    case "z":
+    case "Z":
+      return { kind: "undo" };
+    case "Escape":
+      return { kind: "close" };
+    default:
+      return null;
+  }
+}
