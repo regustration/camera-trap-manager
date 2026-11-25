@@ -16,7 +16,7 @@ docs/           樣本分析、pCloud 申請步驟
 docker compose up -d                 # PostgreSQL（需先啟動 Docker Desktop）
 pnpm db:migrate                      # 開發資料庫 ctm
 pnpm db:generate                     # pnpm install 後若型別找不到 PrismaClient，重跑這個
-pnpm test                            # core 32 項（含 tmp/ 5 支真實樣本）+ api 7 項（含 Postgres 整合測試）
+pnpm test                            # 全部套件（約 360 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過
 pnpm typecheck
 pnpm dev:api                         # http://127.0.0.1:3000
 pnpm dev:web                         # http://localhost:5173（/api 會轉到 3000）
@@ -230,6 +230,15 @@ pnpm cli import <資料夾> <deploymentId> <userId>   # 匯入資料夾內影片
 pnpm cli list <deploymentId>
 pnpm cli recompute <deploymentId>                  # 規則改變後，依原始時間與校正重算狀態/事件
 ```
+
+## 版本控制
+
+專案根目錄就是這個資料夾（`app/`），分支 `main`。不在版本庫裡的東西：`.env`（本機設定與金鑰）、`.storage/`（匯入的影片與縮圖）、`node_modules/`、
+以及專案旁邊的 `tmp/` **樣本影片**（體積大，放在 `app/` 外面）。沒有樣本時，用真實影片驗證的測試會自動略過；
+要跑完整測試，把樣本放在 `app/` 的上一層的 `tmp/`（檔名見 `docs/sample-analysis.md`）。
+換行一律用 LF（`.gitattributes`），因為 Prisma 會對 migration 檔案算雜湊，CRLF 會被當成「migration 被改過」。
+
+新環境：`pnpm install` → `docker compose up -d` → `pnpm db:migrate` → `pnpm db:generate`（見下）。
 
 ## 起步
 
