@@ -1,6 +1,6 @@
 // Camtrap DP 1.0 export. Anyone who can view a project may export its metadata and tags (the media
 // files themselves are not included; media.csv points at their storage paths).
-import { type CtInput, type ObservationType, buildCamtrapDp } from "@ctm/core";
+import { type CtInput, type CtTaxon, type ObservationType, buildCamtrapDp, taxonIdUrl } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import { strToU8, zipSync } from "fflate";
 import type { FastifyInstance } from "fastify";
@@ -72,6 +72,27 @@ export function registerExportRoutes(app: FastifyInstance, prisma: PrismaClient)
       },
     });
 
+    // What the reference list knows (class, order, family, Chinese name) about the species that were tagged.
+    const listed = new Set(events.flatMap((e) => e.observations.flatMap((o) => (o.species?.taicolId ? [o.species.taicolId] : []))));
+    const catalog = new Map(
+      (await prisma.taxonCatalog.findMany({ where: { taicolId: { in: [...listed] } } })).map((c) => [c.taicolId, c]),
+    );
+    const taxonOf = (sp: { taicolId: string | null; gbifKey: number | null } | null): CtTaxon | null => {
+      if (!sp) return null;
+      const id = taxonIdUrl(sp);
+      const c = sp.taicolId ? catalog.get(sp.taicolId) : undefined;
+      if (!id && !c) return null;
+      return {
+        taxonId: id?.url ?? null,
+        idSource: id?.source ?? null,
+        rank: c ? (c.rank === "Subspecies" ? "subspecies" : "species") : null,
+        className: c?.className ?? null,
+        orderName: c?.orderName ?? null,
+        familyName: c?.familyName ?? null,
+        vernacularZh: c?.commonNameZh ?? null,
+      };
+    };
+
     const input: CtInput = {
       meta: {
         title: body.title ?? project.name,
@@ -116,6 +137,7 @@ export function registerExportRoutes(app: FastifyInstance, prisma: PrismaClient)
           eventId: e.id,
           type: o.observationType as ObservationType,
           scientificName: o.species?.scientificName ?? null,
+          taxon: taxonOf(o.species),
           speciesLabel: o.species?.commonName ?? null,
           count: o.count,
           lifeStage: o.lifeStage as "adult" | "subadult" | "juvenile" | null,

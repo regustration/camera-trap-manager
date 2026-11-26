@@ -1,0 +1,69 @@
+taicolId,scientificName,commonNameZh,rank,outcome,gbifRank,gbifMatchType
+t0027888,Melogale subaurantiaca,鼬貛,Species,NONE,GENUS,HIGHERRANK
+t0028978,Pseudosoriculus fumidus,臺灣長尾鼩,Species,NONE,GENUS,HIGHERRANK
+t0086086,Petaurista grandis,大赤鼯鼠,Species,NONE,KINGDOM,HIGHERRANK
+t0096916,Cnephaeus pachyomus,堀川氏棕蝠,Species,NONE,GENUS,HIGHERRANK
+t0105743,Eothenomys colurnus,黑腹绒鼠,Species,NONE,GENUS,HIGHERRANK
+t0085642,Cnephaeus pachyomus horikawai,堀川氏棕蝠,Subspecies,NONE,GENUS,HIGHERRANK
+t0085747,Urva urva formosana,食蟹獴,Subspecies,NONE,SPECIES,HIGHERRANK
+t0027178,Botaurus eurhythmus,秋小鷺,Species,NONE,GENUS,HIGHERRANK
+t0029968,Ardea coromanda,黃頭鷺,Species,NONE,GENUS,HIGHERRANK
+t0048428,Urocissa erythrorhyncha,紅嘴藍鵲,Species,REVIEW,SPECIES,FUZZY
+t0084312,Phylloscopus sibilatrix,林柳鶯,Species,REVIEW,SPECIES,FUZZY
+t0085266,Anthus japonicus,黃腹鷚,Species,NONE,GENUS,HIGHERRANK
+t0085805,Larus mongolicus,蒙古銀鷗,Species,NONE,GENUS,HIGHERRANK
+t0086021,Oriolus ardens,朱鸝,Species,NONE,GENUS,HIGHERRANK
+t0086329,Tarsiger formosanus,臺灣白眉林鴝,Species,NONE,GENUS,HIGHERRANK
+t0095946,Botaurus flavicollis,黃頸黑鷺,Species,NONE,GENUS,HIGHERRANK
+t0097358,Ictinaetus malaiensis,林鵰,Species,REVIEW,SPECIES,FUZZY
+t0097420,Butorides atricapilla,綠簑鷺,Species,NONE,GENUS,HIGHERRANK
+t0097638,Anarhynchus mongolus,蒙古鴴,Species,NONE,KINGDOM,HIGHERRANK
+t0097709,Cinnyris ornatus,黃腹花蜜鳥,Species,NONE,GENUS,HIGHERRANK
+t0099755,Tachyspiza badia,褐耳鷹,Species,NONE,GENUS,HIGHERRANK
+t0099759,Lophospiza trivirgata,鳳頭蒼鷹,Species,NONE,GENUS,HIGHERRANK
+t0100111,Artamus leucorynchus,白胸燕鵙,Species,REVIEW,SPECIES,FUZZY
+t0100993,Sula brewsteri,灰頭鰹鳥,Species,NONE,GENUS,HIGHERRANK
+t0122139,Ara chloroptera,綠翅金剛鸚鵡,Species,REVIEW,SPECIES,FUZZY
+t0123528,Anarhynchus atrifrons,青藏鴴,Species,NONE,KINGDOM,HIGHERRANK
+t0029856,Ictinaetus malaiensis malaiensis,林鵰,Subspecies,REVIEW,SUBSPECIES,FUZZY
+t0029991,Butorides atricapilla carcinophila,綠簑鷺,Subspecies,NONE,GENUS,HIGHERRANK
+t0057534,Astur gentilis fujiyamae,蒼鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0057537,Lophospiza trivirgata formosae,鳳頭蒼鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0057538,Tachyspiza virgata fuscipectus,松雀鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0057686,Anser anser domesticus,家鵝,Subspecies,NONE,FORM,EXACT
+t0085160,Tachyspiza badia poliopsis,褐耳鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0085162,Lophospiza trivirgata indica,鳳頭蒼鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0085163,Tachyspiza virgata affinis,松雀鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0085284,Artamus leucorynchus leucorynchus,白胸燕鵙,Subspecies,REVIEW,SUBSPECIES,EXACT
+t0085350,Butorides atricapilla actophila,綠簑鷺,Subspecies,NONE,GENUS,HIGHERRANK
+t0085351,Butorides atricapilla amurensis,綠簑鷺,Subspecies,NONE,GENUS,HIGHERRANK
+t0085400,Cecropis daurica striolata,東方金腰燕,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085434,Anarhynchus alexandrinus alexandrinus,東方環頸鴴,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085435,Anarhynchus alexandrinus nihonensis,東方環頸鴴,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085438,Anarhynchus leschenaultii leschenaultii,鐵嘴鴴,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085439,Anarhynchus mongolus mongolus,蒙古鴴,Subspecies,NONE,KINGDOM,HIGHERRANK
+t0085440,Anarhynchus mongolus stegmanni,蒙古鴴,Subspecies,NONE,KINGDOM,HIGHERRANK
+t0085459,Cinnyris ornatus rhizophorae,黃腹花蜜鳥,Subspecies,NONE,GENUS,HIGHERRANK
+t0085494,Coracina javensis rexpineti,花翅山椒鳥,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085688,Gallus gallus domesticus,紅原雞,Subspecies,NONE,FORM,EXACT
+t0085755,Hirundo javanica javanica,洋燕,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085756,Hirundo javanica namiyei,洋燕,Subspecies,NONE,SPECIES,HIGHERRANK
+t0085787,Botaurus flavicollis flavicollis,黃頸黑鷺,Subspecies,NONE,GENUS,HIGHERRANK
+t0085947,Muscicapa dauurica dauurica,寬嘴鶲,Subspecies,REVIEW,SUBSPECIES,EXACT
+t0085982,Nucifraga hemispila owstoni,星鴉,Subspecies,NONE,SPECIES,HIGHERRANK
+t0086102,Phoenicurus fuliginosus fuliginosus,鉛色水鶇,Subspecies,NONE,SPECIES,HIGHERRANK
+t0086227,Saxicola ferreus haringtoni,灰叢鴝,Subspecies,REVIEW,SUBSPECIES,FUZZY
+t0101080,Gorsachius melanolophus melanolophus,黑冠麻鷺,Subspecies,NONE,SPECIES,HIGHERRANK
+t0101120,Ardenna pacifica chlororhyncha,長尾水薙鳥,Subspecies,REVIEW,SUBSPECIES,FUZZY
+t0123535,Anarhynchus atrifrons schaeferi,青藏鴴,Subspecies,NONE,KINGDOM,HIGHERRANK
+t0123536,Anarhynchus atrifrons atrifrons,青藏鴴,Subspecies,NONE,KINGDOM,HIGHERRANK
+t0123707,Microscelis amaurotis harterti,,Subspecies,NONE,SPECIES,HIGHERRANK
+t0136253,Thinornis dubius curonicus,小環頸鴴,Subspecies,NONE,GENUS,HIGHERRANK
+t0136256,Gygis candida candida,白燕鷗,Subspecies,NONE,SPECIES,HIGHERRANK
+t0136260,Astur gentilis schvedowi,蒼鷹,Subspecies,NONE,GENUS,HIGHERRANK
+t0028707,Dopasia formosensis,臺灣蛇蜥,Species,NONE,GENUS,HIGHERRANK
+t0029845,Hypsiscopus wettsteini,韋氏水蛇,Species,NONE,GENUS,HIGHERRANK
+t0032460,Rhabdophis formosanus,臺灣赤煉蛇,Species,NONE,GENUS,HIGHERRANK
+t0122684,Sphenomorphus luelaiorum,呂賴氏蜓蜥,Species,NONE,GENUS,HIGHERRANK
+t0027518,Aquarana catesbeiana,美洲牛蛙,Species,NONE,GENUS,HIGHERRANK
+t0031143,Nidirana shyhhuangi,魚池琴蛙,Species,NONE,GENUS,HIGHERRANK

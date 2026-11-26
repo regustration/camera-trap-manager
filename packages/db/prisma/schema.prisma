@@ -302,10 +302,14 @@ model Species {
   commonName     String
   // Only a hint: tagging this species suggests keeping a backup of the video. Never flags anything by itself.
   rare           Boolean       @default(false)
+  // Set when the species was added from the reference list (TaxonCatalog): copies, so a later list update never changes a tagged species.
+  taicolId       String?
+  gbifKey        Int?
   project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   observations   Observation[]
 
   @@unique([projectId, commonName])
+  @@unique([projectId, taicolId]) // the same list entry is added to a project once (null = added by hand, many allowed)
 }
 
 // Camtrap DP: observations.
@@ -399,4 +403,32 @@ model AuditLog {
   user      User?    @relation(fields: [userId], references: [id])
 
   @@index([entity, entityId])
+}
+
+// Reference list of species (TaiCOL, with the matching GBIF key), shared by every project. Imported by
+// `pnpm cli import-taxa`; never edited by hand. A project's own Species rows copy what they need from here.
+model TaxonCatalog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  taicolId       String   @unique // TaiCOL taxon_id, e.g. t0096460
+  rank           String // Species | Subspecies
+  scientificName String // without author, e.g. Muntiacus reevesi
+  author         String?
+  commonNameZh   String? // TaiCOL's main Chinese name
+  aliases        String[] // other Chinese names; not unique across species ("石虎" is also a fish's alias)
+  className      String? // Mammalia | Aves ...
+  orderName      String?
+  familyName     String?
+  isEndemic      Boolean  @default(false)
+  protectedLevel String? // I | II | III (Taiwan wildlife conservation act)
+  iucn           String?
+  // GBIF: the key to export. null = no safe match (see gbifMatch); for a GBIF synonym this is the accepted name's key.
+  gbifKey        Int?
+  gbifMatch      String? // EXACT | SYNONYM | REVIEW | NONE
+  // normalised text the search looks in (lower case, 台 -> 臺): Chinese names, aliases, scientific name
+  searchKey      String
+  sourceVersion  String? // e.g. TaiCOL 2026-11
+  importedAt     DateTime @default(now())
+
+  @@index([scientificName])
+  @@index([commonNameZh])
 }

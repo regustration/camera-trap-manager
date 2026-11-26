@@ -2,13 +2,15 @@
 //   pnpm --filter @ctm/api cli seed-dev                 create demo user/project/camera/deployment, print ids
 //   pnpm --filter @ctm/api cli import <dir> <deploymentId> <userId>
 //   pnpm --filter @ctm/api cli list <deploymentId>
-import { LocalStorage } from "@ctm/core";
+//   pnpm --filter @ctm/api cli import-taxa [--fetch]   species reference list (TaiCOL + GBIF key)
+import { CATALOG_GROUPS, LocalStorage, toCsv } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
-import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { hashPassword, validatePassword } from "./auth/password.ts";
 import { importFiles } from "./services/import.ts";
+import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
 import { enqueueMissingDerived, jobSummary, requeueFailed } from "./services/jobs.ts";
 import { recomputeDeploymentTimes } from "./services/time.ts";
 import { backupKeyVideos } from "./services/video-backup.ts";
@@ -163,6 +165,27 @@ try {
     if (r.missing.length) console.log(`找不到原始檔（無法備份）：${r.missing.join(", ")}`);
     for (const f of r.failed) console.log(`失敗：${f.filename}：${f.reason}`);
     if (r.failed.length || r.missing.length) process.exitCode = 1;
+  } else if (cmd === "import-taxa") {
+    // Species reference list: import-taxa [--fetch] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]
+    //   default: load the snapshot kept in data/taxa (no network). --fetch asks TaiCOL and GBIF again and rewrites it.
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    const file = resolve(args.includes("--file") ? flag("--file")! : join(import.meta.dirname, "../../../data/taxa/taicol-vertebrates.json"));
+    let snap: TaxaSnapshot;
+    if (args.includes("--fetch")) {
+      const groups = (args.includes("--groups") ? flag("--groups")! : CATALOG_GROUPS.join(",")).split(",");
+      snap = await collectTaxa(groups, { log: (s) => console.log(s) });
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, JSON.stringify(snap), "utf8");
+      console.log(`snapshot saved: ${file}`);
+    } else {
+      snap = JSON.parse(await readFile(file, "utf8")) as TaxaSnapshot;
+    }
+    const r = await importSnapshot(prisma, snap, `TaiCOL ${snap.fetchedAt.slice(0, 10)}`);
+    console.log(`${r.total} taxa: ${r.created} new, ${r.updated} updated, ${r.removed} removed (no longer listed), ${r.keptInUse} no longer listed but kept (a project uses them)`);
+    console.log(`GBIF key: ${r.byOutcome.EXACT} exact, ${r.byOutcome.SYNONYM} via accepted name, ${r.byOutcome.REVIEW} to review, ${r.byOutcome.NONE} none`);
+    const reviewFile = join(dirname(file), "review.csv");
+    await writeFile(reviewFile, toCsv(["taicolId", "scientificName", "commonNameZh", "rank", "outcome", "gbifRank", "gbifMatchType"], r.review), "utf8");
+    console.log(`no GBIF key for ${r.review.length} (listed in ${reviewFile})`);
   } else if (cmd === "recompute" && args[0]) {
     // Re-derive takenAt/status/events from raw times + corrections (e.g. after the rules changed).
     console.log(`recomputed ${await recomputeDeploymentTimes(prisma, args[0])} media`);
@@ -170,7 +193,8 @@ try {
     console.error(
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
-        "       jobs | enqueue-missing [deploymentId] | requeue-failed | backup-videos [dir] [--dry-run]",
+        "       jobs | enqueue-missing [deploymentId] | requeue-failed | backup-videos [dir] [--dry-run]\n" +
+        "       import-taxa [--fetch] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );
     process.exitCode = 2;
   }

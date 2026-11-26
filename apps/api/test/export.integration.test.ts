@@ -126,6 +126,68 @@ describe.skipIf(!up)("Camtrap DP export", () => {
     expect(await prisma.auditLog.count({ where: { action: "export.camtrap_dp" } })).toBe(1);
   });
 
+  describe("taxonomic section", () => {
+    const exportPkg = async () => {
+      const res = await post(url("zip"), c.viewer);
+      expect(res.statusCode).toBe(200);
+      const files = Object.fromEntries(Object.entries(unzipSync(new Uint8Array(res.rawPayload))).map(([n, b]) => [n, strFromU8(b)]));
+      expect(validateCamtrapDp(files).filter((i) => i.level === "error")).toEqual([]); // still valid against the official schema
+      return JSON.parse(files["datapackage.json"]!) as { taxonomic: Array<Record<string, unknown>> };
+    };
+    const link = async (data: { taicolId: string | null; gbifKey: number | null }) => {
+      await prisma.species.updateMany({ where: { projectId: w.projectA.id, commonName: "山羌" }, data });
+    };
+    const catalog = (taicolId: string) =>
+      prisma.taxonCatalog.create({
+        data: {
+          taicolId, rank: "Species", scientificName: "Muntiacus reevesi", commonNameZh: "山羌", aliases: [], className: "Mammalia",
+          orderName: "Artiodactyla", familyName: "Cervidae", searchKey: "山羌|muntiacus reevesi",
+        },
+      });
+
+    it("a species linked to the list carries its GBIF page, rank, classification and Chinese name", async () => {
+      await complete();
+      await catalog("t0096460");
+      await link({ taicolId: "t0096460", gbifKey: 2440946 });
+      expect((await exportPkg()).taxonomic).toEqual([
+        {
+          scientificName: "Muntiacus reevesi",
+          taxonID: "https://www.gbif.org/species/2440946",
+          taxonRank: "species",
+          kingdom: "Animalia",
+          phylum: "Chordata",
+          class: "Mammalia",
+          order: "Artiodactyla",
+          family: "Cervidae",
+          genus: "Muntiacus",
+          vernacularNames: { zho: "山羌" },
+        },
+      ]);
+    });
+
+    it("without a GBIF key the TaiCOL page identifies the taxon, and the check says so", async () => {
+      await complete();
+      await catalog("t0096460");
+      await link({ taicolId: "t0096460", gbifKey: null });
+      expect((await exportPkg()).taxonomic[0]).toMatchObject({ taxonID: "https://taicol.tw/taxon/t0096460", class: "Mammalia" });
+      const issues = (await post(url("check"), c.viewer)).json().issues as Array<{ level: string; message: string }>;
+      expect(issues.some((i) => i.level === "warning" && i.message.includes("TaiCOL"))).toBe(true);
+    });
+
+    it("a species added by hand stays a bare scientific name, with a hint to link it", async () => {
+      await complete();
+      expect((await exportPkg()).taxonomic).toEqual([{ scientificName: "Muntiacus reevesi" }]);
+      const issues = (await post(url("check"), c.viewer)).json().issues as Array<{ level: string; message: string }>;
+      expect(issues.some((i) => i.level === "warning" && i.message.includes("對應名錄"))).toBe(true);
+    });
+
+    it("a GBIF key set by hand (no list entry) still gives a taxonID", async () => {
+      await complete();
+      await link({ taicolId: null, gbifKey: 6163899 });
+      expect((await exportPkg()).taxonomic).toEqual([{ scientificName: "Muntiacus reevesi", taxonID: "https://www.gbif.org/species/6163899" }]);
+    });
+  });
+
   it("honours the user's options: title, contributors, licenses, no unclassified rows", async () => {
     await complete();
     const res = await post(url("zip"), c.viewer, {

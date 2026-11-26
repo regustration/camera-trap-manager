@@ -23,6 +23,19 @@ const speciesBody = z.object({
   rare: z.boolean().optional(),
 });
 
+const fromCatalogBody = z.object({ taicolId: z.string().trim().min(1).max(40), rare: z.boolean().optional() });
+
+type SpeciesRow = { id: string; commonName: string; scientificName: string | null; rare: boolean; taicolId: string | null; gbifKey: number | null };
+const speciesJson = (s: SpeciesRow, usageCount: number) => ({
+  id: s.id,
+  commonName: s.commonName,
+  scientificName: s.scientificName,
+  rare: s.rare,
+  taicolId: s.taicolId,
+  gbifKey: s.gbifKey,
+  usageCount,
+});
+
 const observationBody = z.object({
   type: z.enum(OBSERVATION_TYPES).default("animal"),
   speciesId: z.uuid().nullable().optional(),
@@ -82,8 +95,40 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       commonName: s.commonName,
       scientificName: s.scientificName,
       rare: s.rare,
+      taicolId: s.taicolId,
+      gbifKey: s.gbifKey,
       usageCount: s._count.observations,
     }));
+  });
+
+  // Add a species from the reference list (TaxonCatalog). The names and the GBIF key are copied, so the project keeps
+  // what it was tagged with even when the list is updated. Asking again for the same entry returns the existing one.
+  app.post<{ Params: { id: string } }>("/api/projects/:id/species/from-catalog", async (req, reply) => {
+    const who = await authorize(prisma, req, reply, req.params.id, "EDITOR");
+    if (!who) return reply;
+    const parsed = fromCatalogBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請選擇名錄中的物種" });
+    const projectId = req.params.id;
+    const { taicolId, rare } = parsed.data;
+
+    const have = await prisma.species.findUnique({ where: { projectId_taicolId: { projectId, taicolId } }, include: { _count: { select: { observations: true } } } });
+    if (have) return reply.code(200).send(speciesJson(have, have._count.observations));
+
+    const entry = await prisma.taxonCatalog.findUnique({ where: { taicolId } });
+    if (!entry) return reply.code(404).send({ error: "not_found", message: "名錄裡沒有這個物種" });
+
+    // Two entries can share a Chinese name (a species and its subspecies): the second gets its scientific name appended.
+    const plain = entry.commonNameZh ?? entry.scientificName;
+    const taken = async (name: string) => !!(await prisma.species.findUnique({ where: { projectId_commonName: { projectId, commonName: name } } }));
+    let commonName = plain;
+    if (await taken(commonName)) commonName = `${plain}（${entry.scientificName}）`.slice(0, 100);
+    if (await taken(commonName)) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
+
+    const s = await prisma.species.create({
+      data: { projectId, commonName, scientificName: entry.scientificName, rare: rare ?? false, taicolId: entry.taicolId, gbifKey: entry.gbifKey },
+    });
+    await audit(who.userId, "species.create", s.id, { projectId, name: s.commonName, taicolId: entry.taicolId });
+    return reply.code(201).send(speciesJson(s, 0));
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/species", async (req, reply) => {
@@ -99,7 +144,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null, rare: parsed.data.rare ?? false },
     });
     await audit(who.userId, "species.create", s.id, { projectId: req.params.id, name: s.commonName });
-    return reply.code(201).send({ id: s.id, commonName: s.commonName, scientificName: s.scientificName, rare: s.rare, usageCount: 0 });
+    return reply.code(201).send(speciesJson(s, 0));
   });
 
   const loadSpecies = (id: string) => prisma.species.findUnique({ where: { id } });

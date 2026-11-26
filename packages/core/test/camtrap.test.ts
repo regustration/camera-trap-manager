@@ -84,6 +84,8 @@ function input(over: Partial<CtInput> = {}): CtInput {
         eventId: "e1",
         type: "animal",
         scientificName: "Muntiacus reevesi",
+        // linked to the species list: the package carries a taxon identifier
+        taxon: { taxonId: "https://www.gbif.org/species/2440946", idSource: "gbif", rank: "species", className: "Mammalia", orderName: "Artiodactyla", familyName: "Cervidae", vernacularZh: "山羌" },
         count: 2,
         lifeStage: "adult",
         sex: "female",
@@ -143,6 +145,18 @@ describe("buildCamtrapDp against the official 1.0 schemas", () => {
     expect(off.issues).toEqual([]);
   });
 
+  it("warns about a species with no list entry or GBIF key, and about one identified only by TaiCOL", () => {
+    const base = input();
+    const o = base.observations[0]!;
+    const bare = buildCamtrapDp({ ...base, observations: [{ ...o, taxon: null, speciesLabel: "山羌" }] });
+    expect(bare.issues.map((i) => [i.level, i.message])).toEqual([["warning", "物種「山羌」沒有對應名錄或 GBIF 識別碼，taxonomic 只有學名（可到物種清單對應名錄）"]]);
+    expect(JSON.parse(bare.files["datapackage.json"]!).taxonomic).toEqual([{ scientificName: "Muntiacus reevesi" }]);
+
+    const taicol = buildCamtrapDp({ ...base, observations: [{ ...o, taxon: { taxonId: "https://taicol.tw/taxon/t1", idSource: "taicol" }, speciesLabel: "山羌" }] });
+    expect(taicol.issues.map((i) => i.message)).toEqual(["物種「山羌」沒有 GBIF 識別碼，taxonID 改用 TaiCOL 連結"]);
+    expect(JSON.parse(taicol.files["datapackage.json"]!).taxonomic).toEqual([{ scientificName: "Muntiacus reevesi", taxonID: "https://taicol.tw/taxon/t1" }]);
+  });
+
   it("datapackage.json has every required piece, with no license unless one was chosen", () => {
     const pkg = JSON.parse(buildCamtrapDp(input({ meta: { ...input().meta, created: new Date("2026-11-25T08:00:00.123Z") } })).files["datapackage.json"]!);
     expect(pkg.profile).toBe("https://raw.githubusercontent.com/tdwg/camtrap-dp/1.0/camtrap-dp-profile.json");
@@ -151,7 +165,20 @@ describe("buildCamtrapDp against the official 1.0 schemas", () => {
     expect(pkg.project).toMatchObject({ samplingDesign: "opportunistic", captureMethod: ["activityDetection"], individualAnimals: false, observationLevel: ["event"] });
     expect(pkg.spatial).toEqual({ type: "Point", coordinates: [121.2, 24.5] });
     expect(pkg.temporal).toEqual({ start: "2026-07-01", end: "2026-10-01" });
-    expect(pkg.taxonomic).toEqual([{ scientificName: "Muntiacus reevesi" }]);
+    expect(pkg.taxonomic).toEqual([
+      {
+        scientificName: "Muntiacus reevesi",
+        taxonID: "https://www.gbif.org/species/2440946",
+        taxonRank: "species",
+        kingdom: "Animalia",
+        phylum: "Chordata",
+        class: "Mammalia",
+        order: "Artiodactyla",
+        family: "Cervidae",
+        genus: "Muntiacus",
+        vernacularNames: { zho: "山羌" },
+      },
+    ]);
     expect(pkg.licenses).toBeUndefined();
 
     const licensed = JSON.parse(

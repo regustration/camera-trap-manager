@@ -10,7 +10,9 @@ import { registerSearchRoutes } from "./routes-search.ts";
 import { registerUploadRoutes } from "./routes-upload.ts";
 import { registerUserRoutes } from "./routes-users.ts";
 import { registerDashboardRoutes } from "./routes-dashboard.ts";
+import { registerSpeciesLinkRoutes } from "./routes-species-link.ts";
 import { registerStatsRoutes } from "./routes-stats.ts";
+import { registerTaxaRoutes } from "./routes-taxa.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
 import { registerDataRoutes } from "./routes.ts";
 import { previewBody } from "./schemas.ts";
@@ -18,6 +20,8 @@ import { previewBody } from "./schemas.ts";
 export interface AppDeps {
   prisma: PrismaClient;
   storage: Storage;
+  /** GET a JSON document from a public API (GBIF). Tests pass a fake; the default does the real request. */
+  fetchJson?: (url: string) => Promise<unknown>;
 }
 
 export interface AppOptions extends AuthRouteOptions {
@@ -73,6 +77,8 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerSearchRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
+    registerTaxaRoutes(app, deps.prisma);
+    registerSpeciesLinkRoutes(app, deps.prisma, deps.fetchJson);
   }
   return app;
 }

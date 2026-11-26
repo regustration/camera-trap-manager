@@ -13,3 +13,4 @@ export * from "./camtrap-dp/build.ts";
 export * from "./overlay.ts";
 export * from "./stats.ts";
 export * from "./dashboard.ts";
+export * from "./taxa.ts";

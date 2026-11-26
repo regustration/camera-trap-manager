@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "../api";
+import SpeciesCombobox from "./SpeciesCombobox.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 import { chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../player";
 import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
@@ -52,6 +53,10 @@ const canSave = computed(() => {
   if (!isAnimal.value) return true;
   return form.speciesId === NEW ? form.newCommonName.trim() !== "" : form.speciesId !== "";
 });
+
+const saveBtn = ref<HTMLButtonElement | null>(null);
+/** After a species is chosen, Enter or Space on the focused button adds the tag. */
+const focusSave = () => nextTick(() => saveBtn.value?.focus());
 
 function startAdd() {
   editingId.value = null;
@@ -568,16 +573,19 @@ const remove = (o: Observation) =>
             </label>
 
             <template v-if="isAnimal">
-              <label>
-                物種
-                <select v-model="form.speciesId" required>
-                  <option value="" disabled>請選擇…</option>
-                  <option v-for="s in species" :key="s.id" :value="s.id">
-                    {{ s.commonName }}{{ s.scientificName ? `（${s.scientificName}）` : "" }}
-                  </option>
-                  <option :value="NEW">＋ 新增物種…</option>
-                </select>
-              </label>
+              <div class="species-field">
+                <label for="species-pick">物種</label>
+                <SpeciesCombobox
+                  id="species-pick"
+                  v-model="form.speciesId"
+                  :species="species"
+                  :project-id="projectId"
+                  :manual-value="NEW"
+                  @created="emit('changed')"
+                  @manual="(text) => (form.newCommonName = text)"
+                  @picked="focusSave"
+                />
+              </div>
               <template v-if="form.speciesId === NEW">
                 <label>
                   中文名稱
@@ -620,7 +628,7 @@ const remove = (o: Observation) =>
 
           <p v-if="error" class="err" role="alert">{{ error }}</p>
           <div class="actions">
-            <button class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
+            <button ref="saveBtn" class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
             <button v-if="editingId" type="button" @click="startAdd">取消編輯</button>
           </div>
         </form>
@@ -889,6 +897,13 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-size: 0.9rem;
+}
+.species-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 320px;
   font-size: 0.9rem;
 }
 label.narrow input {

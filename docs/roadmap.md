@@ -68,6 +68,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - 標記面板內嵌播放器（自動播放、逐格、變速、預先載入下一個事件）
 - 事件頁改成「左側事件清單＋右側標記內容」，清單固定（sticky）
 - 資料庫備份：備份、sha256 驗證、還原演練、還原到新資料庫（`pnpm db:backup` 等）
+- 物種參考名錄（完成）：TaiCOL 現存台灣的哺乳類、鳥類、爬蟲類與兩棲類 1,596 筆（含亞種，石虎是亞種）加 GBIF key。`pnpm cli import-taxa` 匯入、`GET /api/taxa/search` 搜尋；標記面板與物種清單可輸入搜尋並從名錄加入專案；舊的手動物種可自動（學名相同）或手動對應名錄，沒有 GBIF key 的可從 GBIF 候選挑選或貼上識別碼；Camtrap DP 匯出的 taxonomic 區段帶 taxonID（GBIF，沒有則 TaiCOL）、階層與中文名。快照與說明見 `data/taxa/`
 - 關鍵影片備份：人工在事件上標「需備份」（K 鍵），稀有物種只提示；`backup-videos` 複製原始檔並校驗
 
 ---

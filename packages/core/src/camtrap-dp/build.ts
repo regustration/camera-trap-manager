@@ -52,11 +52,25 @@ export interface CtEvent {
 
 export type ObservationType = "animal" | "human" | "vehicle" | "blank" | "unknown" | "unclassified";
 
+/** What the species list knows about a taxon, for the package's "taxonomic" section. */
+export interface CtTaxon {
+  /** A resolvable identifier: the GBIF species page, else the TaiCOL page. */
+  taxonId?: string | null;
+  idSource?: "gbif" | "taicol" | null;
+  rank?: "species" | "subspecies" | null;
+  className?: string | null;
+  orderName?: string | null;
+  familyName?: string | null;
+  /** Chinese name (ISO 639-3 "zho"). */
+  vernacularZh?: string | null;
+}
+
 export interface CtObservation {
   id: string;
   eventId: string;
   type: ObservationType;
   scientificName?: string | null;
+  taxon?: CtTaxon | null;
   /** Shown in messages when scientificName is missing. */
   speciesLabel?: string | null;
   count?: number | null;
@@ -240,7 +254,36 @@ export function buildCamtrapDp(input: CtInput): CtResult {
   const temporal = starts.length && ends.length ? { start: dateOnly(new Date(Math.min(...starts))), end: dateOnly(new Date(Math.max(...ends))) } : undefined;
   if (!temporal) error("datapackage.json", "無法決定資料涵蓋的日期範圍（temporal）");
 
-  const names = [...new Set(obs.filter((o) => o.type === "animal" && o.scientificName).map((o) => o.scientificName!))].sort();
+  // one entry per scientific name; the first record that mentions it supplies the details
+  const taxa = new Map<string, { taxon: CtTaxon | null; label: string }>();
+  for (const o of obs) {
+    if (o.type !== "animal" || !o.scientificName) continue;
+    const have = taxa.get(o.scientificName);
+    if (!have || (!have.taxon?.taxonId && o.taxon?.taxonId)) taxa.set(o.scientificName, { taxon: o.taxon ?? null, label: o.speciesLabel ?? o.scientificName });
+  }
+  const names = [...taxa.keys()].sort();
+  for (const n of names) {
+    const { taxon, label } = taxa.get(n)!;
+    if (!taxon?.taxonId) warn("datapackage.json", `物種「${label}」沒有對應名錄或 GBIF 識別碼，taxonomic 只有學名（可到物種清單對應名錄）`);
+    else if (taxon.idSource === "taicol") warn("datapackage.json", `物種「${label}」沒有 GBIF 識別碼，taxonID 改用 TaiCOL 連結`);
+  }
+  const VERTEBRATE = new Set(["Mammalia", "Aves", "Reptilia", "Amphibia"]);
+  const taxonomic = names.map((scientificName) => {
+    const t = taxa.get(scientificName)!.taxon;
+    const known = !!(t?.rank || t?.className);
+    return {
+      scientificName,
+      ...(t?.taxonId ? { taxonID: t.taxonId } : {}),
+      ...(t?.rank ? { taxonRank: t.rank } : {}),
+      ...(known ? { kingdom: "Animalia" } : {}),
+      ...(t?.className && VERTEBRATE.has(t.className) ? { phylum: "Chordata" } : {}),
+      ...(t?.className ? { class: t.className } : {}),
+      ...(t?.orderName ? { order: t.orderName } : {}),
+      ...(t?.familyName ? { family: t.familyName } : {}),
+      ...(t?.rank ? { genus: scientificName.split(" ")[0] } : {}),
+      ...(t?.vernacularZh ? { vernacularNames: { zho: t.vernacularZh } } : {}),
+    };
+  });
   const table = (t: TableName) => ({
     name: t,
     path: `${t}.csv`,
@@ -271,7 +314,7 @@ export function buildCamtrapDp(input: CtInput): CtResult {
     },
     spatial,
     temporal,
-    taxonomic: names.map((scientificName) => ({ scientificName })),
+    taxonomic,
   };
   files["datapackage.json"] = `${JSON.stringify(pkg, null, 2)}\n`;
 
