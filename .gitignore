@@ -6,3 +6,4 @@ dist/
 *.log
 .pcloud-token.json
 .storage/
+backups/

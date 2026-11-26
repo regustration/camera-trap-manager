@@ -1,6 +1,7 @@
 {
   "name": "camera-trap-manager",
   "private": true,
+  "type": "module",
   "version": "0.0.0",
   "packageManager": "pnpm@12.23.0",
   "engines": {
@@ -16,6 +17,10 @@
     "db:validate": "pnpm --filter @ctm/db validate",
     "db:migrate": "pnpm --filter @ctm/db migrate",
     "db:generate": "pnpm --filter @ctm/db generate",
+    "db:backup": "node scripts/db-backup.ts backup",
+    "db:backup:verify": "node scripts/db-backup.ts verify",
+    "db:backup:list": "node scripts/db-backup.ts list",
+    "db:restore": "node scripts/db-backup.ts restore",
     "cli": "pnpm --filter @ctm/api cli",
     "dev:worker": "pnpm --filter @ctm/worker dev",
     "worker": "pnpm --filter @ctm/worker start"

@@ -252,6 +252,10 @@ pnpm db:validate
 
 pCloud 申請與驗證見 [docs/pcloud-setup.md](docs/pcloud-setup.md)，
 樣本分析見 [docs/sample-analysis.md](docs/sample-analysis.md)，
+## 資料庫備份
+
+`pnpm db:backup` 備份、`pnpm db:backup:verify` 做還原演練、`pnpm db:restore` 還原。只備份資料庫，不備份影片；細節見 [docs/backup.md](docs/backup.md)。
+
 計畫與進度見 [docs/roadmap.md](docs/roadmap.md)。
 
 ## 設計原則
