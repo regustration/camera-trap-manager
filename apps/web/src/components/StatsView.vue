@@ -333,13 +333,8 @@ th {
 .fill {
   display: block;
   height: 100%;
-  background: #2a78d6;
+  background: var(--chart);
   border-radius: 4px;
-}
-@media (prefers-color-scheme: dark) {
-  .fill {
-    background: #3987e5;
-  }
 }
 .charts {
   display: grid;

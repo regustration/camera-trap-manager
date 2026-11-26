@@ -1,19 +1,26 @@
 :root {
-  --bg: #f6f7f5;
+  /* Neutrals (slightly green-tinted greys) */
+  --bg: #f3f5f3;
   --surface: #ffffff;
-  --text: #1c2420;
-  --muted: #66716b;
-  --line: #e1e5e1;
-  --accent: #2f6b4f;
+  --text: #19211d;
+  --muted: #5d6962;
+  --line: #dde3df;
+  /* Primary: forest green. Secondary accent: amber (attention / counts). */
+  --accent: #2a6e52;
   --accent-text: #ffffff;
-  --ok: #2f6b4f;
-  --ok-bg: #e6f1ea;
-  --suspect: #a4400f;
-  --suspect-bg: #fbeadf;
-  --corrected: #1f5a99;
-  --corrected-bg: #e3eef9;
-  --warn: #7a6a1c;
+  --accent-2: #a9680f;
+  --accent-2-bg: #f9edd6;
+  /* Semantic */
+  --ok: #2a6e52;
+  --ok-bg: #e2f0e8;
+  --suspect: #a9680f;
+  --suspect-bg: #f9edd6;
+  --corrected: #24609f;
+  --corrected-bg: #e1ecf8;
+  --warn: #8a6d12;
   --danger: #b3261e;
+  --chart: #2a6e52;
+
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -21,21 +28,24 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141815;
-    --surface: #1c221e;
-    --text: #e6ebe7;
-    --muted: #93a099;
-    --line: #2d362f;
-    --accent: #6fbf94;
-    --accent-text: #0f1a14;
-    --ok: #7fd0a3;
-    --ok-bg: #1d3328;
-    --suspect: #f0a572;
-    --suspect-bg: #3b2616;
-    --corrected: #8ebcf0;
-    --corrected-bg: #1b2c40;
-    --warn: #d6c56a;
-    --danger: #f2877f;
+    --bg: #101412;
+    --surface: #171c19;
+    --text: #e3e9e5;
+    --muted: #8b9892;
+    --line: #28312c;
+    --accent: #4fb68a;
+    --accent-text: #08130d;
+    --accent-2: #e0a94f;
+    --accent-2-bg: #33280f;
+    --ok: #6cc79a;
+    --ok-bg: #1a2e24;
+    --suspect: #e0a94f;
+    --suspect-bg: #33280f;
+    --corrected: #7fb2e5;
+    --corrected-bg: #182638;
+    --warn: #dcbf5a;
+    --danger: #ef7d75;
+    --chart: #4fb68a;
   }
 }
 

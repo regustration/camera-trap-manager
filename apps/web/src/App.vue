@@ -22,9 +22,12 @@ import ManagePanel from "./components/ManagePanel.vue";
 import MediaTable from "./components/MediaTable.vue";
 import MembersPanel from "./components/MembersPanel.vue";
 import MapView from "./components/MapView.vue";
+import OverviewView from "./components/OverviewView.vue";
+import ProjectDashboard from "./components/ProjectDashboard.vue";
 import SearchView from "./components/SearchView.vue";
 import StatsView from "./components/StatsView.vue";
 import ProjectsPanel from "./components/ProjectsPanel.vue";
+import Sidebar, { type PageKey } from "./components/Sidebar.vue";
 import SpeciesPanel from "./components/SpeciesPanel.vue";
 import TagPanel from "./components/TagPanel.vue";
 import UploadPanel from "./components/UploadPanel.vue";
@@ -41,7 +44,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "OK", label: "正常" },
 ];
 
-type View = "files" | "events" | "search" | "stats" | "map";
+type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map";
 type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "users" | null;
 
 const me = ref<MeResponse | null>(null);
@@ -56,7 +59,7 @@ const corrections = ref<CorrectionRow[]>([]);
 const events = ref<EventRow[]>([]);
 const species = ref<Species[]>([]);
 const filter = ref<Filter>("ALL");
-const view = ref<View>("files");
+const view = ref<View>("overview"); // home: all projects at a glance
 const panel = ref<Panel>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -65,11 +68,28 @@ const correcting = ref<MediaRow | null>(null);
 const tagging = ref<EventRow | null>(null);
 const showAccount = ref(false);
 
+// The project is chosen explicitly (sidebar switcher); a project may have no deployment yet.
+const PROJECT_KEY = "ctm.projectId";
+const DEPLOYMENT_KEY = "ctm.deploymentByProject";
+const activeProjectId = ref(localStorage.getItem(PROJECT_KEY) ?? "");
+const lastDeployment: Record<string, string> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(DEPLOYMENT_KEY) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+})();
+
 const current = computed(() => deployments.value.find((d) => d.id === deploymentId.value) ?? null);
-const projectId = computed(() => current.value?.projectId ?? "");
+const projectId = computed(() => activeProjectId.value);
+const activeProject = computed(() => me.value?.projects.find((p) => p.id === activeProjectId.value) ?? null);
 const projectDeployments = computed(() => deployments.value.filter((d) => d.projectId === projectId.value));
-const canEdit = computed(() => canEditRole(current.value?.role));
-const isAdmin = computed(() => isAdminRole(current.value?.role));
+const role = computed(() => activeProject.value?.role ?? current.value?.role);
+const canEdit = computed(() => canEditRole(role.value));
+const isAdmin = computed(() => isAdminRole(role.value));
+const deploymentLabel = computed(() =>
+  current.value ? `${current.value.cameraName}${current.value.locationName ? ` · ${current.value.locationName}` : ""}` : "",
+);
 const counts = computed(() => ({
   ALL: media.value.length,
   SUSPECT: media.value.filter((m) => m.timeStatus === "SUSPECT").length,
@@ -114,6 +134,7 @@ function clearData() {
   panel.value = null;
   showAccount.value = false;
   focusProjectId.value = "";
+  activeProjectId.value = localStorage.getItem(PROJECT_KEY) ?? "";
   error.value = null;
 }
 
@@ -125,9 +146,34 @@ setUnauthorizedHandler(() => {
   sessionNote.value = "登入已過期，請重新登入。";
 });
 
+/** The deployment to show when a project opens: the one used there last time, else its first. */
+function deploymentFor(pid: string): string {
+  const mine = deployments.value.filter((d) => d.projectId === pid);
+  return mine.find((d) => d.id === lastDeployment[pid])?.id ?? mine[0]?.id ?? "";
+}
+
 async function loadDeployments() {
   deployments.value = await api.deployments();
-  if (!deployments.value.some((d) => d.id === deploymentId.value)) deploymentId.value = deployments.value[0]?.id ?? "";
+  const projects = me.value?.projects ?? [];
+  // Keep the chosen project while it still exists; otherwise fall back to the first one.
+  if (!projects.some((p) => p.id === activeProjectId.value)) activeProjectId.value = projects[0]?.id ?? "";
+  const mine = deployments.value.filter((d) => d.projectId === activeProjectId.value);
+  if (!mine.some((d) => d.id === deploymentId.value)) deploymentId.value = deploymentFor(activeProjectId.value);
+}
+
+/** Switch project from the sidebar: the project's own last deployment opens, pages that belong to the old one close. */
+function switchProject(id: string) {
+  if (id === activeProjectId.value) return;
+  tagging.value = null;
+  correcting.value = null;
+  tagNote.value = null;
+  activeProjectId.value = id;
+  const next = deploymentFor(id);
+  if (panel.value === "members") membersProjectId.value = id;
+  else if (!["manage", "species", "export", "projects"].includes(panel.value ?? "")) panel.value = null;
+  showAccount.value = false;
+  if (next !== deploymentId.value) deploymentId.value = next; // the watcher loads it
+  else void run(loadDeployment);
 }
 
 async function loadDeployment() {
@@ -183,7 +229,13 @@ onMounted(async () => {
   }
 });
 
-watch(deploymentId, () => {
+watch(deploymentId, (id) => {
+  const d = deployments.value.find((x) => x.id === id);
+  if (d) {
+    if (d.projectId !== activeProjectId.value) activeProjectId.value = d.projectId; // e.g. opened from a map popup
+    lastDeployment[d.projectId] = id;
+    localStorage.setItem(DEPLOYMENT_KEY, JSON.stringify(lastDeployment));
+  }
   tagNote.value = null;
   correcting.value = null;
   tagging.value = null;
@@ -191,7 +243,21 @@ watch(deploymentId, () => {
   filter.value = "ALL";
   void run(loadDeployment);
 });
-watch(projectId, () => void run(loadSpecies), { immediate: true });
+watch(
+  projectId,
+  (id) => {
+    if (id) localStorage.setItem(PROJECT_KEY, id);
+    void run(loadSpecies);
+  },
+  { immediate: true },
+);
+watch(
+  () => [activeProject.value?.name, view.value, panel.value, showAccount.value] as const,
+  () => {
+    const name = activeProject.value?.name;
+    document.title = name ? `${name} · ${pageTitle.value} · 自動相機影片管理` : "自動相機影片管理";
+  },
+);
 
 async function afterChange() {
   correcting.value = null;
@@ -215,8 +281,10 @@ const focusProjectId = ref("");
 async function afterProjects(selectId?: string) {
   await run(async () => {
     me.value = await api.me();
-    if (selectId) focusProjectId.value = selectId;
-    else if (!me.value.projects.some((p) => p.id === focusProjectId.value)) focusProjectId.value = "";
+    if (selectId) {
+      focusProjectId.value = selectId;
+      activeProjectId.value = selectId; // a project you just created is the one you want to work in
+    } else if (!me.value.projects.some((p) => p.id === focusProjectId.value)) focusProjectId.value = "";
     await loadDeployments();
     await loadDeployment();
   });
@@ -351,16 +419,76 @@ async function revert(id: string) {
 
 async function logout() {
   await api.logout().catch(() => {});
+  view.value = "overview";
   me.value = null;
   clearData();
   sessionNote.value = null;
 }
 
-function openPanel(p: Exclude<Panel, null>) {
-  panel.value = panel.value === p ? null : p;
+// ---- navigation: one "page" at a time. A view (files, events…) or a panel (upload, species…) fills the content area.
+const VIEWS: PageKey[] = ["overview", "dashboard", "files", "events", "search", "stats", "map"];
+const PAGE_TITLE: Record<PageKey, string> = {
+  overview: "所有專案",
+  dashboard: "專案儀表板",
+  files: "檔案與時間校正",
+  events: "標記事件",
+  upload: "匯入",
+  search: "搜尋全專案",
+  stats: "統計",
+  map: "地圖",
+  species: "物種清單",
+  export: "匯出",
+  manage: "相機與布設",
+  members: "成員",
+  projects: "專案管理",
+  users: "使用者管理",
+  account: "帳號",
+};
+/** Pages that show one deployment's data: the header names the deployment next to the project. */
+const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
+
+const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
+const pageTitle = computed(() => PAGE_TITLE[page.value]);
+const focusPanel = computed(() => panel.value !== null || showAccount.value);
+
+function go(key: PageKey) {
+  showAccount.value = key === "account";
+  if (key === "account") {
+    panel.value = null;
+    return;
+  }
+  if (VIEWS.includes(key)) {
+    view.value = key as View;
+    panel.value = null;
+    if (key !== "files") correcting.value = null;
+    return;
+  }
+  if (key === "members") membersProjectId.value = activeProjectId.value;
+  panel.value = key as Exclude<Panel, null>;
   correcting.value = null;
-  tagging.value = null;
 }
+
+// ---- sidebar: full, or a narrow icon rail. The tagging page starts as a rail so the video gets the room.
+const COLLAPSE_KEY = "ctm.sidebarCollapsed";
+const narrowQuery = window.matchMedia("(max-width: 900px)");
+const narrow = ref(narrowQuery.matches);
+const onNarrow = (e: MediaQueryListEvent) => (narrow.value = e.matches);
+onMounted(() => narrowQuery.addEventListener("change", onNarrow));
+onBeforeUnmount(() => narrowQuery.removeEventListener("change", onNarrow));
+const userCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "true");
+const eventsOverride = ref<boolean | null>(null); // expanded/collapsed by hand while on the tagging page
+const drawerOpen = ref(false);
+watch(page, () => (eventsOverride.value = null));
+const autoRail = computed(() => page.value === "events");
+const sidebarCollapsed = computed(() => (narrow.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
+function toggleSidebar() {
+  if (autoRail.value) eventsOverride.value = !sidebarCollapsed.value;
+  else {
+    userCollapsed.value = !userCollapsed.value;
+    localStorage.setItem(COLLAPSE_KEY, String(userCollapsed.value));
+  }
+}
+const navBadges = computed(() => ({ events: untaggedEvents.value, files: counts.value.SUSPECT }));
 
 const membersProjectId = ref("");
 const membersProject = computed(() => me.value?.projects.find((p) => p.id === membersProjectId.value) ?? null);
@@ -381,10 +509,23 @@ function startCorrection(row: MediaRow) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+/** A project card on the home page: open it on its dashboard, or straight into tagging when it has somewhere to tag. */
+function openFromOverview(id: string, target: "dashboard" | "events") {
+  switchProject(id);
+  go(target === "events" && deploymentFor(id) ? "events" : "dashboard");
+}
+
+/** From the project dashboard: a page, optionally on one deployment. */
+function goFromDashboard(key: PageKey, depId?: string) {
+  if (depId && depId !== deploymentId.value) deploymentId.value = depId;
+  go(key);
+}
+
 /** From a map popup: jump to that deployment's files. */
 function openDeployment(id: string) {
   deploymentId.value = id;
   view.value = "files";
+  panel.value = null;
 }
 </script>
 
@@ -396,36 +537,42 @@ function openDeployment(id: string) {
     <LoginView @logged-in="enter" />
   </template>
 
-  <div v-else class="app" :class="{ 'events-open': view === 'events' }">
-    <header class="top">
-      <h1>自動相機影片管理</h1>
-      <div class="right">
-        <label v-if="deployments.length" class="picker">
-          布設
-          <select v-model="deploymentId">
-            <option v-for="d in deployments" :key="d.id" :value="d.id">
-              {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }} 個檔案）
-            </option>
-          </select>
-        </label>
-        <button :aria-pressed="panel === 'projects'" @click="openPanel('projects')">專案</button>
-        <button v-if="me.user.isSuperuser" :aria-pressed="panel === 'users'" @click="openPanel('users')">使用者</button>
-        <button v-if="me.projects.length" :aria-pressed="panel === 'manage'" @click="openPanel('manage')">
-          相機與布設
-        </button>
-        <template v-if="current">
-          <button v-if="canEdit" :aria-pressed="panel === 'upload'" @click="openPanel('upload')">匯入</button>
-          <button :aria-pressed="panel === 'species'" @click="openPanel('species')">物種</button>
-          <button :aria-pressed="panel === 'export'" @click="openPanel('export')">匯出</button>
-          <button v-if="isAdmin" :aria-pressed="panel === 'members'" @click="openMembers(current.projectId)">成員</button>
+  <div v-else class="app" :class="{ 'events-open': page === 'events' }">
+    <Sidebar
+      :me="me"
+      :active-project="activeProject"
+      :deployments="projectDeployments"
+      :deployment-id="deploymentId"
+      :page="page"
+      :collapsed="sidebarCollapsed"
+      :open="drawerOpen"
+      :has-deployment="!!current"
+      :can-edit="canEdit"
+      :is-admin="isAdmin"
+      :badges="navBadges"
+      @go="go"
+      @switch-project="switchProject"
+      @select-deployment="deploymentId = $event"
+      @toggle="toggleSidebar"
+      @close="drawerOpen = false"
+      @logout="logout"
+    />
+
+    <div class="content">
+    <header class="page-head">
+      <button type="button" class="menu-btn" aria-label="開啟選單" @click="drawerOpen = true">☰</button>
+      <nav class="crumbs" aria-label="目前位置">
+        <template v-if="page !== 'overview'">
+          <span class="crumb-project" :title="'目前專案'">{{ activeProject?.name ?? "尚無專案" }}</span>
+        <template v-if="DEPLOYMENT_PAGES.includes(page) && deploymentLabel">
+          <span class="sep" aria-hidden="true">›</span>
+          <span>{{ deploymentLabel }}</span>
         </template>
-        <span class="who" :title="me.user.email">
-          {{ me.user.name ?? me.user.email }}
-          <span v-if="current" class="role">{{ ROLE_LABEL[current.role] }}</span>
-        </span>
-        <button class="link" @click="showAccount = !showAccount">帳號</button>
-        <button @click="logout">登出</button>
-      </div>
+        <span class="sep" aria-hidden="true">›</span>
+        </template>
+        <h1>{{ pageTitle }}</h1>
+      </nav>
+      <span v-if="activeProject" class="role">{{ ROLE_LABEL[activeProject.role] }}</span>
     </header>
 
     <main>
@@ -455,7 +602,7 @@ function openDeployment(id: string) {
       <ManagePanel
         v-if="panel === 'manage'"
         :projects="me.projects"
-        :initial-project-id="focusProjectId || (current?.projectId ?? '')"
+        :initial-project-id="focusProjectId || activeProjectId"
         :deployments="deployments"
         :selected-deployment-id="deploymentId"
         :start-tab="deployments.length ? 'deployments' : 'cameras'"
@@ -463,53 +610,75 @@ function openDeployment(id: string) {
         @changed="afterManage"
       />
 
+      <!-- Project-level pages: need the project, not a deployment. -->
+      <SpeciesPanel
+        v-if="panel === 'species' && activeProject"
+        :project-id="activeProject.id"
+        :project-name="activeProject.name"
+        :species="species"
+        :can-edit="canEdit"
+        @close="panel = null"
+        @changed="afterTag"
+      />
+      <ExportPanel
+        v-if="panel === 'export' && activeProject"
+        :key="activeProject.id"
+        :project-id="activeProject.id"
+        :project-name="activeProject.name"
+        :deployments="projectDeployments"
+        :default-contributor="me.user.name ?? ''"
+        @close="panel = null"
+      />
+      <UploadPanel
+        v-if="panel === 'upload' && canEdit && current"
+        :key="current.id"
+        :deployment-id="current.id"
+        :deployment-label="deploymentLabel"
+        @close="panel = null"
+        @changed="afterChange"
+      />
+
       <p v-if="error" class="err" role="alert">
         無法載入：{{ error }}（請確認 API 已啟動：<code>pnpm dev:api</code>）
       </p>
-      <p v-if="loading" class="muted">載入中…</p>
 
-      <div v-else-if="!deployments.length && !error" class="empty">
-        <p>目前沒有布設。</p>
-        <p v-if="me.projects.length" class="muted">
-          先到「相機與布設」新增相機，再建立布設，之後就能匯入影片。
-          <button class="link" @click="panel = 'manage'">開啟相機與布設</button>
-        </p>
-        <p v-else class="muted">
-          你還不屬於任何專案。可以自己建立一個，或請專案管理員把你加入。
-          <button class="link" @click="panel = 'projects'">建立專案</button>
-        </p>
-      </div>
-
-      <template v-else-if="current">
-        <UploadPanel
-          v-if="panel === 'upload' && canEdit"
-          :key="current.id"
-          :deployment-id="current.id"
-          :deployment-label="`${current.cameraName}${current.locationName ? ` · ${current.locationName}` : ''}`"
-          @close="panel = null"
-          @changed="afterChange"
+      <template v-if="!focusPanel">
+        <OverviewView
+          v-if="view === 'overview'"
+          :active-project-id="activeProjectId"
+          @open="openFromOverview"
+          @create="go('projects')"
         />
-        <SpeciesPanel
-          v-if="panel === 'species'"
-          :project-id="current.projectId"
-          :project-name="current.projectName"
-          :species="species"
+        <ProjectDashboard
+          v-else-if="view === 'dashboard' && activeProject"
+          :key="activeProject.id"
+          :project-id="activeProject.id"
+          :project-name="activeProject.name"
           :can-edit="canEdit"
-          @close="panel = null"
-          @changed="afterTag"
+          @go="goFromDashboard"
         />
-        <ExportPanel
-          v-if="panel === 'export'"
-          :key="current.projectId"
-          :project-id="current.projectId"
-          :project-name="current.projectName"
-          :deployments="projectDeployments"
-          :default-contributor="me.user.name ?? ''"
-          @close="panel = null"
-        />
+        <template v-else>
+        <p v-if="loading" class="muted">載入中…</p>
 
+        <div v-else-if="!projectDeployments.length && !error" class="empty">
+          <template v-if="activeProject">
+            <p>「{{ activeProject.name }}」還沒有布設。</p>
+            <p class="muted">
+              先到「相機與布設」新增相機，再建立布設，之後就能匯入影片。
+              <button class="link" @click="go('manage')">開啟相機與布設</button>
+            </p>
+          </template>
+          <template v-else>
+            <p>目前沒有專案。</p>
+            <p class="muted">
+              你還不屬於任何專案。可以自己建立一個，或請專案管理員把你加入。
+              <button class="link" @click="go('projects')">建立專案</button>
+            </p>
+          </template>
+        </div>
+
+        <template v-else-if="current">
         <section class="summary" aria-label="摘要">
-          <span class="muted">{{ current.projectName }}</span>
           <span class="muted">時區 {{ tz }}</span>
           <span>共 {{ counts.ALL }} 個檔案</span>
           <span>{{ events.length }} 個事件</span>
@@ -519,20 +688,6 @@ function openDeployment(id: string) {
           <span v-if="processingCount" class="muted">{{ processingCount }} 個縮圖/瀏覽版處理中…</span>
           <span v-if="failedCount" class="s-suspect">{{ failedCount }} 個轉檔失敗</span>
         </section>
-
-        <div class="tabs" role="tablist" aria-label="檢視方式">
-          <button role="tab" :aria-selected="view === 'files'" :class="{ on: view === 'files' }" @click="view = 'files'">
-            檔案 <span class="n">{{ counts.ALL }}</span>
-          </button>
-          <button role="tab" :aria-selected="view === 'events'" :class="{ on: view === 'events' }" @click="view = 'events'">
-            事件 <span class="n">{{ events.length }}</span>
-          </button>
-          <button role="tab" :aria-selected="view === 'search'" :class="{ on: view === 'search' }" @click="view = 'search'">
-            搜尋全專案
-          </button>
-          <button role="tab" :aria-selected="view === 'stats'" :class="{ on: view === 'stats' }" @click="view = 'stats'">統計</button>
-          <button role="tab" :aria-selected="view === 'map'" :class="{ on: view === 'map' }" @click="view = 'map'">地圖</button>
-        </div>
 
         <SearchView
           v-if="view === 'search'"
@@ -563,7 +718,7 @@ function openDeployment(id: string) {
               有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
             </template>
             <template v-else>
-              有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[current.role] }}」，請通知有編輯權限的成員校正。
+              有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
             </template>
           </p>
 
@@ -640,8 +795,11 @@ function openDeployment(id: string) {
             </div>
           </section>
         </div>
+        </template>
+        </template>
       </template>
     </main>
+    </div>
 
     <VideoDialog v-if="playing" :key="playing.id" :media="playing" @close="playing = null" />
   </div>
@@ -662,39 +820,55 @@ function openDeployment(id: string) {
   text-align: center;
 }
 .app {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100vh;
+}
+.content {
+  flex: 1;
+  min-width: 0;
+  padding: 0 24px 48px;
+}
+.content > main {
   max-width: 1440px;
-  margin: 0 auto;
-  padding: 0 20px 48px;
 }
-.top {
+.page-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 12px;
-  padding: 20px 0;
+  padding: 16px 0 14px;
 }
-.right {
+.crumbs {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 6px;
+  color: var(--muted);
 }
-.right button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--ok-bg);
+.crumbs .sep {
+  opacity: 0.6;
+}
+.crumb-project {
+  color: var(--accent);
+  font-weight: 700;
 }
 h1 {
   font-size: 1.25rem;
   margin: 0;
+  color: var(--text);
 }
-.picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.menu-btn {
+  display: none;
 }
-.who {
-  font-size: 0.9rem;
+@media (max-width: 900px) {
+  .menu-btn {
+    display: inline-block;
+  }
+  .content {
+    padding: 0 14px 48px;
+  }
 }
 .role {
   margin-left: 4px;
@@ -718,25 +892,6 @@ h1 {
 .s-corrected {
   color: var(--corrected);
   font-weight: 600;
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 14px;
-}
-.tabs button {
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  padding: 8px 16px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.tabs button.on {
-  color: var(--text);
-  border-bottom-color: var(--accent);
 }
 .banner {
   background: var(--suspect-bg);
@@ -773,7 +928,7 @@ h1 {
   /* min-height is set by fitListColumn(): just tall enough for the list to reach the bottom of the window */
 }
 /* The page's usual bottom padding would stop the list short of the window edge at the end of the page. */
-.app.events-open {
+.app.events-open .content {
   padding-bottom: 8px;
 }
 .list-col {

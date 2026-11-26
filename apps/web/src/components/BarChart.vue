@@ -111,21 +111,14 @@ const tipStyle = computed(() => {
 
 <style scoped>
 .chart {
-  --series-1: #2a78d6;
-  --grid: #e1e0d9;
-  --axis: #c3c2b7;
+  --series-1: var(--chart);
+  --grid: var(--line);
+  --axis: var(--muted);
   margin: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px 14px;
-}
-@media (prefers-color-scheme: dark) {
-  .chart {
-    --series-1: #3987e5;
-    --grid: #2c2c2a;
-    --axis: #383835;
-  }
 }
 figcaption {
   display: flex;

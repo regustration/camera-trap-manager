@@ -63,11 +63,12 @@ function draw() {
     const at: L.LatLngTuple = [d.latitude!, d.longitude!];
     pts.push(at);
     const empty = d.detections === 0;
+    const mapColor = getComputedStyle(document.documentElement).getPropertyValue("--chart").trim() || "#4fb68a";
     L.circleMarker(at, {
       radius: radius(d),
-      color: "#2a78d6",
+      color: mapColor,
       weight: empty ? 2 : 2,
-      fillColor: "#2a78d6",
+      fillColor: mapColor,
       fillOpacity: empty ? 0 : 0.45,
     })
       .bindTooltip(`${name(d)}：${d.detections} 次獨立偵測`, { direction: "top" })
