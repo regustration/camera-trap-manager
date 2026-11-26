@@ -1,0 +1,207 @@
+// Dashboards: what is going on in each project (overview), and in one project (detail).
+// Needs VIEWER. Day buckets are computed in @ctm/core; this file only fetches.
+import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, isValidTimeZone, mergeDayCounts, weeklyTotals } from "@ctm/core";
+import type { PrismaClient } from "@ctm/db";
+import type { FastifyInstance } from "fastify";
+import { authorize } from "./auth/authz.ts";
+
+const DAY_MS = 86_400_000;
+const CONTRIBUTOR_DAYS = 90;
+const RECENT_BATCHES = 8;
+const SPARK_WEEKS = 26;
+
+/** The viewer's timezone (the browser sends it) decides where a work day starts; junk falls back to UTC. */
+const tzOf = (q: unknown) => {
+  const tz = (q as { tz?: string } | undefined)?.tz;
+  return tz && isValidTimeZone(tz) ? tz : "UTC";
+};
+
+/** An event still to tag: no observation other than "unclassified". */
+const untaggedWhere = { observations: { none: { observationType: { not: "unclassified" } } } } as const;
+
+async function headline(prisma: PrismaClient, projectId: string) {
+  const deployments = await prisma.deployment.findMany({ where: { projectId }, select: { id: true, cameraId: true } });
+  const ids = deployments.map((d) => d.id);
+  const inDeps = { deploymentId: { in: ids } };
+  const [media, suspect, failed, events, untagged, pendingBackup, lastImport, lastTag, cameras] = await Promise.all([
+    prisma.media.count({ where: { ...inDeps, deletedAt: null } }),
+    prisma.media.count({ where: { ...inDeps, deletedAt: null, timeStatus: "SUSPECT" } }),
+    prisma.media.count({ where: { ...inDeps, deletedAt: null, status: "FAILED" } }),
+    prisma.event.count({ where: inDeps }),
+    prisma.event.count({ where: { ...inDeps, ...untaggedWhere } }),
+    prisma.media.count({ where: { ...inDeps, deletedAt: null, backedUpAt: null, event: { keepBackup: true } } }),
+    prisma.importBatch.aggregate({ where: inDeps, _max: { createdAt: true } }),
+    prisma.observation.aggregate({ where: { event: inDeps }, _max: { createdAt: true } }),
+    prisma.camera.count({ where: { projectId } }),
+  ]);
+  return {
+    cameraCount: cameras,
+    deploymentCount: ids.length,
+    mediaCount: media,
+    suspectCount: suspect,
+    failedCount: failed,
+    eventCount: events,
+    untaggedEventCount: untagged,
+    pendingBackupCount: pendingBackup,
+    lastImportAt: lastImport._max.createdAt,
+    lastTaggedAt: lastTag._max.createdAt,
+  };
+}
+
+/**
+ * Day → count maps for the calendar. imported = files added, tagged = observations recorded (both on the viewer's
+ * days); captured = events the cameras saw (on each deployment's own days).
+ */
+async function activity(prisma: PrismaClient, projectId: string, tz: string, since: Date) {
+  const [imported, tagged, events] = await Promise.all([
+    prisma.media.findMany({ where: { deployment: { projectId }, createdAt: { gte: since } }, select: { createdAt: true } }),
+    prisma.observation.findMany({ where: { event: { deployment: { projectId } }, createdAt: { gte: since } }, select: { createdAt: true } }),
+    prisma.event.findMany({
+      where: { deployment: { projectId }, startAt: { gte: new Date(since.getTime() - 2 * DAY_MS) } },
+      select: { startAt: true, deployment: { select: { timezone: true } } },
+    }),
+  ]);
+  let captured: Record<string, number> = {};
+  const byTz = new Map<string, Date[]>();
+  for (const e of events) {
+    const list = byTz.get(e.deployment.timezone) ?? [];
+    list.push(e.startAt);
+    byTz.set(e.deployment.timezone, list);
+  }
+  for (const [zone, dates] of byTz) captured = mergeDayCounts(captured, countByDay(dates, zone));
+  return {
+    imported: countByDay(imported.map((m) => m.createdAt), tz),
+    tagged: countByDay(tagged.map((o) => o.createdAt), tz),
+    captured,
+  };
+}
+
+export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClient) {
+  // ---- overview: one card per project the caller belongs to
+  app.get("/api/dashboard", async (req, reply) => {
+    if (!req.user) return reply.code(401).send({ error: "unauthenticated", message: "請先登入" });
+    const tz = tzOf(req.query);
+    const today = dayKey(new Date(), tz);
+    const since = new Date(Date.now() - SPARK_WEEKS * 7 * DAY_MS);
+    const members = await prisma.projectMember.findMany({
+      where: { userId: req.user.id },
+      select: { role: true, project: { select: { id: true, name: true, description: true } } },
+      orderBy: { project: { name: "asc" } },
+    });
+    const projects = await Promise.all(
+      members.map(async (m) => {
+        const [head, act] = await Promise.all([headline(prisma, m.project.id), activity(prisma, m.project.id, tz, since)]);
+        return {
+          id: m.project.id,
+          name: m.project.name,
+          description: m.project.description,
+          role: m.role,
+          ...head,
+          // work = tagging + importing; the sparkline on the card
+          weekly: weeklyTotals(mergeDayCounts(act.tagged, act.imported), today, SPARK_WEEKS),
+        };
+      }),
+    );
+    return { today, projects };
+  });
+
+  // ---- one project
+  app.get<{ Params: { id: string } }>("/api/projects/:id/dashboard", async (req, reply) => {
+    if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
+    const projectId = req.params.id;
+    const tz = tzOf(req.query);
+    const today = dayKey(new Date(), tz);
+    const since = new Date(`${activityStart(today)}T00:00:00Z`);
+    const sinceContrib = new Date(Date.now() - CONTRIBUTOR_DAYS * DAY_MS);
+
+    const [head, act, deps, batches, contrib] = await Promise.all([
+      headline(prisma, projectId),
+      activity(prisma, projectId, tz, since),
+      prisma.deployment.findMany({
+        where: { projectId },
+        orderBy: { deploymentStart: "desc" },
+        select: {
+          id: true,
+          timezone: true,
+          locationName: true,
+          deploymentStart: true,
+          deploymentEnd: true,
+          camera: { select: { name: true } },
+        },
+      }),
+      prisma.importBatch.findMany({
+        where: { deployment: { projectId } },
+        orderBy: { createdAt: "desc" },
+        take: RECENT_BATCHES,
+        select: {
+          id: true,
+          createdAt: true,
+          fileCount: true,
+          status: true,
+          uploadedBy: { select: { name: true, email: true } },
+          deployment: { select: { locationName: true, camera: { select: { name: true } } } },
+        },
+      }),
+      prisma.observation.groupBy({
+        by: ["createdById"],
+        where: { event: { deployment: { projectId } }, createdAt: { gte: sinceContrib }, createdById: { not: null } },
+        _count: true,
+        _max: { createdAt: true },
+      }),
+    ]);
+
+    const ids = deps.map((d) => d.id);
+    const [mediaBy, suspectBy, eventBy] = await Promise.all([
+      prisma.media.groupBy({ by: ["deploymentId"], where: { deploymentId: { in: ids }, deletedAt: null }, _count: true, _max: { takenAt: true } }),
+      prisma.media.groupBy({ by: ["deploymentId"], where: { deploymentId: { in: ids }, deletedAt: null, timeStatus: "SUSPECT" }, _count: true }),
+      prisma.event.groupBy({ by: ["deploymentId"], where: { deploymentId: { in: ids } }, _count: true }),
+    ]);
+    const untaggedBy = new Map(
+      await Promise.all(
+        ids.map(async (id) => [id, await prisma.event.count({ where: { deploymentId: id, ...untaggedWhere } })] as const),
+      ),
+    );
+    const mediaOf = new Map(mediaBy.map((m) => [m.deploymentId, m]));
+    const suspectOf = new Map(suspectBy.map((m) => [m.deploymentId, m._count]));
+    const eventsOf = new Map(eventBy.map((m) => [m.deploymentId, m._count]));
+
+    const userIds = contrib.map((c) => c.createdById).filter((x): x is string => !!x);
+    const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } });
+    const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email]));
+
+    return {
+      today,
+      tz,
+      calendarDays: ACTIVITY_DAYS,
+      ...head,
+      activity: act,
+      deployments: deps.map((d) => ({
+        id: d.id,
+        cameraName: d.camera.name,
+        locationName: d.locationName,
+        timezone: d.timezone,
+        deploymentStart: d.deploymentStart,
+        deploymentEnd: d.deploymentEnd,
+        mediaCount: mediaOf.get(d.id)?._count ?? 0,
+        lastMediaAt: mediaOf.get(d.id)?._max.takenAt ?? null,
+        suspectCount: suspectOf.get(d.id) ?? 0,
+        eventCount: eventsOf.get(d.id) ?? 0,
+        untaggedEventCount: untaggedBy.get(d.id) ?? 0,
+      })),
+      recentBatches: batches.map((b) => ({
+        id: b.id,
+        createdAt: b.createdAt,
+        fileCount: b.fileCount,
+        status: b.status,
+        uploadedBy: b.uploadedBy.name ?? b.uploadedBy.email,
+        camera: b.deployment?.camera.name ?? null,
+        locationName: b.deployment?.locationName ?? null,
+      })),
+      contributors: contrib
+        .map((c) => ({ name: nameOf.get(c.createdById!) ?? "（已移除）", count: c._count, lastAt: c._max.createdAt }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5),
+      contributorDays: CONTRIBUTOR_DAYS,
+    };
+  });
+}

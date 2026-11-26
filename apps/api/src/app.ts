@@ -9,6 +9,7 @@ import { registerProjectRoutes } from "./routes-projects.ts";
 import { registerSearchRoutes } from "./routes-search.ts";
 import { registerUploadRoutes } from "./routes-upload.ts";
 import { registerUserRoutes } from "./routes-users.ts";
+import { registerDashboardRoutes } from "./routes-dashboard.ts";
 import { registerStatsRoutes } from "./routes-stats.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
 import { registerDataRoutes } from "./routes.ts";
@@ -71,6 +72,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);
+    registerDashboardRoutes(app, deps.prisma);
   }
   return app;
 }
