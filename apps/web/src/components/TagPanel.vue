@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "../api";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 import { chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../player";
-import { isTagged, keyCommand, quickSpecies } from "../tagging";
+import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
 
 const props = defineProps<{
   event: EventRow;
@@ -237,6 +237,22 @@ function quickTag(type: ObservationType, speciesId: string | null, label: string
 const quickSpeciesTag = (s: Species) => quickTag("animal", s.id, s.commonName);
 const quickTypeTag = (type: ObservationType) => quickTag(type, null, OBS_TYPE_LABEL[type] ?? type);
 
+// ---- key video: a person decides whether the originals get a second copy; a rare species only suggests it
+const rareHere = computed(() => rareSpeciesOn(props.event, props.species));
+const backedUpCount = computed(() => props.event.media.filter((m) => m.backedUp).length);
+const suggestBackup = computed(() => rareHere.value.length > 0 && !props.event.keepBackup);
+function toggleKeep(): Promise<void> {
+  if (busy.value || props.readonly) return Promise.resolve();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  const eventId = props.event.id;
+  const keep = !props.event.keepBackup;
+  return run(async () => {
+    await api.setKeepBackup(eventId, keep);
+    flash.value = keep ? "已標記為需備份" : "已取消備份標記";
+    emit("changed");
+  });
+}
+
 function undo(): Promise<void> {
   const last = lastQuick;
   if (!last || busy.value) return Promise.resolve();
@@ -260,7 +276,7 @@ function onKey(e: KeyboardEvent) {
     editable: t?.isContentEditable,
   });
   if (!cmd) return;
-  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo")) return;
+  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep")) return;
   switch (cmd.kind) {
     case "species": {
       const s = quick.value[cmd.index];
@@ -281,6 +297,10 @@ function onKey(e: KeyboardEvent) {
     case "undo":
       e.preventDefault();
       void undo();
+      return;
+    case "keep":
+      e.preventDefault();
+      void toggleKeep();
       return;
     case "close":
       if (!document.fullscreenElement) emit("close"); // Esc leaves fullscreen first
@@ -410,6 +430,7 @@ const remove = (o: Observation) =>
             <span v-for="(s, i) in quick" :key="s.id"><kbd>{{ i + 1 }}</kbd>{{ s.commonName }}</span>
             <span v-for="t in QUICK_TYPES" :key="t.type"><kbd>{{ t.key }}</kbd>{{ OBS_TYPE_LABEL[t.type] }}</span>
             <span><kbd>Z</kbd>復原</span>
+            <span><kbd>K</kbd>{{ event.keepBackup ? "取消備份" : "標為需備份" }}</span>
             <span><kbd>N</kbd>下一個</span>
           </div>
         </div>
@@ -479,6 +500,30 @@ const remove = (o: Observation) =>
         </ul>
         <p v-else class="muted">這個事件還沒有標記。</p>
         <p v-if="readonly" class="muted small">你是檢視者，只能查看，不能標記。</p>
+
+        <section class="keep" :class="{ on: event.keepBackup, hint: suggestBackup }" aria-label="影片備份">
+          <p v-if="suggestBackup" class="hint-text" role="status">
+            這個事件有稀有物種（{{ rareHere.join("、") }}），建議備份這支影片。
+          </p>
+          <div class="keep-row">
+            <button
+              v-if="!readonly"
+              type="button"
+              :class="{ primary: suggestBackup }"
+              :aria-pressed="event.keepBackup"
+              :disabled="busy"
+              title="標記後，用 backup-videos 指令把原始檔複製到備份資料夾（K）"
+              @click="toggleKeep"
+            >
+              <kbd>K</kbd> {{ event.keepBackup ? "已標為需備份（按一下取消）" : "標為需備份" }}
+            </button>
+            <span v-else-if="event.keepBackup" class="muted small">已標為需備份</span>
+            <span v-if="event.keepBackup" class="muted small">
+              <template v-if="backedUpCount === event.media.length">原始檔已全部備份</template>
+              <template v-else>已備份 {{ backedUpCount }} / {{ event.media.length }} 個檔案（執行 backup-videos 後會複製）</template>
+            </span>
+          </div>
+        </section>
 
         <section v-if="!readonly" class="quick" aria-label="快速標記">
           <h3>快速標記 <span class="muted small">按一下，或按鍵盤上的鍵；數量記 1，要改年齡、性別、數量等請用下方表單</span></h3>
@@ -779,6 +824,30 @@ h3 {
 }
 .quick h3 {
   margin-bottom: 8px;
+}
+.keep {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.keep.hint {
+  background: var(--suspect-bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 6px 0;
+  border-top: none;
+}
+.hint-text {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.keep-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.keep.on .keep-row button {
+  border-color: var(--accent);
 }
 .row {
   display: flex;

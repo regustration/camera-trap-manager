@@ -205,6 +205,9 @@ model Media {
   proxyHeight    Int?
   proxySizeBytes BigInt?
 
+  // set when the original was copied to the key-video backup folder and its sha256 re-checked there
+  backedUpAt DateTime?
+
   // --- file facts ---
   originalFilename String
   sha256           String  @unique
@@ -261,6 +264,10 @@ model Event {
   deploymentId String        @db.Uuid
   startAt      DateTime
   endAt        DateTime
+  // "Key video": a person decided the originals of this event are worth a second copy (see docs/backup.md).
+  keepBackup     Boolean     @default(false)
+  keepBackupAt   DateTime?
+  keepBackupById String?     @db.Uuid
   deployment   Deployment    @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
   media        Media[]
   observations Observation[]
@@ -293,6 +300,8 @@ model Species {
   projectId      String        @db.Uuid
   scientificName String?
   commonName     String
+  // Only a hint: tagging this species suggests keeping a backup of the video. Never flags anything by itself.
+  rare           Boolean       @default(false)
   project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   observations   Observation[]
 

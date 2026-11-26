@@ -106,7 +106,7 @@ packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 | 項目 | 狀態與說明 |
 |---|---|
 | **pCloud 儲存（P0）** | 阻塞於 App 審核。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再把 `Storage` 實作接上 pCloud（`pcloudPath` 目前存的是本機儲存鍵） |
-| **備份** | **資料庫備份已完成**（`pnpm db:backup`／`verify`／`restore`，見 [backup.md](backup.md)），但**還沒排程、也還沒指定放到另一顆硬碟**，目前預設只存在 `backups/`。原始影片決定不整批備份，改走「關鍵影片」策略（人工標記＋物種稀有度提醒），**尚未實作** |
+| **備份** | **資料庫備份已完成**（`pnpm db:backup`／`verify`／`restore`，見 [backup.md](backup.md)），但**還沒排程、也還沒指定放到另一顆硬碟**，目前預設只存在 `backups/`。原始影片不整批備份，只備份人工標記的**關鍵影片**（事件上按 K 標記；稀有物種只做提示），已完成，用 `pnpm cli backup-videos <資料夾>` 複製，同樣還沒排程 |
 | **監控與告警** | 沒有健康檢查端點以外的監控；worker 當機、磁碟快滿、作業失敗堆積都沒有通知（`pnpm cli jobs` 可手動看） |
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
@@ -157,13 +157,13 @@ packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 
 ## 8. 品質現況
 
-`pnpm typecheck`、`pnpm build` 通過；`pnpm test` 共 **361 項**全過：
+`pnpm typecheck`、`pnpm build` 通過；`pnpm test` 共 **382 項**全過：
 
 | 套件 | 項數 | 備註 |
 |---|---|---|
-| `apps/web` | 54 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔） |
+| `apps/web` | 58 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔） |
 | `packages/core` | 108 | 含 9 項要用 `tmp/` 真實樣本的測試（缺樣本時略過） |
-| `apps/api` | 188 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
+| `apps/api` | 205 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
 | `apps/worker` | 11 | 含用真實樣本跑 tesseract 的一項 |
 
 測試必須**依序**跑（根目錄的 `pnpm test` 已處理），因為 API 與 worker 的整合測試共用同一個測試資料庫。
@@ -183,7 +183,7 @@ packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 
 依順序：
 
-1. **備份排程**：腳本已完成並做過還原演練；剩下把它排進工作排程器、目的地放到另一顆硬碟／NAS。關鍵影片備份見 [backup.md](backup.md) 末段。
+1. **備份排程**：腳本已完成並做過還原演練；剩下把它排進工作排程器、目的地放到另一顆硬碟／NAS。關鍵影片的備份資料夾也要指定到另一顆硬碟並排程（[backup.md](backup.md)）。
 2. **把專案推到遠端**（GitHub 等私有庫），讓程式碼也有第二份。
 3. **pCloud**：App 審核通過後依 §5 的步驟驗證並接上；在這之前資料只在本機。
 4. **用真實資料試用一輪**：匯入一個月的檔案、校正、標記、匯出 Camtrap DP，並回報哪裡卡、哪裡慢。標記介面是為此優化的，真實使用才能知道還缺什麼。

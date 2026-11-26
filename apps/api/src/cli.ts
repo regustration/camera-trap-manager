@@ -11,6 +11,7 @@ import { hashPassword, validatePassword } from "./auth/password.ts";
 import { importFiles } from "./services/import.ts";
 import { enqueueMissingDerived, jobSummary, requeueFailed } from "./services/jobs.ts";
 import { recomputeDeploymentTimes } from "./services/time.ts";
+import { backupKeyVideos } from "./services/video-backup.ts";
 
 const [cmd, ...args] = process.argv.slice(2);
 const prisma = createPrisma();
@@ -151,6 +152,17 @@ try {
     console.log(`queued ${await enqueueMissingDerived(prisma, args[0])} job(s)`); // optional <deploymentId>
   } else if (cmd === "requeue-failed") {
     console.log(`requeued ${await requeueFailed(prisma)} failed job(s)`);
+  } else if (cmd === "backup-videos") {
+    // Copy the originals of flagged ("key video") events to a second folder: backup-videos [<dir>] [--dry-run]
+    const dry = args.includes("--dry-run");
+    const dir = args.find((a) => !a.startsWith("--")) ?? process.env.VIDEO_BACKUP_DIR;
+    if (!dir) throw new Error("請指定備份資料夾：backup-videos <資料夾> [--dry-run]（或設定 VIDEO_BACKUP_DIR）");
+    const r = await backupKeyVideos(prisma, storage, resolve(dir), { dryRun: dry });
+    const mb = (r.bytes / 1024 / 1024).toFixed(1);
+    console.log(dry ? `待備份 ${r.copied} 個檔案（${mb} MB），不會複製任何東西（--dry-run）` : `已複製 ${r.copied} 個檔案（${mb} MB）；先前已在備份資料夾 ${r.alreadyThere} 個`);
+    if (r.missing.length) console.log(`找不到原始檔（無法備份）：${r.missing.join(", ")}`);
+    for (const f of r.failed) console.log(`失敗：${f.filename}：${f.reason}`);
+    if (r.failed.length || r.missing.length) process.exitCode = 1;
   } else if (cmd === "recompute" && args[0]) {
     // Re-derive takenAt/status/events from raw times + corrections (e.g. after the rules changed).
     console.log(`recomputed ${await recomputeDeploymentTimes(prisma, args[0])} media`);
@@ -158,7 +170,7 @@ try {
     console.error(
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
-        "       jobs | enqueue-missing [deploymentId] | requeue-failed",
+        "       jobs | enqueue-missing [deploymentId] | requeue-failed | backup-videos [dir] [--dry-run]",
     );
     process.exitCode = 2;
   }

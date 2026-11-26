@@ -19,6 +19,8 @@ const text = (max: number) =>
 const speciesBody = z.object({
   commonName: z.string().trim().min(1).max(100),
   scientificName: text(200),
+  // a hint only: tagging a rare species suggests keeping a backup of the video
+  rare: z.boolean().optional(),
 });
 
 const observationBody = z.object({
@@ -79,6 +81,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       id: s.id,
       commonName: s.commonName,
       scientificName: s.scientificName,
+      rare: s.rare,
       usageCount: s._count.observations,
     }));
   });
@@ -93,10 +96,10 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     });
     if (dup) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
     const s = await prisma.species.create({
-      data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null },
+      data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null, rare: parsed.data.rare ?? false },
     });
     await audit(who.userId, "species.create", s.id, { projectId: req.params.id, name: s.commonName });
-    return reply.code(201).send({ id: s.id, commonName: s.commonName, scientificName: s.scientificName, usageCount: 0 });
+    return reply.code(201).send({ id: s.id, commonName: s.commonName, scientificName: s.scientificName, rare: s.rare, usageCount: 0 });
   });
 
   const loadSpecies = (id: string) => prisma.species.findUnique({ where: { id } });
@@ -113,9 +116,13 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (clash) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
     await prisma.species.update({
       where: { id: sp!.id },
-      data: { commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null },
+      data: {
+        commonName: parsed.data.commonName,
+        scientificName: parsed.data.scientificName ?? null,
+        ...(parsed.data.rare === undefined ? {} : { rare: parsed.data.rare }), // omitted = leave as is
+      },
     });
-    await audit(who.userId, "species.update", sp!.id, { name: parsed.data.commonName });
+    await audit(who.userId, "species.update", sp!.id, { name: parsed.data.commonName, rare: parsed.data.rare });
     return { ok: true };
   });
 
@@ -173,7 +180,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
         media: {
           where: { deletedAt: null },
           orderBy: { takenAt: "asc" },
-          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true },
+          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true, backedUpAt: true },
         },
         observations: { orderBy: { createdAt: "asc" }, include: obsInclude },
       },
@@ -184,6 +191,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
         id: e.id,
         startAt: e.startAt,
         endAt: e.endAt,
+        keepBackup: e.keepBackup,
         media: e.media.map((m) => ({
           id: m.id,
           filename: m.originalFilename,
@@ -191,6 +199,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
           hasThumb: m.thumbPath !== null,
           hasProxy: m.proxyPath !== null,
           durationSec: m.durationSec,
+          backedUp: m.backedUpAt !== null,
         })),
         observations: e.observations.map(observationView),
       })),
@@ -206,6 +215,28 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     const sp = await prisma.species.findUnique({ where: { id: speciesId } });
     return sp && sp.projectId === projectId ? null : "找不到這個物種";
   }
+
+  /**
+   * Flag (or unflag) an event as a "key video": its originals will be copied by `backup-videos`.
+   * A person decides; a rare species only produces a hint in the UI. Unflagging does not delete a copy already made.
+   */
+  app.put<{ Params: { id: string } }>("/api/events/:id/keep-backup", async (req, reply) => {
+    const ev = await loadEvent(req.params.id);
+    const who = await authorize(prisma, req, reply, ev?.deployment.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = z.object({ keep: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "keep 必須是 true 或 false" });
+    await prisma.event.update({
+      where: { id: ev!.id },
+      data: parsed.data.keep
+        ? { keepBackup: true, keepBackupAt: new Date(), keepBackupById: who.userId }
+        : { keepBackup: false, keepBackupAt: null, keepBackupById: null },
+    });
+    await prisma.auditLog.create({
+      data: { userId: who.userId, action: parsed.data.keep ? "event.keep_backup" : "event.unkeep_backup", entity: "Event", entityId: ev!.id },
+    });
+    return { keepBackup: parsed.data.keep };
+  });
 
   app.post<{ Params: { id: string } }>("/api/events/:id/observations", async (req, reply) => {
     const ev = await loadEvent(req.params.id);

@@ -7,9 +7,11 @@ const emit = defineEmits<{ close: []; changed: [] }>();
 
 const newCommon = ref("");
 const newScientific = ref("");
+const newRare = ref(false);
 const editingId = ref<string | null>(null);
 const editCommon = ref("");
 const editScientific = ref("");
+const editRare = ref(false);
 const confirmDelete = ref<string | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -29,18 +31,20 @@ async function run(fn: () => Promise<void>) {
 
 const add = () =>
   run(async () => {
-    await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim());
+    await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim(), newRare.value);
     newCommon.value = newScientific.value = "";
+    newRare.value = false;
   });
 
 function startEdit(s: Species) {
   editingId.value = s.id;
   editCommon.value = s.commonName;
   editScientific.value = s.scientificName ?? "";
+  editRare.value = s.rare;
 }
 const saveEdit = (s: Species) =>
   run(async () => {
-    await api.updateSpecies(s.id, editCommon.value.trim(), editScientific.value.trim());
+    await api.updateSpecies(s.id, editCommon.value.trim(), editScientific.value.trim(), editRare.value);
     editingId.value = null;
   });
 const remove = (s: Species) =>
@@ -57,18 +61,19 @@ const remove = (s: Species) =>
       <button class="link" @click="emit('close')">關閉</button>
     </header>
     <p class="muted intro">
-      這個專案可以標記的物種。<strong>學名</strong>會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。
+      這個專案可以標記的物種。<strong>學名</strong>會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。<strong>稀有</strong>只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
     </p>
 
     <table>
       <thead>
-        <tr><th>名稱</th><th>學名</th><th>使用次數</th><th v-if="canEdit"></th></tr>
+        <tr><th>名稱</th><th>學名</th><th>稀有</th><th>使用次數</th><th v-if="canEdit"></th></tr>
       </thead>
       <tbody>
         <tr v-for="s in species" :key="s.id">
           <template v-if="editingId === s.id">
             <td><input v-model="editCommon" type="text" maxlength="100" :aria-label="`${s.commonName} 的名稱`" /></td>
             <td><input v-model="editScientific" type="text" maxlength="200" :aria-label="`${s.commonName} 的學名`" /></td>
+            <td><input v-model="editRare" type="checkbox" :aria-label="`${s.commonName} 是稀有物種`" /></td>
             <td>{{ s.usageCount }}</td>
             <td class="end">
               <button class="primary" :disabled="busy || !editCommon.trim()" @click="saveEdit(s)">儲存</button>
@@ -78,6 +83,7 @@ const remove = (s: Species) =>
           <template v-else>
             <td>{{ s.commonName }}</td>
             <td><i v-if="s.scientificName">{{ s.scientificName }}</i><span v-else class="muted">—</span></td>
+            <td>{{ s.rare ? "稀有" : "" }}</td>
             <td>{{ s.usageCount }}</td>
             <td v-if="canEdit" class="end">
               <template v-if="confirmDelete === s.id">
@@ -91,7 +97,7 @@ const remove = (s: Species) =>
             </td>
           </template>
         </tr>
-        <tr v-if="!species.length"><td colspan="4" class="muted empty">還沒有物種。標記事件時也可以直接新增。</td></tr>
+        <tr v-if="!species.length"><td colspan="5" class="muted empty">還沒有物種。標記事件時也可以直接新增。</td></tr>
       </tbody>
     </table>
 
@@ -103,6 +109,10 @@ const remove = (s: Species) =>
       <label>
         學名
         <input v-model="newScientific" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi" />
+      </label>
+      <label class="check">
+        <input v-model="newRare" type="checkbox" />
+        稀有物種（標記時提示備份）
       </label>
       <button class="primary" type="submit" :disabled="busy || !newCommon.trim()">新增物種</button>
     </form>
@@ -154,6 +164,12 @@ th {
 .empty {
   text-align: center;
   padding: 20px;
+}
+.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
 }
 .add {
   display: flex;

@@ -24,7 +24,12 @@ export async function rebuildEvents(prisma: PrismaClient, deploymentId: string, 
       select: { id: true, takenAt: true, durationSec: true, eventId: true, deletedAt: true },
     });
     const live = all.filter((m) => m.deletedAt === null);
-    const oldIds = (await tx.event.findMany({ where: { deploymentId }, select: { id: true } })).map((e) => e.id);
+    const oldEvents = await tx.event.findMany({
+      where: { deploymentId },
+      select: { id: true, keepBackup: true, keepBackupAt: true, keepBackupById: true },
+    });
+    const oldIds = oldEvents.map((e) => e.id);
+    const flagged = new Map(oldEvents.filter((e) => e.keepBackup).map((e) => [e.id, e]));
 
     const groups = groupEvents(live, gapSec);
     const spanOf = (g: typeof live) => ({
@@ -46,6 +51,19 @@ export async function rebuildEvents(prisma: PrismaClient, deploymentId: string, 
         await tx.event.update({ where: { id: best[0] }, data: spanOf(groups[gi]!) });
       } else {
         eventOfGroup.set(gi, (await tx.event.create({ data: { deploymentId, ...spanOf(groups[gi]!) } })).id);
+      }
+    }
+
+    // The "keep a backup" flag only ever spreads: a group holding a clip from a flagged event is flagged too,
+    // whether it is a merge result or the smaller half of a split. Losing the flag would silently drop a key video.
+    for (const [gi, g] of groups.entries()) {
+      const source = g.map((m) => (m.eventId ? flagged.get(m.eventId) : undefined)).find((f) => f !== undefined);
+      const target = eventOfGroup.get(gi)!;
+      if (source && !flagged.has(target)) {
+        await tx.event.update({
+          where: { id: target },
+          data: { keepBackup: true, keepBackupAt: source.keepBackupAt, keepBackupById: source.keepBackupById },
+        });
       }
     }
 

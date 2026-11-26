@@ -148,6 +148,9 @@ function confirmBlank() {
             <img v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy" />
             <span v-else class="ph">{{ e.media.length ? "處理中…" : "沒有檔案" }}</span>
             <span v-if="e.media.length > 1" class="count">+{{ e.media.length - 1 }}</span>
+            <span v-if="e.keepBackup" class="keep" :title="e.media.every((m) => m.backedUp) ? '原始檔已備份' : '已標為需備份，尚未全部複製'">
+              {{ e.media.length && e.media.every((m) => m.backedUp) ? "已備份" : "需備份" }}
+            </span>
           </span>
           <span class="info">
             <span class="when mono">{{ eventSummary(e, tz).date }} {{ eventSummary(e, tz).time }}</span>
@@ -276,6 +279,17 @@ function confirmBlank() {
   bottom: 6px;
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.keep {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
   font-size: 0.75rem;
   line-height: 1.3;
   padding: 1px 6px;

@@ -33,12 +33,27 @@ export function quickSpecies(species: readonly Species[], n = 9): Species[] {
     .slice(0, Math.min(9, n));
 }
 
+/**
+ * Names of rare species recorded on this event (once each, in order). Only drives a suggestion to keep a backup of
+ * the video: nothing is flagged because of it.
+ */
+export function rareSpeciesOn(event: Pick<EventRow, "observations">, species: readonly Pick<Species, "id" | "rare" | "commonName">[]): string[] {
+  const rare = new Map(species.filter((s) => s.rare).map((s) => [s.id, s.commonName]));
+  const names: string[] = [];
+  for (const o of event.observations) {
+    const name = o.type === "animal" && o.speciesId ? rare.get(o.speciesId) : undefined;
+    if (name !== undefined && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
 export type KeyCommand =
   | { kind: "species"; index: number }
   | { kind: "type"; type: Extract<ObservationType, "blank" | "human" | "vehicle" | "unknown"> }
   | { kind: "next" }
   | { kind: "prev" }
   | { kind: "undo" }
+  | { kind: "keep" } // toggle "keep a backup of this video"
   | { kind: "close" }
   // playback of the event's clips (the inline player)
   | { kind: "play" }
@@ -118,6 +133,9 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
     case "p":
     case "P":
       return { kind: "prev" };
+    case "k":
+    case "K":
+      return { kind: "keep" };
     case "z":
     case "Z":
       return { kind: "undo" };

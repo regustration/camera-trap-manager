@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Species } from "../src/api";
-import { isTagged, keyCommand, neighbour, nextUntagged, quickSpecies } from "../src/tagging";
+import { isTagged, keyCommand, neighbour, nextUntagged, quickSpecies, rareSpeciesOn } from "../src/tagging";
 
 const ev = (id: string, ...types: string[]) => ({ id, observations: types.map((type) => ({ type })) }) as never as Parameters<typeof isTagged>[0] & { id: string };
 
@@ -52,7 +52,7 @@ describe("neighbour", () => {
 });
 
 describe("quickSpecies", () => {
-  const sp = (id: string, commonName: string, usageCount: number): Species => ({ id, commonName, scientificName: null, usageCount });
+  const sp = (id: string, commonName: string, usageCount: number): Species => ({ id, commonName, scientificName: null, rare: false, usageCount });
   it("most used first, ties by name, at most nine", () => {
     const list = [sp("a", "野豬", 5), sp("b", "山羌", 50), sp("c", "白鼻心", 5), sp("d", "獼猴", 0)];
     const top = quickSpecies(list);
@@ -94,6 +94,12 @@ describe("keyCommand", () => {
     expect(keyCommand({ key: "p" })).toEqual({ kind: "prev" });
     expect(keyCommand({ key: "z" })).toEqual({ kind: "undo" });
     expect(keyCommand({ key: "Escape" })).toEqual({ kind: "close" });
+  });
+  it("K toggles keeping a backup of the video", () => {
+    expect(keyCommand({ key: "k" })).toEqual({ kind: "keep" });
+    expect(keyCommand({ key: "K" })).toEqual({ kind: "keep" });
+    expect(keyCommand({ key: "k", targetTag: "INPUT" })).toBeNull();
+    expect(keyCommand({ key: "k", ctrlKey: true })).toBeNull();
   });
   it("never fires while typing in a field, a menu or a text area", () => {
     for (const targetTag of ["INPUT", "input", "SELECT", "TEXTAREA"]) expect(keyCommand({ key: "b", targetTag })).toBeNull();
@@ -144,5 +150,28 @@ describe("keyCommand: playback keys", () => {
       expect(keyCommand({ key, ctrlKey: true })).toBeNull();
       expect(keyCommand({ key, metaKey: true })).toBeNull();
     }
+  });
+});
+
+describe("rareSpeciesOn", () => {
+  const species = [
+    { id: "tiger-cat", commonName: "石虎", rare: true },
+    { id: "deer", commonName: "山羌", rare: false },
+    { id: "pangolin", commonName: "穿山甲", rare: true },
+  ];
+  const withObs = (...o: Array<{ type: string; speciesId?: string }>) =>
+    ({ observations: o.map((x) => ({ speciesId: null, ...x })) }) as never as Parameters<typeof rareSpeciesOn>[0];
+
+  it("names the rare species on the event, once each, in the order recorded", () => {
+    const e = withObs({ type: "animal", speciesId: "pangolin" }, { type: "animal", speciesId: "deer" }, { type: "animal", speciesId: "tiger-cat" }, { type: "animal", speciesId: "pangolin" });
+    expect(rareSpeciesOn(e, species)).toEqual(["穿山甲", "石虎"]);
+  });
+  it("common species, non-animals and untagged events give no suggestion", () => {
+    expect(rareSpeciesOn(withObs({ type: "animal", speciesId: "deer" }), species)).toEqual([]);
+    expect(rareSpeciesOn(withObs({ type: "blank" }, { type: "human" }), species)).toEqual([]);
+    expect(rareSpeciesOn(withObs(), species)).toEqual([]);
+  });
+  it("a species id that is not in the list is ignored", () => {
+    expect(rareSpeciesOn(withObs({ type: "animal", speciesId: "gone" }), species)).toEqual([]);
   });
 });

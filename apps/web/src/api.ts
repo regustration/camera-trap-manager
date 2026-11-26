@@ -257,6 +257,8 @@ export interface Species {
   id: string;
   commonName: string;
   scientificName: string | null;
+  /** Hint only: tagging it suggests keeping a backup of the video. */
+  rare: boolean;
   usageCount: number;
 }
 
@@ -299,7 +301,11 @@ export interface EventRow {
     /** The 720p copy exists; otherwise the player falls back to the (large) original. */
     hasProxy: boolean;
     durationSec: number | null;
+    /** The original was copied to the key-video backup folder. */
+    backedUp: boolean;
   }>;
+  /** A person flagged this event as a key video: its originals are copied by `backup-videos`. */
+  keepBackup: boolean;
   observations: Observation[];
 }
 
@@ -497,10 +503,12 @@ export const api = {
     request<{ ok: true; recomputed: number }>(`/api/deployments/${id}`, json("PATCH", body)),
   deleteDeployment: (id: string) => request<{ ok: true }>(`/api/deployments/${id}`, json("DELETE")),
   species: (projectId: string) => request<Species[]>(`/api/projects/${projectId}/species`),
-  addSpecies: (projectId: string, commonName: string, scientificName?: string | null) =>
-    request<Species>(`/api/projects/${projectId}/species`, json("POST", { commonName, scientificName: scientificName || null })),
-  updateSpecies: (id: string, commonName: string, scientificName?: string | null) =>
-    request<{ ok: true }>(`/api/species/${id}`, json("PATCH", { commonName, scientificName: scientificName || null })),
+  addSpecies: (projectId: string, commonName: string, scientificName?: string | null, rare = false) =>
+    request<Species>(`/api/projects/${projectId}/species`, json("POST", { commonName, scientificName: scientificName || null, rare })),
+  updateSpecies: (id: string, commonName: string, scientificName?: string | null, rare?: boolean) =>
+    request<{ ok: true }>(`/api/species/${id}`, json("PATCH", { commonName, scientificName: scientificName || null, ...(rare === undefined ? {} : { rare }) })),
+  setKeepBackup: (eventId: string, keep: boolean) =>
+    request<{ keepBackup: boolean }>(`/api/events/${eventId}/keep-backup`, json("PUT", { keep })),
   deleteSpecies: (id: string) => request<{ ok: true }>(`/api/species/${id}`, json("DELETE")),
   events: (deploymentId: string) =>
     request<{ timezone: string; events: EventRow[] }>(`/api/deployments/${deploymentId}/events`),
