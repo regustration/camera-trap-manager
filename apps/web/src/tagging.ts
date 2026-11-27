@@ -53,6 +53,7 @@ export type KeyCommand =
   | { kind: "next" }
   | { kind: "prev" }
   | { kind: "undo" }
+  | { kind: "stars"; stars: 1 | 2 | 3 | 4 | 5 } // Shift + 1..5: rate the clip being watched
   | { kind: "keep" } // toggle "keep a backup of this video"
   | { kind: "close" }
   // playback of the event's clips (the inline player)
@@ -66,6 +67,9 @@ export type KeyCommand =
 
 export interface KeyInput {
   key: string;
+  /** Physical key ("Digit3"): with Shift held, `key` is "#" or similar. */
+  code?: string;
+  shiftKey?: boolean;
   ctrlKey?: boolean;
   altKey?: boolean;
   metaKey?: boolean;
@@ -86,6 +90,8 @@ const HANDLES_SPACE = new Set(["BUTTON", "A", "SUMMARY", "VIDEO"]);
 export function keyCommand(e: KeyInput): KeyCommand | null {
   if (e.ctrlKey || e.altKey || e.metaKey) return null;
   if (e.editable || (e.targetTag && TYPING.has(e.targetTag.toUpperCase()))) return null;
+  const star = e.shiftKey ? /^Digit([1-5])$/.exec(e.code ?? "") : null;
+  if (star) return { kind: "stars", stars: Number(star[1]) as 1 | 2 | 3 | 4 | 5 };
   if (/^[1-9]$/.test(e.key)) return { kind: "species", index: Number(e.key) - 1 };
   const tag = e.targetTag?.toUpperCase();
   switch (e.key) {

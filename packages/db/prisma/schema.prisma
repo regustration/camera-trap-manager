@@ -232,6 +232,10 @@ model Media {
   timeStatus       TimeStatus @default(OK)
   timeNote         String?
 
+  // --- what a person noted while tagging (searchable): 1-5 stars and a free note ---
+  rating Int? // 1..5, null = not rated
+  note   String?
+
   // --- overlay data (burned in the frame, not in metadata) ---
   overlayCameraName String?
   temperatureC      Float?

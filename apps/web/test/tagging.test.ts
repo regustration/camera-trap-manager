@@ -79,6 +79,9 @@ describe("keyCommand", () => {
     expect(keyCommand({ key: "1" })).toEqual({ kind: "species", index: 0 });
     expect(keyCommand({ key: "9" })).toEqual({ kind: "species", index: 8 });
     expect(keyCommand({ key: "0" })).toBeNull();
+    expect(keyCommand({ key: "#", code: "Digit3", shiftKey: true })).toEqual({ kind: "stars", stars: 3 });
+    expect(keyCommand({ key: "^", code: "Digit6", shiftKey: true })).toBeNull();
+    expect(keyCommand({ key: "#", code: "Digit3", shiftKey: true, targetTag: "INPUT" })).toBeNull();
   });
   it("letters tag the non-animal types", () => {
     expect(keyCommand({ key: "b" })).toEqual({ kind: "type", type: "blank" });

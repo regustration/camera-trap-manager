@@ -130,7 +130,10 @@ export interface SearchFilters {
   type?: ObservationType;
   tagged?: "tagged" | "untagged";
   status?: TimeStatus;
+  /** File name or note. */
   q?: string;
+  /** At least this many stars. */
+  minRating?: number | string;
   order?: "asc" | "desc";
 }
 
@@ -140,6 +143,9 @@ export interface SearchItem extends PlayableMedia {
   timeStatus: TimeStatus;
   durationSec: number | null;
   hasThumb: boolean;
+  /** 1-5 stars a person gave the file, null = not rated. */
+  rating: number | null;
+  note: string | null;
   deploymentId: string;
   cameraName: string;
   locationName: string | null;
@@ -385,6 +391,9 @@ export interface EventRow {
     durationSec: number | null;
     /** The original was copied to the key-video backup folder. */
     backedUp: boolean;
+    /** 1-5 stars, null = not rated. */
+    rating: number | null;
+    note: string | null;
   }>;
   /** A person flagged this event as a key video: its originals are copied by `backup-videos`. */
   keepBackup: boolean;
@@ -541,6 +550,8 @@ export const api = {
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
     return request<ProjectStats>(`/api/projects/${projectId}/stats?${qs}`);
   },
+  annotateMedia: (mediaId: string, patch: { rating?: number | null; note?: string | null }) =>
+    request<{ rating: number | null; note: string | null }>(`/api/media/${mediaId}/annotation`, json("PATCH", patch)),
   markEventsBlank: (deploymentId: string, eventIds: string[]) =>
     request<{ marked: number; skipped: number; notFound: number }>(
       `/api/deployments/${deploymentId}/events/mark-blank`,

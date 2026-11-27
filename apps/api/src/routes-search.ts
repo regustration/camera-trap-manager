@@ -19,7 +19,10 @@ const query = z.object({
   type: z.enum(["animal", "human", "vehicle", "blank", "unknown", "unclassified"]).optional(),
   tagged: z.enum(["tagged", "untagged"]).optional(),
   status: z.enum(["OK", "SUSPECT", "CORRECTED"]).optional(),
+  // matches the file name or the note a person wrote on the file
   q: z.string().trim().max(100).optional(),
+  // at least this many stars (so 4 finds the 4s and 5s)
+  minRating: z.coerce.number().int().min(1).max(5).optional(),
   order: z.enum(["asc", "desc"]).default("desc"),
   limit: z.coerce.number().int().min(1).max(200).default(60),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
@@ -85,7 +88,15 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
       deletedAt: null,
       deploymentId: { in: deployments.map((d) => d.id) },
       ...(f.status ? { timeStatus: f.status } : {}),
-      ...(f.q ? { originalFilename: { contains: escapeLike(f.q), mode: "insensitive" } } : {}),
+      ...(f.q
+        ? {
+            OR: [
+              { originalFilename: { contains: escapeLike(f.q), mode: "insensitive" } },
+              { note: { contains: escapeLike(f.q), mode: "insensitive" } },
+            ],
+          }
+        : {}),
+      ...(f.minRating ? { rating: { gte: f.minRating } } : {}),
       ...(and.length ? { AND: and } : {}),
     };
 
@@ -111,6 +122,8 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
           proxyPath: true,
           proxyHeight: true,
           proxySizeBytes: true,
+          rating: true,
+          note: true,
           event: {
             select: {
               observations: {
@@ -142,6 +155,8 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
           hasProxy: m.proxyPath !== null,
           proxyHeight: m.proxyHeight,
           proxySizeBytes: m.proxySizeBytes === null ? null : Number(m.proxySizeBytes),
+          rating: m.rating,
+          note: m.note,
           deploymentId: m.deploymentId,
           cameraName: d.camera.name,
           locationName: d.locationName,

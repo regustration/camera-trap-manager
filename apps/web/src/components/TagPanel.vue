@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "../api";
 import SpeciesCombobox from "./SpeciesCombobox.vue";
+import StarRating from "./StarRating.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 import { chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../player";
 import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
@@ -55,6 +56,7 @@ const canSave = computed(() => {
 });
 
 const saveBtn = ref<HTMLButtonElement | null>(null);
+const formEl = ref<HTMLFormElement | null>(null);
 /** After a species is chosen, Enter or Space on the focused button adds the tag. */
 const focusSave = () => nextTick(() => saveBtn.value?.focus());
 
@@ -77,6 +79,7 @@ function startEdit(o: Observation) {
     comments: o.comments ?? "",
   });
   error.value = null;
+  void nextTick(() => formEl.value?.scrollIntoView({ block: "nearest", behavior: "smooth" })); // the list is below the form
 }
 
 async function run(fn: () => Promise<void>) {
@@ -117,6 +120,32 @@ const canToggleSource = computed(() => current.value?.type === "VIDEO" && curren
 const sourceLabel = computed(() =>
   kind.value === "image" ? "相片" : kind.value === "proxy" ? "瀏覽版 720p" : current.value?.hasProxy === false ? "原始檔（瀏覽版還在處理）" : "原始檔",
 );
+
+// ---- stars and a note on the clip being watched (several clips = each its own)
+const rating = computed(() => current.value?.rating ?? null);
+const note = ref("");
+watch(() => current.value?.id, () => (note.value = current.value?.note ?? ""), { immediate: true });
+
+/** Not through run(): a note saved on blur must not set busy and swallow the click that caused the blur. */
+async function annotate(patch: { rating?: number | null; note?: string | null }, done: string) {
+  const m = current.value;
+  if (!m || props.readonly) return;
+  error.value = null;
+  try {
+    await api.annotateMedia(m.id, patch);
+    flash.value = done;
+    emit("changed");
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+const setRating = (n: number | null) => annotate({ rating: n }, n ? `已評 ${n} 星` : "已取消星等");
+function saveNote() {
+  const text = note.value.trim();
+  note.value = text;
+  if (text === (current.value?.note ?? "")) return;
+  void annotate({ note: text || null }, "已儲存備註");
+}
 
 // The next event's first clip, fetched in the background so that moving on starts playing at once. The server
 // marks the 720p copy cacheable for exactly this; the original is too big to prefetch.
@@ -274,6 +303,8 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
   const cmd = keyCommand({
     key: e.key,
+    code: e.code,
+    shiftKey: e.shiftKey,
     ctrlKey: e.ctrlKey,
     altKey: e.altKey,
     metaKey: e.metaKey,
@@ -281,7 +312,7 @@ function onKey(e: KeyboardEvent) {
     editable: t?.isContentEditable,
   });
   if (!cmd) return;
-  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep")) return;
+  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep" || cmd.kind === "stars")) return;
   switch (cmd.kind) {
     case "species": {
       const s = quick.value[cmd.index];
@@ -302,6 +333,10 @@ function onKey(e: KeyboardEvent) {
     case "undo":
       e.preventDefault();
       void undo();
+      return;
+    case "stars":
+      e.preventDefault();
+      void setRating(rating.value === cmd.stars ? null : cmd.stars);
       return;
     case "keep":
       e.preventDefault();
@@ -473,43 +508,149 @@ const remove = (o: Observation) =>
       </div>
 
       <!-- ============================================== right: tag -->
+      <!-- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
+           never moves. Whatever grows (quick buttons, the list of tags) is below it. -->
       <div class="tagging">
         <div class="nav">
-          <button type="button" @click="emit('go', 'prev')">← 上一個事件</button>
-          <button type="button" @click="emit('go', 'next')">跳過，下一個未標記 →</button>
-          <label v-if="!readonly" class="auto">
+          <button type="button" @click="emit('go', 'prev')">← 上一個</button>
+          <button type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')">下一個未標記 →</button>
+          <label v-if="!readonly" class="auto" title="標完第一個標記後，自動跳到下一個未標記的事件">
             <input v-model="autoAdvance" type="checkbox" />
-            標完自動跳到下一個未標記
+            標完自動跳下一個
           </label>
         </div>
 
-        <ul v-if="event.observations.length" class="list">
-          <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
-            <div>
-              <strong>{{ describeObservation(o) }}</strong>
-              <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
-              <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
-              <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
+        <form v-if="!readonly" ref="formEl" class="card" aria-label="新增標記" @submit.prevent="save">
+          <h3>{{ editingId ? "編輯標記" : "標記" }}</h3>
+          <div class="top">
+            <label class="type">
+              類型
+              <select v-model="form.type">
+                <option v-for="t in TYPES" :key="t" :value="t">{{ OBS_TYPE_LABEL[t] }}</option>
+              </select>
+            </label>
+            <div v-if="isAnimal" class="species-field">
+              <label for="species-pick">物種</label>
+              <SpeciesCombobox
+                id="species-pick"
+                v-model="form.speciesId"
+                :species="species"
+                :project-id="projectId"
+                :manual-value="NEW"
+                @created="emit('changed')"
+                @manual="(text) => (form.newCommonName = text)"
+                @picked="focusSave"
+              />
             </div>
-            <div v-if="!readonly" class="end">
-              <template v-if="confirmDelete === o.id">
-                <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
-                <button class="link" @click="confirmDelete = null">取消</button>
-              </template>
-              <template v-else>
-                <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
-                <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
-              </template>
+          </div>
+
+          <div v-if="isAnimal && form.speciesId === NEW" class="top">
+            <label class="grow">
+              中文名稱
+              <input v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌" />
+            </label>
+            <label class="grow">
+              學名
+              <input v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要" />
+            </label>
+          </div>
+
+          <div v-if="isAnimal" class="three">
+            <label>
+              數量
+              <input v-model.number="form.count" type="number" min="1" max="9999" step="1" />
+            </label>
+            <label>
+              年齡階段
+              <select v-model="form.lifeStage">
+                <option value="">未記錄</option>
+                <option v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k">{{ label }}</option>
+              </select>
+            </label>
+            <label>
+              性別
+              <select v-model="form.sex">
+                <option value="">未記錄</option>
+                <option v-for="(label, k) in SEX_LABEL" :key="k" :value="k">{{ label }}</option>
+              </select>
+            </label>
+          </div>
+
+          <details class="more" :open="!!(form.behavior || form.comments)">
+            <summary>行為、這筆標記的備註</summary>
+            <div class="top">
+              <label v-if="isAnimal" class="grow">
+                行為
+                <input v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走" />
+              </label>
+              <label class="grow">
+                備註
+                <input v-model="form.comments" type="text" maxlength="1000" />
+              </label>
             </div>
-          </li>
-        </ul>
-        <p v-else class="muted">這個事件還沒有標記。</p>
-        <p v-if="readonly" class="muted small">你是檢視者，只能查看，不能標記。</p>
+          </details>
+
+          <p v-if="error" class="err" role="alert">{{ error }}</p>
+          <div class="actions">
+            <button ref="saveBtn" class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
+            <button v-if="editingId" type="button" @click="startAdd">取消編輯</button>
+          </div>
+        </form>
+
+        <section v-if="!readonly" class="card quick" aria-label="快速標記">
+          <h3 title="按一下，或按鍵盤上的鍵。數量記 1；要改年齡、性別、數量請用上方表單。">快速標記</h3>
+          <div class="grid">
+            <button
+              v-for="(s, i) in quick"
+              :key="s.id"
+              type="button"
+              :disabled="busy || hasBlank"
+              :title="hasBlank ? '這個事件已標為空拍' : s.commonName"
+              @click="quickSpeciesTag(s)"
+            >
+              <kbd>{{ i + 1 }}</kbd><span class="lbl">{{ s.commonName }}</span>
+            </button>
+          </div>
+          <p v-if="!quick.length" class="muted small">還沒有物種，用上方表單新增第一個後這裡就會出現按鈕。</p>
+          <div class="grid types">
+            <button
+              v-for="t in QUICK_TYPES"
+              :key="t.type"
+              type="button"
+              :disabled="busy || quickBlocked(t.type)"
+              :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
+              @click="quickTypeTag(t.type)"
+            >
+              <kbd>{{ t.key }}</kbd><span class="lbl">{{ OBS_TYPE_LABEL[t.type] }}</span>
+            </button>
+            <button type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()"><kbd>Z</kbd><span class="lbl">復原</span></button>
+          </div>
+        </section>
+
+        <section class="card annotate" aria-label="影片星等與備註">
+          <h3>
+            這支影片
+            <span v-if="clips.length > 1" class="muted small">（{{ clipLabel(clip, clips.length) }}）</span>
+          </h3>
+          <div class="stars-row">
+            <StarRating :model-value="rating" :readonly="readonly" :disabled="!current" @update:model-value="setRating" />
+            <span class="muted small">{{ rating ? `${rating} 星` : "未評星" }}<template v-if="!readonly"> · Shift+1～5</template></span>
+          </div>
+          <label v-if="!readonly" class="note">
+            <span class="sr">影片備註</span>
+            <input
+              v-model="note"
+              type="text"
+              maxlength="1000"
+              :disabled="!current"
+              placeholder="備註（可在搜尋頁用文字查詢）"
+              @change="saveNote"
+            />
+          </label>
+          <p v-else-if="current?.note" class="small">{{ current.note }}</p>
+        </section>
 
         <section class="keep" :class="{ on: event.keepBackup, hint: suggestBackup }" aria-label="影片備份">
-          <p v-if="suggestBackup" class="hint-text" role="status">
-            這個事件有稀有物種（{{ rareHere.join("、") }}），建議備份這支影片。
-          </p>
           <div class="keep-row">
             <button
               v-if="!readonly"
@@ -520,118 +661,48 @@ const remove = (o: Observation) =>
               title="標記後，用 backup-videos 指令把原始檔複製到備份資料夾（K）"
               @click="toggleKeep"
             >
-              <kbd>K</kbd> {{ event.keepBackup ? "已標為需備份（按一下取消）" : "標為需備份" }}
+              <kbd>K</kbd> {{ event.keepBackup ? "已標為需備份" : "標為需備份" }}
             </button>
             <span v-else-if="event.keepBackup" class="muted small">已標為需備份</span>
-            <span v-if="event.keepBackup" class="muted small">
-              <template v-if="backedUpCount === event.media.length">原始檔已全部備份</template>
-              <template v-else>已備份 {{ backedUpCount }} / {{ event.media.length }} 個檔案（執行 backup-videos 後會複製）</template>
+            <span v-if="suggestBackup" class="hint-text" role="status">有稀有物種（{{ rareHere.join("、") }}），建議備份</span>
+            <span v-else-if="event.keepBackup" class="muted small">
+              {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
             </span>
           </div>
         </section>
 
-        <section v-if="!readonly" class="quick" aria-label="快速標記">
-          <h3>快速標記 <span class="muted small">按一下，或按鍵盤上的鍵；數量記 1，要改年齡、性別、數量等請用下方表單</span></h3>
-          <div class="row">
-            <button
-              v-for="(s, i) in quick"
-              :key="s.id"
-              type="button"
-              :disabled="busy || hasBlank"
-              :title="hasBlank ? '這個事件已標為空拍' : ''"
-              @click="quickSpeciesTag(s)"
-            >
-              <kbd>{{ i + 1 }}</kbd> {{ s.commonName }}
-            </button>
-            <span v-if="!quick.length" class="muted small">還沒有物種：用下方表單新增第一個物種，之後這裡就會出現快速按鈕。</span>
-          </div>
-          <div class="row">
-            <button
-              v-for="t in QUICK_TYPES"
-              :key="t.type"
-              type="button"
-              :disabled="busy || quickBlocked(t.type)"
-              :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
-              @click="quickTypeTag(t.type)"
-            >
-              <kbd>{{ t.key }}</kbd> {{ OBS_TYPE_LABEL[t.type] }}
-            </button>
-            <button type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()"><kbd>Z</kbd> 復原</button>
-          </div>
-          <p class="muted small keys">← / → 或 P / N：上一個／下一個未標記　·　Esc：關閉　·　在輸入框裡打字時快捷鍵不會作用</p>
-          <p v-if="flash" class="ok" role="status">{{ flash }}</p>
+        <section class="done" aria-label="已有的標記">
+          <h3>已標記 <span class="muted small">{{ event.observations.length }} 筆</span></h3>
+          <ul v-if="event.observations.length" class="list">
+            <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
+              <div>
+                <strong>{{ describeObservation(o) }}</strong>
+                <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
+                <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
+                <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
+              </div>
+              <div v-if="!readonly" class="end">
+                <template v-if="confirmDelete === o.id">
+                  <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
+                  <button class="link" @click="confirmDelete = null">取消</button>
+                </template>
+                <template v-else>
+                  <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
+                  <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
+                </template>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="muted small">還沒有標記。</p>
+          <p v-if="readonly" class="muted small">你是檢視者，只能查看，不能標記。</p>
         </section>
 
-        <form v-if="!readonly" @submit.prevent="save">
-          <h3>{{ editingId ? "編輯標記" : "新增標記（完整表單）" }}</h3>
-          <div class="fields">
-            <label>
-              類型
-              <select v-model="form.type">
-                <option v-for="t in TYPES" :key="t" :value="t">{{ OBS_TYPE_LABEL[t] }}</option>
-              </select>
-            </label>
-
-            <template v-if="isAnimal">
-              <div class="species-field">
-                <label for="species-pick">物種</label>
-                <SpeciesCombobox
-                  id="species-pick"
-                  v-model="form.speciesId"
-                  :species="species"
-                  :project-id="projectId"
-                  :manual-value="NEW"
-                  @created="emit('changed')"
-                  @manual="(text) => (form.newCommonName = text)"
-                  @picked="focusSave"
-                />
-              </div>
-              <template v-if="form.speciesId === NEW">
-                <label>
-                  中文名稱
-                  <input v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌" />
-                </label>
-                <label>
-                  學名（匯出時需要）
-                  <input v-model="form.newScientificName" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi" />
-                </label>
-              </template>
-              <label class="narrow">
-                數量
-                <input v-model.number="form.count" type="number" min="1" max="9999" step="1" />
-              </label>
-              <label>
-                年齡階段
-                <select v-model="form.lifeStage">
-                  <option value="">未記錄</option>
-                  <option v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k">{{ label }}</option>
-                </select>
-              </label>
-              <label>
-                性別
-                <select v-model="form.sex">
-                  <option value="">未記錄</option>
-                  <option v-for="(label, k) in SEX_LABEL" :key="k" :value="k">{{ label }}</option>
-                </select>
-              </label>
-              <label class="wide">
-                行為
-                <input v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走" />
-              </label>
-            </template>
-
-            <label class="wide">
-              備註
-              <input v-model="form.comments" type="text" maxlength="1000" />
-            </label>
-          </div>
-
-          <p v-if="error" class="err" role="alert">{{ error }}</p>
-          <div class="actions">
-            <button ref="saveBtn" class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
-            <button v-if="editingId" type="button" @click="startAdd">取消編輯</button>
-          </div>
-        </form>
+        <details class="keys-help">
+          <summary>快捷鍵</summary>
+          <p class="muted small">
+            ← / → 或 P / N：上一個／下一個未標記　·　1～9：物種　·　B / H / V / X：空拍／人／車／不明　·　Z：復原　·　K：備份　·　Shift+1～5：星等　·　Esc：關閉　·　在輸入框打字時快捷鍵不會作用
+          </p>
+        </details>
       </div>
     </div>
 
@@ -791,18 +862,138 @@ h3 {
 .nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 8px;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .auto {
   flex-direction: row;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+}
+.card {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 12px;
+}
+.card h3 {
+  margin-bottom: 8px;
+}
+.top {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  align-items: flex-start;
+}
+.top .type {
+  flex: 0 0 7.5rem;
+}
+.top .grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.three {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+label input,
+label select {
+  width: 100%;
+}
+.species-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.more {
+  margin-bottom: 10px;
+}
+.more summary,
+.keys-help summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.err {
+  color: var(--danger);
+  margin: 0 0 8px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.grid.types {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.grid button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.grid .lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stars-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.keep {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.keep.hint .hint-text {
+  font-weight: 600;
+  color: var(--suspect);
+}
+.keep-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.keep.on .keep-row button {
+  border-color: var(--accent);
+}
+.done {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
 }
 .list {
   list-style: none;
-  margin: 0 0 14px;
+  margin: 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -811,7 +1002,7 @@ h3 {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
 .list li:last-child {
@@ -826,42 +1017,9 @@ h3 {
 .end {
   white-space: nowrap;
 }
-.quick {
+.keys-help {
   border-top: 1px solid var(--line);
-  padding: 12px 0;
-}
-.quick h3 {
-  margin-bottom: 8px;
-}
-.keep {
-  border-top: 1px solid var(--line);
-  padding: 10px 0;
-}
-.keep.hint {
-  background: var(--suspect-bg);
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin: 6px 0;
-  border-top: none;
-}
-.hint-text {
-  margin: 0 0 8px;
-  font-weight: 600;
-}
-.keep-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  align-items: center;
-}
-.keep.on .keep-row button {
-  border-color: var(--accent);
-}
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
+  padding-top: 8px;
 }
 kbd {
   display: inline-block;
@@ -875,49 +1033,5 @@ kbd {
   font: inherit;
   font-size: 0.8em;
   color: var(--muted);
-}
-.keys {
-  margin: 4px 0 0;
-}
-.ok {
-  color: var(--ok);
-  margin: 6px 0 0;
-}
-form {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-.fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  margin-bottom: 12px;
-}
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.9rem;
-}
-.species-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 320px;
-  font-size: 0.9rem;
-}
-label.narrow input {
-  width: 6rem;
-}
-label.wide {
-  flex: 1 1 220px;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.err {
-  color: var(--danger);
 }
 </style>

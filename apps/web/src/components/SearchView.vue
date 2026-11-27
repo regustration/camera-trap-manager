@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type SearchFilters, type SearchItem, type Species } from "../api";
+import StarRating from "./StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; species: Species[] }>();
@@ -9,7 +10,7 @@ const emit = defineEmits<{ play: [item: SearchItem] }>();
 const PAGE = 48;
 interface Form {
   camera: string; deployment: string; from: string; to: string; species: string;
-  type: string; tagged: string; status: string; q: string; order: string;
+  type: string; tagged: string; status: string; q: string; minRating: string; order: string;
 }
 const blank = (): Form => ({
   camera: "",
@@ -21,6 +22,7 @@ const blank = (): Form => ({
   tagged: "",
   status: "",
   q: "",
+  minRating: "",
   order: "desc",
 });
 const f = reactive(blank());
@@ -95,8 +97,15 @@ const chips = (i: SearchItem) =>
   <div>
     <form class="filters" aria-label="搜尋條件" @submit.prevent="load(false)">
       <label>
-        檔名
-        <input v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022" />
+        檔名或備註
+        <input v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰" />
+      </label>
+      <label>
+        星等
+        <select v-model="f.minRating">
+          <option value="">全部</option>
+          <option v-for="n in 5" :key="n" :value="String(n)">{{ n === 5 ? "5 星" : `${n} 星以上` }}</option>
+        </select>
       </label>
       <label>
         相機
@@ -179,6 +188,8 @@ const chips = (i: SearchItem) =>
           <div class="when mono">{{ formatInstant(i.takenAt, i.timezone) }}</div>
           <div class="muted small">{{ i.cameraName }}<template v-if="i.locationName"> · {{ i.locationName }}</template></div>
           <div class="muted small name">{{ i.originalFilename }}</div>
+          <div v-if="i.rating" class="rate"><StarRating :model-value="i.rating" readonly /></div>
+          <div v-if="i.note" class="note small" :title="i.note">{{ i.note }}</div>
           <div class="chips">
             <span v-for="(c, n) in chips(i)" :key="n" class="chip" :class="i.observations[n]?.type">{{ c }}</span>
             <span v-if="!i.observations.length" class="chip none">未標記</span>
@@ -304,6 +315,13 @@ label select {
   font-size: 0.8rem;
 }
 .name {
+  word-break: break-all;
+}
+.note {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   word-break: break-all;
 }
 .chips {

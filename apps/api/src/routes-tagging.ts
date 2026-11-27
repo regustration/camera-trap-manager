@@ -225,7 +225,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
         media: {
           where: { deletedAt: null },
           orderBy: { takenAt: "asc" },
-          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true, backedUpAt: true },
+          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true, backedUpAt: true, rating: true, note: true },
         },
         observations: { orderBy: { createdAt: "asc" }, include: obsInclude },
       },
@@ -245,6 +245,8 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
           hasProxy: m.proxyPath !== null,
           durationSec: m.durationSec,
           backedUp: m.backedUpAt !== null,
+          rating: m.rating,
+          note: m.note,
         })),
         observations: e.observations.map(observationView),
       })),
@@ -281,6 +283,33 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       data: { userId: who.userId, action: parsed.data.keep ? "event.keep_backup" : "event.unkeep_backup", entity: "Event", entityId: ev!.id },
     });
     return { keepBackup: parsed.data.keep };
+  });
+
+  /**
+   * Stars (1-5) and a free note on one file, set while tagging so the file can be found again later (the note is
+   * searchable). A field left out stays as it is; null clears it.
+   */
+  app.patch<{ Params: { id: string } }>("/api/media/:id/annotation", async (req, reply) => {
+    const m = await prisma.media.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, deletedAt: true, deployment: { select: { projectId: true } } },
+    });
+    const who = await authorize(prisma, req, reply, m && !m.deletedAt ? m.deployment.projectId : undefined, "EDITOR");
+    if (!who) return reply;
+    const parsed = z
+      .object({ rating: z.number().int().min(1).max(5).nullable().optional(), note: text(1000) })
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "星等需為 1 到 5，備註最多 1000 字" });
+    const { rating, note } = parsed.data;
+    const updated = await prisma.media.update({
+      where: { id: m!.id },
+      data: { ...(rating === undefined ? {} : { rating }), ...(note === undefined ? {} : { note }) },
+      select: { rating: true, note: true },
+    });
+    await prisma.auditLog.create({
+      data: { userId: who.userId, action: "media.annotate", entity: "Media", entityId: m!.id, detail: { rating, note: note === undefined ? undefined : note !== null } },
+    });
+    return updated;
   });
 
   app.post<{ Params: { id: string } }>("/api/events/:id/observations", async (req, reply) => {
