@@ -1,0 +1,112 @@
+// Inbox: what the scanner found, and the person's decision of which deployment it belongs to.
+// See docs/inbox-design.md.
+//
+//   GET  /api/projects/:id/inbox            -> batches waiting for or going through import (VIEWER)
+//   POST /api/import-batches/:id/assign     -> { deploymentId }  (EDITOR)
+import type { PrismaClient } from "@ctm/db";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+
+const assignBody = z.object({ deploymentId: z.uuid() });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Batches the inbox page shows: not finished (waiting, queued, running) or finished but needing a look. */
+const SHOWN = ["PENDING_ASSIGN", "ASSIGNED", "PROCESSING", "REVIEW"] as const;
+
+export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient, opts: { enabled?: boolean } = {}) {
+  const enabled = opts.enabled ?? !!process.env.INBOX_DIR?.trim();
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/inbox", async (req, reply) => {
+    const who = await authorize(prisma, req, reply, UUID.test(req.params.id) ? req.params.id : null, "VIEWER");
+    if (!who) return reply;
+    const projectId = req.params.id;
+
+    const batches = await prisma.importBatch.findMany({
+      where: { projectId, source: { in: ["LOCAL_INBOX", "PCLOUD_INBOX"] }, status: { in: [...SHOWN] } },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        status: true,
+        inboxFolder: true,
+        fileCount: true,
+        createdAt: true,
+        deploymentId: true,
+        deployment: { select: { locationName: true, camera: { select: { name: true } } } },
+      },
+    });
+    const ids = batches.map((b) => b.id);
+    const [byState, span, scan] = await Promise.all([
+      prisma.inboxFile.groupBy({ by: ["batchId", "state"], where: { batchId: { in: ids } }, _count: true, _sum: { sizeBytes: true } }),
+      prisma.inboxFile.groupBy({
+        by: ["batchId"],
+        where: { batchId: { in: ids }, state: { not: "IGNORED" } },
+        _min: { mtime: true },
+        _max: { mtime: true },
+      }),
+      prisma.inboxScan.findFirst({ orderBy: { scannedAt: "desc" } }),
+    ]);
+
+    const spanOf = new Map(span.map((s) => [s.batchId, s]));
+    return {
+      enabled,
+      scan: scan ? { scannedAt: scan.scannedAt, warnings: scan.warnings as string[] } : null,
+      batches: batches.map((b) => {
+        const rows = byState.filter((r) => r.batchId === b.id && r.state !== "IGNORED");
+        const n = (state: string) => rows.find((r) => r.state === state)?._count ?? 0;
+        const total = rows.reduce((a, r) => a + r._count, 0);
+        const bytes = rows.reduce((a, r) => a + Number(r._sum.sizeBytes ?? 0n), 0);
+        const done = n("IMPORTED") + n("DUPLICATE") + n("FAILED");
+        return {
+          id: b.id,
+          status: b.status,
+          folder: b.inboxFolder, // null = files lying directly in the project folder
+          createdAt: b.createdAt,
+          fileCount: total,
+          totalBytes: bytes,
+          mtimeFrom: spanOf.get(b.id)?._min.mtime ?? null,
+          mtimeTo: spanOf.get(b.id)?._max.mtime ?? null,
+          copying: n("SEEN"), // "還有 N 個檔案複製中"
+          progress: { done, total, imported: n("IMPORTED"), duplicate: n("DUPLICATE"), failed: n("FAILED") },
+          deploymentId: b.deploymentId,
+          camera: b.deployment?.camera.name ?? null,
+          locationName: b.deployment?.locationName ?? null,
+        };
+      }),
+    };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/import-batches/:id/assign", async (req, reply) => {
+    const batch = UUID.test(req.params.id)
+      ? await prisma.importBatch.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true, status: true, source: true } })
+      : null;
+    // Only inbox batches have a projectId of their own; anything else looks like "not found" here.
+    const who = await authorize(prisma, req, reply, batch?.source.endsWith("_INBOX") ? batch.projectId : null, "EDITOR");
+    if (!who) return reply;
+
+    const parsed = assignBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請選擇布設", issues: parsed.error.issues });
+
+    // The client's id is never trusted: the deployment must be in the batch's own project. A deployment of another
+    // project gets the same answer as one that does not exist, so ids of other projects cannot be probed.
+    const dep = await prisma.deployment.findUnique({ where: { id: parsed.data.deploymentId }, select: { id: true, projectId: true } });
+    if (!dep || dep.projectId !== batch!.projectId) {
+      return reply.code(400).send({ error: "invalid_deployment", message: "這個布設不屬於此專案" });
+    }
+
+    // Conditional update, not read-then-write: two clicks (or two people) cannot both win.
+    const won = await prisma.$transaction(async (tx) => {
+      const r = await tx.importBatch.updateMany({
+        where: { id: batch!.id, status: "PENDING_ASSIGN" },
+        data: { status: "ASSIGNED", deploymentId: dep.id, assignedById: who.userId, assignedAt: new Date() },
+      });
+      if (r.count !== 1) return false;
+      await tx.auditLog.create({
+        data: { userId: who.userId, action: "import.assign", entity: "ImportBatch", entityId: batch!.id, detail: { deploymentId: dep.id } },
+      });
+      return true;
+    });
+    if (!won) return reply.code(409).send({ error: "already_assigned", message: "這個批次已經被指派過了，請重新整理" });
+    return { ok: true, batchId: batch!.id, status: "ASSIGNED" };
+  });
+}

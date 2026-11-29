@@ -5,7 +5,7 @@
 //   POST /api/deployments/:id/import-batches                          -> { batchId }
 //   PUT  /api/import-batches/:id/files?name=<file name>&lastModified=<ms>   (body = file bytes)
 //   POST /api/import-batches/:id/finish                               -> { imported, suspect }
-import type { Storage } from "@ctm/core";
+import { ALLOWED_FILE, type Storage, safeName } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
@@ -17,22 +17,15 @@ import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
-import { finishBatch, importFiles } from "./services/import.ts";
+import { finishBatch, importFiles } from "@ctm/services";
 
-export const ALLOWED_FILE = /\.(mp4|mov|avi|jpe?g)$/i;
+export { ALLOWED_FILE, safeName };
 const DEFAULT_MAX_BYTES = 2 * 1024 ** 3;
 
 const fileQuery = z.object({
   name: z.string().min(1).max(300),
   lastModified: z.coerce.number().int().positive().optional(),
 });
-
-/** A file name from the browser, reduced to a plain base name (never a path). */
-export function safeName(raw: string): string | null {
-  const name = basename(raw.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").trim();
-  if (!name || name.startsWith(".") || name.length > 200) return null;
-  return name;
-}
 
 export function registerUploadRoutes(
   app: FastifyInstance,
@@ -62,7 +55,8 @@ export function registerUploadRoutes(
 
   async function loadBatch(id: string) {
     const batch = await prisma.importBatch.findUnique({ where: { id }, include: { deployment: { select: { projectId: true } } } });
-    return { batch, projectId: batch?.deployment?.projectId };
+    // inbox batches carry their own projectId (no deployment before assignment); web-upload batches get it from the deployment
+    return { batch, projectId: batch?.projectId ?? batch?.deployment?.projectId };
   }
 
   // bodyLimit: Fastify checks Content-Length against it before our parser runs (default is only 1 MB).

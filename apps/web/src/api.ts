@@ -522,6 +522,33 @@ function uploadFile(
   });
 }
 
+export type InboxStatus = "PENDING_ASSIGN" | "ASSIGNED" | "PROCESSING" | "REVIEW";
+
+export interface InboxBatch {
+  id: string;
+  status: InboxStatus;
+  /** Second-level folder name; null = files lying directly in the project folder. */
+  folder: string | null;
+  createdAt: string;
+  fileCount: number;
+  totalBytes: number;
+  mtimeFrom: string | null;
+  mtimeTo: string | null;
+  /** Files still being copied (size or time still changing). */
+  copying: number;
+  progress: { done: number; total: number; imported: number; duplicate: number; failed: number };
+  deploymentId: string | null;
+  camera: string | null;
+  locationName: string | null;
+}
+
+export interface InboxResponse {
+  /** false = the server has no INBOX_DIR: the feature is off. */
+  enabled: boolean;
+  scan: { scannedAt: string; warnings: string[] } | null;
+  batches: InboxBatch[];
+}
+
 export const api = {
   login: (email: string, password: string) => request<MeResponse>("/api/auth/login", json("POST", { email, password })),
   logout: () => request<{ ok: true }>("/api/auth/logout", json("POST")),
@@ -564,6 +591,9 @@ export const api = {
     request<{ ok: true }>(`/api/users/${id}`, json("PATCH", patch)),
   resetUserPassword: (id: string, password: string) =>
     request<{ ok: true }>(`/api/users/${id}/password`, json("POST", { password })),
+  inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
+  assignInboxBatch: (batchId: string, deploymentId: string) =>
+    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId })),
   startImport: (deploymentId: string) =>
     request<{ batchId: string }>(`/api/deployments/${deploymentId}/import-batches`, json("POST")),
   finishImport: (batchId: string) =>

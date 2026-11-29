@@ -11,6 +11,7 @@ export type PageKey =
   | "files"
   | "events"
   | "upload"
+  | "inbox"
   | "search"
   | "stats"
   | "map"
@@ -56,6 +57,7 @@ const ICONS: Record<string, string[]> = {
   dashboard: ["M3 3v18h18", "m19 9-5 5-4-4-3 3"],
   folder: ["M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
   tag: ["M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z", "M7.5 7.5h.01"],
+  inbox: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"],
   upload: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m17 8-5-5-5 5", "M12 3v12"],
   search: ["M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z", "m21 21-4.3-4.3"],
   stats: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -92,6 +94,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
       { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
       { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canEdit, needsDeployment: true },
+      { key: "inbox", label: "收件匣", icon: "inbox", show: !!props.activeProject },
     ],
   },
   {

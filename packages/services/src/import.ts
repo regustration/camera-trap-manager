@@ -21,7 +21,7 @@ const MIME: Record<string, string> = {
 
 export interface ImportInput {
   deploymentId: string;
-  uploadedById: string;
+  uploadedById?: string | null;
   paths: string[];
   source?: string;
   note?: string;
@@ -33,13 +33,29 @@ export interface ImportInput {
   finalize?: boolean;
   /** Real file names when the paths on disk are temporary (path -> original name). */
   originalNames?: Record<string, string>;
+  /** Id to use for each file (path -> media id) instead of a fresh one. The inbox allocates ids up front so a crash can be recovered. */
+  mediaIds?: Record<string, string>;
+  /** Put a file into storage under `key`. Default: copy it (`storage.put`). The inbox passes a move instead. */
+  store?: (file: { path: string; originalFilename: string }, key: string) => Promise<void>;
+  /** Undo `store` when creating the Media row fails. Default: `storage.remove(key)`. */
+  unstore?: (file: { path: string; originalFilename: string }, key: string) => Promise<void>;
+  /** false = do not add the paths to the batch's fileCount (the inbox scanner keeps that number itself). Default true. */
+  countFiles?: boolean;
 }
+
+/** What happened to one input path. Lets callers map results back to their own records. */
+export type FileOutcome =
+  | { path: string; status: "IMPORTED"; mediaId: string }
+  | { path: string; status: "DUPLICATE" }
+  | { path: string; status: "FAILED"; error: string };
 
 export interface ImportResult {
   batchId: string;
   imported: Array<{ mediaId: string; filename: string; timeStatus: string; issues: string[] }>;
   duplicates: string[];
   failed: Array<{ filename: string; error: string }>;
+  /** One entry per input path, in no particular order. */
+  outcomes: FileOutcome[];
 }
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -69,7 +85,7 @@ export async function importFiles(
   const batch = input.batchId
     ? await prisma.importBatch.update({
         where: { id: input.batchId },
-        data: { fileCount: { increment: input.paths.length } },
+        data: input.countFiles === false ? {} : { fileCount: { increment: input.paths.length } },
       })
     : await prisma.importBatch.create({
         data: {
@@ -82,7 +98,7 @@ export async function importFiles(
         },
       });
 
-  const result: ImportResult = { batchId: batch.id, imported: [], duplicates: [], failed: [] };
+  const result: ImportResult = { batchId: batch.id, imported: [], duplicates: [], failed: [], outcomes: [] };
 
   // 1) Read facts (hash + ffprobe). A bad file must not sink the batch.
   const factsOrError = await mapLimit(input.paths, input.concurrency ?? 2, async (p) => {
@@ -95,7 +111,10 @@ export async function importFiles(
   const facts: FileFacts[] = [];
   for (const r of factsOrError) {
     if (r.ok) facts.push(r.facts);
-    else result.failed.push({ filename: r.path, error: r.error });
+    else {
+      result.failed.push({ filename: r.path, error: r.error });
+      result.outcomes.push({ path: r.path, status: "FAILED", error: r.error });
+    }
   }
 
   // 2) Drop files we already have (sha256 is unique), and duplicates inside this batch.
@@ -107,8 +126,10 @@ export async function importFiles(
   const seen = new Set<string>();
   const fresh: FileFacts[] = [];
   for (const f of facts) {
-    if (existing.has(f.sha256) || seen.has(f.sha256)) result.duplicates.push(f.originalFilename);
-    else {
+    if (existing.has(f.sha256) || seen.has(f.sha256)) {
+      result.duplicates.push(f.originalFilename);
+      result.outcomes.push({ path: f.path, status: "DUPLICATE" });
+    } else {
       seen.add(f.sha256);
       fresh.push(f);
     }
@@ -122,12 +143,12 @@ export async function importFiles(
   );
 
   for (const a of analyzed) {
-    const mediaId = newMediaId();
+    const mediaId = input.mediaIds?.[a.path] ?? newMediaId();
     const ext = extname(a.originalFilename);
     const key = originalKey(mediaId, ext);
     const isPhoto = [".jpg", ".jpeg"].includes(ext.toLowerCase());
     try {
-      await storage.put(a.path, key);
+      await (input.store ?? ((f, k) => storage.put(f.path, k)))(a, key);
       try {
         await prisma.media.create({
           data: {
@@ -161,7 +182,8 @@ export async function importFiles(
           },
         });
       } catch (e) {
-        await storage.remove(key); // do not leave orphaned objects behind
+        // do not leave orphaned objects behind
+        await (input.unstore ?? ((_f, k) => storage.remove(k)))(a, key);
         throw e;
       }
       result.imported.push({
@@ -170,8 +192,10 @@ export async function importFiles(
         timeStatus: a.time.timeStatus,
         issues: a.time.issues.map((i) => i.code),
       });
+      result.outcomes.push({ path: a.path, status: "IMPORTED", mediaId });
     } catch (e) {
       result.failed.push({ filename: a.originalFilename, error: (e as Error).message });
+      result.outcomes.push({ path: a.path, status: "FAILED", error: (e as Error).message });
     }
   }
 

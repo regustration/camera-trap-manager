@@ -1,5 +1,6 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
+import { inboxConfig, runInboxProcessor, runInboxScanner, sameDiskWarning } from "@ctm/services";
 import { resolve } from "node:path";
 import { closeOcr } from "./ocr.ts";
 import { runLoop } from "./runner.ts";
@@ -18,7 +19,20 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 }
 
 log(`worker started (concurrency ${concurrency}, storage ${storage.root})`);
-await runLoop({ prisma, storage, log }, { signal: stop.signal, concurrency });
+
+// The inbox (folder watched for dropped SD card files) is optional: no INBOX_DIR, no scanning.
+const inbox = inboxConfig();
+const loops: Promise<void>[] = [runLoop({ prisma, storage, log }, { signal: stop.signal, concurrency })];
+if (inbox) {
+  log(`inbox on: ${inbox.dir} (scan every ${inbox.scanSec}s, file settled after ${inbox.settleSec}s)`);
+  const warn = await sameDiskWarning(inbox.dir, storage.root);
+  if (warn) log(`warning: ${warn}`);
+  const deps = { prisma, storage, cfg: inbox, signal: stop.signal, log };
+  loops.push(runInboxScanner(deps), runInboxProcessor(deps));
+} else {
+  log("inbox off (INBOX_DIR is not set)");
+}
+await Promise.all(loops);
 await closeOcr();
 await prisma.$disconnect();
 log("worker stopped");

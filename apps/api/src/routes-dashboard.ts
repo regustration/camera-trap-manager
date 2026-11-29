@@ -130,7 +130,8 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
         },
       }),
       prisma.importBatch.findMany({
-        where: { deployment: { projectId } },
+        // inbox batches have a projectId from the start but no deployment until someone assigns one
+        where: { OR: [{ projectId }, { deployment: { projectId } }] },
         orderBy: { createdAt: "desc" },
         take: RECENT_BATCHES,
         select: {
@@ -139,6 +140,7 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
           fileCount: true,
           status: true,
           uploadedBy: { select: { name: true, email: true } },
+          assignedBy: { select: { name: true, email: true } },
           deployment: { select: { locationName: true, camera: { select: { name: true } } } },
         },
       }),
@@ -193,7 +195,8 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
         createdAt: b.createdAt,
         fileCount: b.fileCount,
         status: b.status,
-        uploadedBy: b.uploadedBy.name ?? b.uploadedBy.email,
+        // inbox batches have no uploader; show who assigned them, or "收件匣" while still waiting
+        uploadedBy: b.uploadedBy ? (b.uploadedBy.name ?? b.uploadedBy.email) : b.assignedBy ? (b.assignedBy.name ?? b.assignedBy.email) : "收件匣",
         camera: b.deployment?.camera.name ?? null,
         locationName: b.deployment?.locationName ?? null,
       })),

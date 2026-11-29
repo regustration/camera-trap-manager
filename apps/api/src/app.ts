@@ -7,6 +7,7 @@ import { registerExportRoutes } from "./routes-export.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
 import { registerProjectRoutes } from "./routes-projects.ts";
 import { registerSearchRoutes } from "./routes-search.ts";
+import { registerInboxRoutes } from "./routes-inbox.ts";
 import { registerUploadRoutes } from "./routes-upload.ts";
 import { registerUserRoutes } from "./routes-users.ts";
 import { registerDashboardRoutes } from "./routes-dashboard.ts";
@@ -73,6 +74,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerManageRoutes(app, deps.prisma);
     registerProjectRoutes(app, deps.prisma);
     registerUploadRoutes(app, deps, { maxBytes: opts.uploadMaxBytes });
+    registerInboxRoutes(app, deps.prisma);
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);

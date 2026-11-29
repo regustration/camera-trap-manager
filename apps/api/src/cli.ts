@@ -3,16 +3,17 @@
 //   pnpm --filter @ctm/api cli import <dir> <deploymentId> <userId>
 //   pnpm --filter @ctm/api cli list <deploymentId>
 //   pnpm --filter @ctm/api cli import-taxa [--fetch]   species reference list (TaiCOL + GBIF key)
+//   pnpm --filter @ctm/api cli inbox scan | status      inbox folder (INBOX_DIR): scan once / show batches and files
 import { CATALOG_GROUPS, LocalStorage, toCsv } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { hashPassword, validatePassword } from "./auth/password.ts";
-import { importFiles } from "./services/import.ts";
+import { LocalInbox, importFiles, inboxConfig, scanInbox } from "@ctm/services";
 import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
 import { enqueueMissingDerived, jobSummary, requeueFailed } from "./services/jobs.ts";
-import { recomputeDeploymentTimes } from "./services/time.ts";
+import { recomputeDeploymentTimes } from "@ctm/services";
 import { backupKeyVideos } from "./services/video-backup.ts";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -120,6 +121,40 @@ async function importDir(dir: string, deploymentId: string, userId: string) {
   console.log(JSON.stringify(res, null, 2));
 }
 
+async function inboxCommand(sub: string | undefined) {
+  const cfg = inboxConfig();
+  if (!cfg) throw new Error("INBOX_DIR is not set (the inbox is off). Put INBOX_DIR=<folder> in .env.");
+  if (sub === "scan") {
+    const r = await scanInbox({ prisma, source: new LocalInbox(cfg.dir) }, { settleSec: cfg.settleSec });
+    console.log(r.skipped ? "another scanner is running; skipped" : JSON.stringify({ ...r, warnings: undefined }));
+    for (const w of r.warnings) console.log("warning: " + w);
+    return;
+  }
+  if (sub !== "status") throw new Error("Usage: inbox scan | inbox status");
+
+  const scan = await prisma.inboxScan.findUnique({ where: { source: "LOCAL" } });
+  console.log(`inbox: ${cfg.dir}`);
+  console.log(scan ? `last scan: ${scan.scannedAt.toISOString()} (${scan.durationMs} ms, ${scan.fileCount} files)` : "last scan: never (is the worker running? or run: inbox scan)");
+  for (const w of (scan?.warnings as string[] | undefined) ?? []) console.log("warning: " + w);
+
+  const batches = await prisma.importBatch.findMany({
+    where: { source: "LOCAL_INBOX", status: { in: ["PENDING_ASSIGN", "ASSIGNED", "PROCESSING"] } },
+    orderBy: { createdAt: "asc" },
+    include: { project: { select: { name: true } }, inboxFiles: { select: { state: true } } },
+  });
+  console.table(
+    batches.map((b) => {
+      const by = (st: string) => b.inboxFiles.filter((f) => f.state === st).length;
+      return { project: b.project?.name, folder: b.inboxFolder ?? "(loose files)", status: b.status, files: b.fileCount, SEEN: by("SEEN"), READY: by("READY"), RUNNING: by("RUNNING"), DONE: by("IMPORTED"), DUP: by("DUPLICATE"), FAILED: by("FAILED") };
+    }),
+  );
+  // Copying that never finishes (size keeps changing) is left to a person: list anything stuck for over an hour.
+  const stuck = await prisma.inboxFile.findMany({ where: { source: "LOCAL", state: "SEEN", lastChangedAt: { lt: new Date(Date.now() - 3600_000) } }, select: { relPath: true, lastChangedAt: true } });
+  for (const f of stuck) console.log(`stuck since ${f.lastChangedAt.toISOString()}: ${f.relPath}`);
+  const failed = await prisma.inboxFile.findMany({ where: { source: "LOCAL", state: "FAILED" }, orderBy: { lastChangedAt: "desc" }, take: 20, select: { relPath: true, error: true } });
+  for (const f of failed) console.log(`failed: ${f.relPath}: ${f.error}`);
+}
+
 async function list(deploymentId: string) {
   const rows = await prisma.media.findMany({
     where: { deploymentId },
@@ -141,6 +176,7 @@ try {
   if (cmd === "seed-dev") await seedDev();
   else if (cmd === "import" && args[0] && args[1] && args[2]) await importDir(resolve(args[0]), args[1], args[2]);
   else if (cmd === "list" && args[0]) await list(args[0]);
+  else if (cmd === "inbox") await inboxCommand(args[0]);
   else if (cmd === "create-user" && args[0]) await createUser(args[0], args[1]);
   else if (cmd === "set-password" && args[0]) await setPassword(args[0]);
   else if (cmd === "make-superuser" && args[0]) await setSuperuser(args[0], true);
@@ -193,6 +229,7 @@ try {
     console.error(
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
+        "       inbox scan | inbox status\n" +
         "       jobs | enqueue-missing [deploymentId] | requeue-failed | backup-videos [dir] [--dry-run]\n" +
         "       import-taxa [--fetch] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );

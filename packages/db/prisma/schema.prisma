@@ -50,6 +50,8 @@ enum TimeSource {
 
 enum BatchStatus {
   UPLOADING
+  PENDING_ASSIGN // inbox: files detected, waiting for a person to pick the deployment
+  ASSIGNED // inbox: deployment chosen, queued for the processor
   PROCESSING
   REVIEW
   DONE
@@ -70,20 +72,21 @@ enum JobStatus {
 }
 
 model User {
-  id           String           @id @default(uuid(7)) @db.Uuid
-  email        String           @unique
-  name         String?
-  passwordHash String // "scrypt$N$r$p$salt$hash"; "!" means no usable password yet
-  createdAt    DateTime         @default(now())
-  lastLoginAt  DateTime?
-  disabledAt   DateTime? // set => cannot log in, existing sessions rejected
-  isSuperuser  Boolean          @default(false) // system administrator: manages every account (not a project role)
-  sessions     Session[]
-  observations Observation[]
-  memberships  ProjectMember[]
-  batches      ImportBatch[]
-  corrections  TimeCorrection[]
-  auditLogs    AuditLog[]
+  id              String           @id @default(uuid(7)) @db.Uuid
+  email           String           @unique
+  name            String?
+  passwordHash    String // "scrypt$N$r$p$salt$hash"; "!" means no usable password yet
+  createdAt       DateTime         @default(now())
+  lastLoginAt     DateTime?
+  disabledAt      DateTime? // set => cannot log in, existing sessions rejected
+  isSuperuser     Boolean          @default(false) // system administrator: manages every account (not a project role)
+  sessions        Session[]
+  observations    Observation[]
+  memberships     ProjectMember[]
+  batches         ImportBatch[]    @relation("BatchUploadedBy")
+  assignedBatches ImportBatch[]    @relation("BatchAssignedBy")
+  corrections     TimeCorrection[]
+  auditLogs       AuditLog[]
 }
 
 // Server-side login session. The cookie carries a random token; only its sha256 is stored here,
@@ -109,6 +112,7 @@ model Project {
   members     ProjectMember[]
   cameras     Camera[]
   deployments Deployment[]
+  batches     ImportBatch[]
   species     Species[]
   tags        Tag[]
   albums      Album[]
@@ -173,15 +177,57 @@ model Deployment {
 model ImportBatch {
   id           String      @id @default(uuid(7)) @db.Uuid
   deploymentId String?     @db.Uuid // null until the user assigns it (inbox flow)
-  uploadedById String      @db.Uuid
+  uploadedById String?     @db.Uuid // null for inbox batches: nobody is known to have dropped the files
+  projectId    String?     @db.Uuid // inbox batches: set at detection, so permissions work before a deployment is chosen
+  inboxFolder  String? // inbox batches: second-level folder name (one SD card); part of the batch key
   status       BatchStatus @default(UPLOADING)
-  source       String      @default("WEB") // WEB | PCLOUD_INBOX
+  source       String      @default("WEB") // WEB | LOCAL_INBOX | PCLOUD_INBOX
   fileCount    Int         @default(0)
   note         String?
   createdAt    DateTime    @default(now())
+  assignedById String?     @db.Uuid
+  assignedAt   DateTime?
+  heartbeatAt  DateTime? // processor touches it after each chunk; stale => crashed
   deployment   Deployment? @relation(fields: [deploymentId], references: [id])
-  uploadedBy   User        @relation(fields: [uploadedById], references: [id])
+  uploadedBy   User?       @relation("BatchUploadedBy", fields: [uploadedById], references: [id])
+  assignedBy   User?       @relation("BatchAssignedBy", fields: [assignedById], references: [id])
+  project      Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   media        Media[]
+  inboxFiles   InboxFile[]
+
+  @@index([projectId, status])
+  @@index([status, heartbeatAt])
+}
+
+enum InboxFileState {
+  SEEN // seen, still checking that the copy has finished
+  READY // size and mtime stable; processed once the batch is assigned
+  RUNNING // claimed by the processor (mediaId already allocated)
+  IMPORTED
+  DUPLICATE
+  FAILED
+  IGNORED // vanished from the inbox before it was processed
+}
+
+// One file found in the inbox. Not unique on (source, ref): the same path can come back after a successful import
+// (SD cards reuse file names), so the scanner looks for a non-final row instead.
+model InboxFile {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  batchId       String         @db.Uuid
+  source        String // LOCAL | PCLOUD
+  ref           String
+  relPath       String
+  sizeBytes     BigInt
+  mtime         DateTime
+  state         InboxFileState @default(SEEN)
+  firstSeenAt   DateTime       @default(now())
+  lastChangedAt DateTime       @default(now()) // last time size or mtime changed
+  mediaId       String?        @db.Uuid // allocated when RUNNING; crash recovery relies on it
+  error         String?
+  batch         ImportBatch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, state])
+  @@index([source, ref])
 }
 
 model Media {
@@ -264,17 +310,17 @@ model Media {
 
 // A burst of media from one deployment close together in time (Camtrap DP: eventID).
 model Event {
-  id           String        @id @default(uuid(7)) @db.Uuid
-  deploymentId String        @db.Uuid
-  startAt      DateTime
-  endAt        DateTime
+  id             String        @id @default(uuid(7)) @db.Uuid
+  deploymentId   String        @db.Uuid
+  startAt        DateTime
+  endAt          DateTime
   // "Key video": a person decided the originals of this event are worth a second copy (see docs/backup.md).
-  keepBackup     Boolean     @default(false)
+  keepBackup     Boolean       @default(false)
   keepBackupAt   DateTime?
-  keepBackupById String?     @db.Uuid
-  deployment   Deployment    @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
-  media        Media[]
-  observations Observation[]
+  keepBackupById String?       @db.Uuid
+  deployment     Deployment    @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  media          Media[]
+  observations   Observation[]
 
   @@index([deploymentId, startAt])
 }
@@ -435,4 +481,13 @@ model TaxonCatalog {
 
   @@index([scientificName])
   @@index([commonNameZh])
+}
+
+// The scanner's last result per inbox source, so the API can show warnings and "scanner last ran at".
+model InboxScan {
+  source     String   @id // LOCAL | PCLOUD
+  scannedAt  DateTime
+  durationMs Int
+  fileCount  Int // files seen in the inbox that the scanner considered
+  warnings   Json // string[]
 }

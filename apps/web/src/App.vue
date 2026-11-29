@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ApiError,
   api,
@@ -17,6 +17,7 @@ import CorrectionList from "./components/CorrectionList.vue";
 import CorrectionPanel from "./components/CorrectionPanel.vue";
 import EventsView from "./components/EventsView.vue";
 import ExportPanel from "./components/ExportPanel.vue";
+import InboxPanel from "./components/InboxPanel.vue";
 import LoginView from "./components/LoginView.vue";
 import ManagePanel from "./components/ManagePanel.vue";
 import MediaTable from "./components/MediaTable.vue";
@@ -45,7 +46,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "users" | null;
+type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "users" | null;
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);
@@ -433,6 +434,7 @@ const PAGE_TITLE: Record<PageKey, string> = {
   files: "檔案與時間校正",
   events: "標記事件",
   upload: "匯入",
+  inbox: "收件匣",
   search: "搜尋全專案",
   stats: "統計",
   map: "地圖",
@@ -519,6 +521,16 @@ function openFromOverview(id: string, target: "dashboard" | "events") {
 function goFromDashboard(key: PageKey, depId?: string) {
   if (depId && depId !== deploymentId.value) deploymentId.value = depId;
   go(key);
+}
+
+/** From the inbox: a finished batch has suspect times; show that deployment's files with the 可疑 filter on. */
+async function openReview(id: string) {
+  const changed = id !== deploymentId.value;
+  deploymentId.value = id;
+  view.value = "files";
+  panel.value = null;
+  if (changed) await nextTick(); // the deployment watcher resets the filter; set ours after it ran
+  filter.value = "SUSPECT";
 }
 
 /** From a map popup: jump to that deployment's files. */
@@ -628,6 +640,17 @@ function openDeployment(id: string) {
         :deployments="projectDeployments"
         :default-contributor="me.user.name ?? ''"
         @close="panel = null"
+      />
+      <InboxPanel
+        v-if="panel === 'inbox' && activeProject"
+        :key="activeProject.id"
+        :project-id="activeProject.id"
+        :project-name="activeProject.name"
+        :deployments="projectDeployments"
+        :can-edit="canEdit"
+        @close="panel = null"
+        @changed="afterChange"
+        @review="openReview"
       />
       <UploadPanel
         v-if="panel === 'upload' && canEdit && current"
