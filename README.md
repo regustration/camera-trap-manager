@@ -9,6 +9,7 @@ apps/api        Fastify API：登入/專案角色權限、成員管理、布設/
 apps/worker     背景處理：從資料庫取作業，產生縮圖（640 寬 JPEG）與 720p H.264/AAC 瀏覽版與畫面燒錄資訊條的文字辨識（OCR）
 apps/web        Vue 3 + Vite：登入、媒體清單、時間校正、校正紀錄/還原、影片播放、成員管理、改密碼
 packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、檔名、ffprobe、儲存介面（本機實作）、事件分組
+packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
 packages/db     Prisma schema（已通過 validate，尚未 migrate）
 packages/pcloud pCloud client + P0 驗證腳本（待 OAuth App 核准後驗證）
 docs/           樣本分析、pCloud 申請步驟
@@ -18,7 +19,7 @@ docs/           樣本分析、pCloud 申請步驟
 docker compose up -d                 # PostgreSQL（需先啟動 Docker Desktop）
 pnpm db:migrate                      # 開發資料庫 ctm
 pnpm db:generate                     # pnpm install 後若型別找不到 PrismaClient，重跑這個
-pnpm test                            # 全部套件（約 360 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過
+pnpm test                            # 全部套件（約 545 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過
 pnpm typecheck
 pnpm dev:api                         # http://127.0.0.1:3000
 pnpm dev:web                         # http://localhost:5173（/api 會轉到 3000）
@@ -116,6 +117,31 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
   `client_max_body_size` 與 `proxy_request_buffering off`）。
 - 上傳走的是同一個登入與 Origin 檢查；沒登入 401、檢視者 403、非成員 404。
 - 命令列匯入（`pnpm cli import`）仍可用，適合一次處理大量檔案或電腦就在 SD 卡讀卡機旁。
+
+## 收件匣匯入（資料夾）
+
+不想一個一個上傳時：把 SD 卡內容複製進一個資料夾，worker 自動偵測，你在網頁上選布設，其餘交給系統。**不需要 pCloud**；收件匣也可以放在已掛載的雲端磁碟（例如 pCloud Drive）上。設計與理由見 [docs/inbox-design.md](docs/inbox-design.md)。
+
+啟用：在 `.env` 設定 `INBOX_DIR=D:\CameraApp\inbox`（其他選項見 `.env.example`），啟動 `pnpm worker`。沒設 `INBOX_DIR` 就完全不掃描。
+
+```
+<INBOX_DIR>/
+  <專案名稱>/            ← 必須和專案名稱完全相同（或放專案 id）
+    <任意資料夾>/         ← 一個資料夾 = 一個批次（通常一張 SD 卡），裡面可以有任意深度的子資料夾
+      IMG_0001.MP4
+  _quarantine/           ← 程式自己建：重複的、失敗的檔案搬到這裡
+```
+
+1. 複製進去後，約半分鐘內（檔案大小與修改時間連續 30 秒沒變才算複製完）到側邊欄「**收件匣**」會看到一張「待指派」的卡片。
+2. 選相機與布設（起訖時間涵蓋這批檔案日期的會排前面並標「時間吻合」，只是提示，不會自動選）→「指派並開始匯入」。需要編輯者以上。
+3. worker 逐檔算雜湊、讀 metadata、去重、解析時間，把檔案**搬**進儲存區（同一個磁碟上是改名，不會多佔空間，也不改檔案的修改時間），再建立縮圖與瀏覽版作業。全部處理完才整批重新檢查時間；有可疑時間的批次標成「待檢查」。
+4. 處理完收件匣應該是空的。**程式從不刪除收件匣的檔案**：重複的搬到 `_quarantine/duplicate/<批次>/`，讀不出來的搬到 `_quarantine/failed/<批次>/`；不要的檔案請直接從資料夾移走。
+
+注意：
+- 指派**之後**才放進來的檔案會成為新的批次，不會加進已指派的批次。
+- 對不到專案的資料夾、放在最上層的檔案、不支援的檔案類型都不會被匯入，會在收件匣頁面與 worker 的 log 顯示警告。
+- 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
+- 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
 
 ## 專案與成員
 
@@ -230,6 +256,8 @@ pnpm cli add-member <projectId> colleague@example.com EDITOR
 pnpm cli seed-dev                                  # 建立示範使用者/專案/相機/布設並印出 id
 pnpm cli import <資料夾> <deploymentId> <userId>   # 匯入資料夾內影片，存到 .storage/
 pnpm cli list <deploymentId>
+pnpm cli inbox status                              # 收件匣：批次、各狀態檔案數、警告、卡住的檔案
+pnpm cli inbox scan                                # 單次掃描收件匣（平常由 worker 自動做）
 pnpm cli recompute <deploymentId>                  # 規則改變後，依原始時間與校正重算狀態/事件
 ```
 

@@ -1,6 +1,6 @@
 # 計畫與進度
 
-最後更新：2026-11-26　·　版本庫：`app/`，分支 `main`
+最後更新：2026-11-29　·　版本庫：`app/`，分支 `main`
 
 這份文件記錄**整個計畫**與**目前做到哪**。功能的使用方式看 [README](../README.md)；
 樣本影片的分析看 [sample-analysis.md](sample-analysis.md)；pCloud 的申請與驗證看 [pcloud-setup.md](pcloud-setup.md)。
@@ -32,8 +32,9 @@
 ```
 apps/web        Vue 3 + Vite：全部畫面
 apps/api        Fastify：登入與權限、資料、匯入（CLI 與網頁上傳）、校正、標記、搜尋、統計、匯出、使用者管理
-apps/worker     背景作業（資料庫佇列）：縮圖、720p 瀏覽版、畫面燒錄資訊條 OCR
+apps/worker     背景作業（資料庫佇列）：縮圖、720p 瀏覽版、畫面燒錄資訊條 OCR；另有收件匣掃描器與處理器（設了 INBOX_DIR 才啟動）
 packages/core   純邏輯，不碰資料庫：時間模型、事件分組、燒錄資訊條解析、Camtrap DP、統計、ffmpeg 參數
+packages/services 匯入、時間重算、事件分組、收件匣（api 與 worker 共用，要讀寫資料庫）
 packages/db     Prisma schema 與 migration
 packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 scripts/        資料庫備份、驗證、還原（db-backup.ts）
@@ -51,9 +52,9 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 | 階段 | 規劃內容 | 狀態 |
 |---|---|---|
-| **P0** | pCloud（美國區）驗證：上傳、分塊上傳、取連結、縮圖、Range 串流 | ⏸ **卡住**：OAuth App 還在「pending」，沒有 App key／secret。腳本已寫好，**從沒對真實 pCloud 跑過**；目前檔案只存本機 |
+| **P0** | pCloud（美國區）驗證：上傳、分塊上傳、取連結、縮圖、Range 串流 | ⏸ **卡住**：My Apps 網頁已修好、App 已申請，但狀態**一直是「pending」**，沒有 App key／secret。帳號密碼備案對有兩步驟驗證的帳號也失敗（見 [pcloud-setup.md §2b](pcloud-setup.md)）。腳本已寫好，**從沒對真實 pCloud 跑成功過**；目前檔案只存本機 |
 | **P1** | API、資料庫、登入、專案與權限、相機與布設管理 | ✅ 完成 |
-| **P2** | 匯入批次：網頁上傳 → 去重 → metadata → 縮圖 → 異常偵測 | ✅ 完成（規劃中的「Ingest Agent」自動收 pCloud 收件匣**未做**，見 §5） |
+| **P2** | 匯入批次：網頁上傳 → 去重 → metadata → 縮圖 → 異常偵測 | ✅ 完成（資料夾收件匣已做；pCloud 版**未做**，見 §5） |
 | **P3** | 時間校正（錨點法、整批平移、預覽、紀錄、還原） | ✅ 完成 |
 | **P4** | 影片播放、事件分組、篩選（相機、日期、物種） | ✅ 完成 |
 | **P5** | 物種標記、匯出、地圖、統計 | ✅ 完成（匯出做的是 Camtrap DP 1.0，不只 CSV） |
@@ -113,13 +114,13 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 | 項目 | 狀態與說明 |
 |---|---|
-| **pCloud 儲存（P0）** | 阻塞於 App 審核。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再把 `Storage` 實作接上 pCloud（`pcloudPath` 目前存的是本機儲存鍵） |
+| **pCloud 儲存（P0）** | 阻塞於 App 審核（已申請，一直 pending；帳號密碼備案因兩步驟驗證行不通，細節見 [pcloud-setup.md](pcloud-setup.md)）。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再把 `Storage` 實作接上 pCloud（`pcloudPath` 目前存的是本機儲存鍵） |
 | **備份的最後一哩** | 功能都做好了，但**從來沒有真的跑過排程**：目前沒有任何備份檔（`backups/` 不存在）。要做的是指定另一顆硬碟／NAS、用工作排程器定期執行 `pnpm db:backup` 與 `pnpm cli backup-videos`，並每月跑一次 `verify`。在這之前，資料實際上仍然只有一份。另外：網頁上沒有「還有多少檔案待備份」的總覽，影片還原沒有專用指令（手動放回 `originals/`） |
 | **監控與告警** | 沒有健康檢查端點以外的監控；worker 當機、磁碟快滿、作業失敗堆積都沒有通知（`pnpm cli jobs` 可手動看） |
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
 | **AI 預辨識** | 已調查、**使用者決定先不做**。結論：官方 MegaDetector 只有 PyTorch 版；此機器沒有 Python、沒有 NVIDIA GPU；需安裝 Python 3.11＋`megadetector`（含 PyTorch，數百 MB 到約 2 GB）＋模型約 280 MB。設計已定：AI 結果只當建議，確認後才批次標記，並在 Camtrap DP 如實標成 `classificationMethod: machine` |
-| **Ingest Agent** | 自動偵測 pCloud 收件匣的新檔案並匯入（原 P2 規劃）。依賴 pCloud |
+| **Ingest Agent** | 自動偵測 pCloud 收件匣的新檔案並匯入（原 P2 規劃）。**本機資料夾版已完成（2026-11-29）**：[inbox-design.md](inbox-design.md)、使用方式見 README「收件匣匯入」。偵測 → 待指派 → 網頁指派布設 → 處理 → 搬進儲存區，含當機復原與 `_quarantine/`。pCloud 版只需換「收件匣來源」與「儲存」兩個實作；收件匣放在 pCloud Drive 磁碟上（實測：複製與搬移即時、修改時間保留）則連 API 登入都不需要。**未驗證**：冷檔案（不在本機快取）的讀取速度、上傳中的檔案在 Drive 資料夾裡看起來是否完整 |
 | 帳號管理的小缺口 | 改名的介面（API 已支援）、強制下次登入改密碼、忘記密碼信件與 Email 驗證（需要寄信服務） |
 | 事件分組間隔設定 | 目前固定 60 秒，沒有設定介面 |
 | 其他 | 月相圖示未讀取；Browning 氣壓偶爾把 9 讀成 2（超出合理範圍時留空）；Tag／Album 資料表建好但沒有功能；相片（JPG）可匯入，但尚未用真實相片驗證 EXIF 時間流程 |
@@ -171,13 +172,14 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 ## 8. 品質現況
 
-`pnpm typecheck`、`pnpm build` 通過；`pnpm test` 共 **382 項**全過：
+`pnpm typecheck`、`pnpm build` 通過；`pnpm test` 共 **545 項**全過：
 
 | 套件 | 項數 | 備註 |
 |---|---|---|
-| `apps/web` | 58 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔） |
-| `packages/core` | 108 | 含 9 項要用 `tmp/` 真實樣本的測試（缺樣本時略過） |
-| `apps/api` | 205 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
+| `apps/web` | 81 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔） |
+| `packages/core` | 151 | 含 9 項要用 `tmp/` 真實樣本的測試（缺樣本時略過） |
+| `packages/services` | 12 | 收件匣來源的契約測試（本機資料夾） |
+| `apps/api` | 290 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
 | `apps/worker` | 11 | 含用真實樣本跑 tesseract 的一項 |
 
 測試必須**依序**跑（根目錄的 `pnpm test` 已處理），因為 API 與 worker 的整合測試共用同一個測試資料庫。
@@ -203,13 +205,14 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 3. **pCloud**：App 審核通過後依 §5 的步驟驗證並接上；在這之前資料只在本機。
 4. **用真實資料試用一輪**：匯入一個月的檔案、校正、標記（含標「需備份」與稀有物種提示）、匯出 Camtrap DP，並回報哪裡卡、哪裡慢。標記介面是為此優化的，真實使用才能知道還缺什麼；備份介面也順便在這時第一次真的看過。
 5. **監控與部署**：決定放在哪裡（自己的電腦或伺服器），再做 HTTPS、反向代理、worker 常駐、失敗通知。
-6. 之後再看：桌面匯入工具、AI 預辨識（可先做只分「空拍／有動物」，需要先同意安裝 Python 與模型）、Ingest Agent。
+6. 之後再看：桌面匯入工具、AI 預辨識（可先做只分「空拍／有動物」，需要先同意安裝 Python 與模型）、pCloud 版的收件匣來源。
 
 ---
 
 ## 11. 待使用者處理或確認
 
-- [ ] pCloud OAuth App 核准後，把 App key／secret 填進 `.env`（**不要貼到對話裡**）；pCloud 帳號的兩步驟驗證是簡訊，無法用帳號密碼備案登入。
+- [ ] pCloud OAuth App 已申請但**一直是 pending**：向 pCloud 支援詢問審核進度。核准後把 App key／secret 填進 `.env`（**不要貼到對話裡**）。
+- [ ] 帳號密碼備案（`pnpm p0:pcloud auth-password`）對有兩步驟驗證的帳號**實測失敗**：沒有寄簡訊、已登入裝置也沒收到驗證碼通知，帶復原碼仍回 `1022`（2026-11-29）。文件沒寫 API 要用哪個參數；可一併問 pCloud 支援，或用瀏覽器開發者工具看網頁登入的請求參數名稱（只看名稱，不要外流密碼、驗證碼、token）。第二輪改打 `/login`（補 `deviceid`、`os`）後回 `2297`、`tfatype 1`，但簡訊與裝置通知**仍然沒有出現**；官方文件沒有寄碼或完成登入的方法。下一步先用無痕視窗在 my.pcloud.com 登入，確認 pCloud 現在寄不寄碼。**不要再用復原碼試參數**；可到 pCloud 帳號安全設定確認復原碼還剩幾組。
 - [ ] 決定備份的目的地（另一顆硬碟／NAS），並建立工作排程（資料庫與關鍵影片各一個）；決定要不要建立遠端 git 庫。
 - [ ] 在物種清單把稀有物種（例如石虎）勾成「稀有」，並登入看一下備份相關介面是否順手。
 - [ ] 是否還需要「桌面匯入工具」（網頁上傳已能處理數百個檔案）。
