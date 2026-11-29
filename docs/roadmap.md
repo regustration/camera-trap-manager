@@ -212,6 +212,8 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 ---
 
+**拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫見 [split-architecture.md](split-architecture.md)，尚未執行；先做 E0（查 pCloud 方案的流量與條款）與 E1（rclone 授權與唯讀掛載）。
+
 ## 11. 待使用者處理或確認
 
 - [ ] pCloud OAuth App 已申請但**一直是 pending**：向 pCloud 支援詢問審核進度。核准後把 App key／secret 填進 `.env`（**不要貼到對話裡**）。
