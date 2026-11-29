@@ -14,6 +14,7 @@ import { PCloud, exchangeCode, passwordLogin } from "../src/client.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const tokenFile = resolve(here, "../.pcloud-token.json");
+const deviceFile = resolve(here, "../.pcloud-device.json");
 const host = process.env.PCLOUD_API_HOST ?? "api.pcloud.com";
 const root = process.env.PCLOUD_ROOT_FOLDER ?? "/CameraApp";
 const redirect = "http://localhost:8765/callback";
@@ -64,17 +65,41 @@ function ask(question, hidden = false) {
   });
 }
 
+// A random id for this machine, created once and kept (pCloud's /login requires a `deviceid`).
+async function deviceId() {
+  const saved = JSON.parse(await readFile(deviceFile, "utf8").catch(() => "{}"));
+  if (saved.deviceid) return saved.deviceid;
+  const id = randomUUID();
+  await writeFile(deviceFile, JSON.stringify({ deviceid: id }, null, 2));
+  return id;
+}
+
 // Fallback for when docs.pcloud.com "My Apps" is unavailable: no OAuth app needed.
 async function authPassword() {
   const username = process.env.PCLOUD_USERNAME || (await ask("pCloud email: "));
   const password = await ask("pCloud password (hidden): ", true);
+  // PCLOUD_LOGIN_METHOD=userinfo forces the old behaviour (/userinfo for every call); default: /login, then /userinfo with the code.
+  const method = process.env.PCLOUD_LOGIN_METHOD || undefined;
+  const deviceid = await deviceId();
+  const os = process.env.PCLOUD_OS || "4"; // undocumented; 4 is what a third-party client sends. Override with PCLOUD_OS.
   let r;
   try {
-    r = await passwordLogin({ username, password, host });
+    r = await passwordLogin({ username, password, host, method, deviceid, os });
   } catch (e) {
-    if (e.result !== 1022) throw e; // 1022 = two-factor code required
-    const code = await ask("Two-factor code from your authenticator/SMS: ");
-    r = await passwordLogin({ username, password, code: code.trim(), host });
+    // 1022 "Please provide 'code'" (seen with /userinfo) and 2297 "Two factor authentication required" (seen with /login)
+    if (e.result !== 1022 && e.result !== 2297) {
+      if (!method) console.error("If pCloud rejects /login itself, retry with PCLOUD_LOGIN_METHOD=userinfo.");
+      throw e;
+    }
+    console.log(`pCloud asks for a verification code (${e.result}). Verification type reported by pCloud: ${e.tfatype ?? "(none)"} (a third-party client labels 1 = SMS, 2 = authenticator app; not official).`);
+    console.log(`Fields in pCloud's answer (names only): ${e.fields ?? "(unknown)"}.`);
+    console.log("A code should arrive by SMS or as a notification on a device that is already logged in.");
+    console.log("If nothing arrives within a minute, press Ctrl+C: do not spend a recovery code on a guess.");
+    const code = (await ask("Two-factor code: ")).trim();
+    // An empty code is silently left out of the request by passwordLogin, which would just reproduce 1022.
+    if (!code) throw new Error("No code was entered (empty input). Run the command again and type the code before pressing Enter.");
+    console.log(`Sending the login again with a code of ${code.length} characters.`);
+    r = await passwordLogin({ username, password, code, host, method, deviceid, os });
   }
   const region = r.locationid === 1 ? "US" : r.locationid === 2 ? "EU" : `unknown(${r.locationid})`;
   await writeFile(
