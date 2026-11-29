@@ -355,4 +355,6 @@ apps/api/src/cli.ts                   pnpm cli inbox status（印出批次、檔
 | 刪除專案 | — | 專案刪除時，它尚未指派的收件匣批次一起刪除（`ImportBatch.projectId` 外鍵 `CASCADE`） |
 | 網頁 | 卡片、下拉、進度條 | 另有：掃描警告清單、「worker 可能沒開」提示、REVIEW 的批次可一鍵跳到該布設的「可疑」篩選 |
 
+**在 pCloud Drive 上實測（2026-11-29）**：`INBOX_DIR` 與 `STORAGE_DIR` 都設在 `P:CameraTrapStorage`，3 個檔案 257 MB 偵測 → 指派 → 搬進儲存區約 3 秒，修改時間保留，worker 沒有出現不同磁碟警告。§10 列的兩個「pCloud 上線前要驗證」項目中，第 1 項（修改時間）在「從本機複製進 Drive」時已確認（用 pCloud 網頁上傳的檔案沒測）；第 2 項（上傳中的檔案是否看起來完整）仍未驗證，靠 `INBOX_SETTLE_SEC` 擋。
+
 **還沒做**：`InboxFile` 的「失敗後重試」（目前失敗的檔案進 `_quarantine/failed`，由人處理後重新丟進收件匣）、pCloud 版的 `InboxSource`、掃描間隔以外的即時偵測（檔案系統事件）。

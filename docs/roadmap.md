@@ -40,7 +40,7 @@ packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 scripts/        資料庫備份、驗證、還原（db-backup.ts）
 ```
 
-- **儲存**：有 `Storage` 介面；目前只實作本機磁碟（`.storage/`）。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
+- **儲存**：有 `Storage` 介面；目前只實作「本機資料夾」，位置由 `STORAGE_DIR` 決定（沒設就是 `.storage/`）。2026-11-29 起這台機器把它設在 pCloud Drive 的磁碟上（`P:CameraTrapStoragestorage`），所以檔案實際在 pCloud，但程式不呼叫 pCloud API、不需要 token。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
 - **時間**：相機時間是無時區的「牆上時鐘」，原樣存在 `cameraTimeRaw`；真實時間 `takenAt` 由布設時區加校正偏移推算。原始時間永遠不被改動。
 - **背景作業**：用 PostgreSQL 的 `FOR UPDATE SKIP LOCKED` 當佇列，可多個 worker 並行；失敗重試 3 次、當機的作業 30 分鐘後自動重排。
 
@@ -120,6 +120,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
 | **AI 預辨識** | 已調查、**使用者決定先不做**。結論：官方 MegaDetector 只有 PyTorch 版；此機器沒有 Python、沒有 NVIDIA GPU；需安裝 Python 3.11＋`megadetector`（含 PyTorch，數百 MB 到約 2 GB）＋模型約 280 MB。設計已定：AI 結果只當建議，確認後才批次標記，並在 Camtrap DP 如實標成 `classificationMethod: machine` |
+| **pCloud Drive 當儲存（已啟用）** | 2026-11-29 起 `INBOX_DIR=P:CameraTrapStorageinbox`、`STORAGE_DIR=P:CameraTrapStoragestorage`（P: 是 pCloud Drive）。既有 5 支影片（443 MB）已複製過去，雜湊、Range 讀取、瀏覽版都驗證過，網站從 P: 串流播放成功（暫時移開舊資料夾後仍可播）。完整匯入（3 個檔案 257 MB）：偵測、指派、搬進儲存區約 3 秒，修改時間保留，無跨磁碟警告。**這條路不需要 API 登入，也不等 OAuth App**；限制是 worker 與 API 必須跑在裝了 pCloud Drive 的這台 Windows 電腦上，Drive 要保持開啟 |
 | **Ingest Agent** | 自動偵測 pCloud 收件匣的新檔案並匯入（原 P2 規劃）。**本機資料夾版已完成（2026-11-29）**：[inbox-design.md](inbox-design.md)、使用方式見 README「收件匣匯入」。偵測 → 待指派 → 網頁指派布設 → 處理 → 搬進儲存區，含當機復原與 `_quarantine/`。pCloud 版只需換「收件匣來源」與「儲存」兩個實作；收件匣放在 pCloud Drive 磁碟上（實測：複製與搬移即時、修改時間保留）則連 API 登入都不需要。**未驗證**：冷檔案（不在本機快取）的讀取速度、上傳中的檔案在 Drive 資料夾裡看起來是否完整 |
 | 帳號管理的小缺口 | 改名的介面（API 已支援）、強制下次登入改密碼、忘記密碼信件與 Email 驗證（需要寄信服務） |
 | 事件分組間隔設定 | 目前固定 60 秒，沒有設定介面 |
@@ -159,6 +160,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - 預先載入下一個事件影片：實測下一支約 0.4 秒開始播，但沒有直接量測是否重用了快取的位元組。
 - 事件頁固定清單的高度計算：在測試窗格用不同視窗高度量過，沒在真實的多種螢幕上看過。
 - 關鍵影片備份的**網頁介面**（K 鍵與按鈕、縮圖角標、稀有物種提示、物種清單的「稀有」欄）：型別檢查與純邏輯測試通過，但**沒有在瀏覽器裡實際看過**（登入需要開發帳號的密碼，只有使用者知道，這份開發過程沒有登入過）。後端與 CLI 有整合測試，並用 135 MB 真實影片跑過一次。
+- **pCloud Drive 當儲存**只用少量檔案試過：冷檔案（不在本機快取）的讀取速度、數百個檔案的批量匯入、檔案還在上傳時資料夾裡看起來是否完整，都**沒驗證**。Drive 沒開或沒掛載時，API 讀不到影片、worker 掃描會報錯（不會清掉資料）。
 - 資料庫備份只在 Docker 的 `db` 服務上驗證過；腳本靠 `docker compose exec`，資料庫改放別處時要調整。
 
 **已知限制**
@@ -188,10 +190,11 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 ## 9. 目前的資料與環境
 
-- **版本控制**：`main` 有 5 個 commit；**沒有遠端**，只存在這台電腦。工作區乾淨（改本文件之前）。
-- **資料庫 migration**：8 個（最新是 `key_video_backup`）。
+- **版本控制**：`main` 有 15 個 commit；**沒有遠端**，只存在這台電腦。
+- **資料庫 migration**：13 個（最新是 `inbox_scan`）。
 - **開發資料庫 `ctm`**：1 個使用者（`dev@example.com`，系統管理員，已設定密碼）、1 個專案、1 個布設、5 支真實樣本影片與 5 個事件，**0 筆標記**。縮圖、瀏覽版、燒錄資訊都已處理完。
-- **服務**：`docker compose up -d`（PostgreSQL 17）；`pnpm dev:api`（3000）、`pnpm dev:web`（5173）、`pnpm worker`。
+- **檔案位置**：`.env` 的 `STORAGE_DIR` 與 `INBOX_DIR` 都在 `P:CameraTrapStorage`（pCloud Drive）。原本的 `app/.storage` 已在確認 P: 上的複本逐檔相同後刪除。注意：雲端同步不等於備份，誤刪或損毀會跟著同步；pCloud 有沒有版本回復請查你的方案。
+- **服務**：`docker compose up -d`（PostgreSQL 17）；`pnpm dev:api`（3000）、`pnpm dev:web`（5173）、`pnpm worker`（要常駐才會掃描收件匣）。
 - **環境**：Node 24、pnpm 12；ffmpeg／ffprobe 在 PATH；沒有 Python、沒有 NVIDIA GPU。
 
 ---
@@ -202,7 +205,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 1. **備份排程**：腳本都做好了、資料庫備份做過還原演練；剩下指定另一顆硬碟／NAS，把 `pnpm db:backup` 與 `pnpm cli backup-videos` 排進工作排程器（[backup.md](backup.md)）。這是風險最高、也最不依賴外部的一件事：目前沒有任何備份檔。
 2. **把專案推到遠端**（GitHub 等私有庫），讓程式碼也有第二份。
-3. **pCloud**：App 審核通過後依 §5 的步驟驗證並接上；在這之前資料只在本機。
+3. **pCloud**：資料已經透過 pCloud Drive 存在雲端（見 §5）。API 版（`PCloudStorage`）要等 App 審核通過、依 §5 的步驟驗證後才需要；它的好處是 worker 與 API 可以不在裝了 Drive 的電腦上。
 4. **用真實資料試用一輪**：匯入一個月的檔案、校正、標記（含標「需備份」與稀有物種提示）、匯出 Camtrap DP，並回報哪裡卡、哪裡慢。標記介面是為此優化的，真實使用才能知道還缺什麼；備份介面也順便在這時第一次真的看過。
 5. **監控與部署**：決定放在哪裡（自己的電腦或伺服器），再做 HTTPS、反向代理、worker 常駐、失敗通知。
 6. 之後再看：桌面匯入工具、AI 預辨識（可先做只分「空拍／有動物」，需要先同意安裝 Python 與模型）、pCloud 版的收件匣來源。

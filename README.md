@@ -142,6 +142,7 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
 - 對不到專案的資料夾、放在最上層的檔案、不支援的檔案類型都不會被匯入，會在收件匣頁面與 worker 的 log 顯示警告。
 - 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
 - 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
+- **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:CameraTrapStorageinbox`、`P:CameraTrapStoragestorage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
 
 ## 專案與成員
 
@@ -254,7 +255,7 @@ pnpm cli add-member <projectId> colleague@example.com EDITOR
 
 ```powershell
 pnpm cli seed-dev                                  # 建立示範使用者/專案/相機/布設並印出 id
-pnpm cli import <資料夾> <deploymentId> <userId>   # 匯入資料夾內影片，存到 .storage/
+pnpm cli import <資料夾> <deploymentId> <userId>   # 匯入資料夾內影片，存到 STORAGE_DIR（沒設就是 .storage/）
 pnpm cli list <deploymentId>
 pnpm cli inbox status                              # 收件匣：批次、各狀態檔案數、警告、卡住的檔案
 pnpm cli inbox scan                                # 單次掃描收件匣（平常由 worker 自動做）

@@ -27,6 +27,10 @@
 - 但 App 的狀態**一直是 pending**，還沒有 App key／secret，所以第 3 節以後都還不能做。
 - 不知道審核要多久、也不知道卡在哪。pending 超過預期時，向 pCloud 支援詢問進度。
 
+### 不用 API 的替代：pCloud Drive（2026-11-29 起使用中）
+
+電腦上的 pCloud Drive（`P:`）已登入，兩步驟驗證在那裡完成過。把 `.env` 的 `INBOX_DIR`、`STORAGE_DIR` 設在 `P:` 底下，程式就把它當一般資料夾用，**完全不需要 API token**，檔案實際存在 pCloud。實測：複製與同磁碟搬移即時完成、修改時間保留、讀取與 SHA-256 一致；完整匯入與網站串流播放都成功。限制與未驗證項目見 [roadmap.md §7](roadmap.md)。這條路不取代下面的 OAuth（那是 API 版 `PCloudStorage` 的前提），但在 App 核准前不必等。
+
 ## 2b. 備案：帳號密碼登入（**目前對有兩步驟驗證的帳號行不通**）
 
 不建立 App，直接用帳號密碼換取 token：
