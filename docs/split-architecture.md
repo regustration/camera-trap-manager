@@ -138,6 +138,22 @@ rclone mount pcloudtest:/CameraTrapStorage/storage R: --read-only --vfs-cache-mo
 - 失敗：授權被拒、兩步驟驗證走不完、列不出檔案 → 改做 E7。
 
 **記錄**：授權是否需要自己的 App、錯誤代碼、rclone 版本。
+
+#### E1 結果（2026-11-30）：**通過**
+
+環境：Windows 11、rclone 1.76.0、WinFsp 2.2.26323（都用 winget 安裝）。
+
+- **授權不需要我們自己的 App。** `rclone config create pcloudtest pcloud`（沒填 client id／secret）在瀏覽器完成登入與兩步驟驗證，一次成功。設定檔裡只有 `type = pcloud`、`hostname = api.pcloud.com` 與 token，**沒有 client id**，所以用的是 rclone 內建的 App，繞過了一直 pending 的申請。
+- `rclone lsd pcloudtest:/` 列得出根目錄；`/CameraTrapStorage/storage` 底下有 `originals`、`proxies`、`thumbs`，5 支原始檔、5 支瀏覽版、5 張縮圖都在。
+- 唯讀掛載（`--read-only --vfs-cache-mode off`）成 `R:` 成功，檔案大小正確。
+- 讀取的正確性：同一支 19.2 MB 影片，從 `R:` 讀整檔的 SHA-256 與 `P:`（pCloud Drive）**完全相同**；中段 1 MB 的雜湊也相同。
+- 粗略速度（只是 E2 的前哨，不是正式量測）：第一次讀 1 MB 約 2.3 秒（含建立連線）；中段 1 MB 約 0.8 秒；整檔 19.2 MB 約 2.7 秒。`P:` 的同一段 1 MB 是 20 ms（本機快取）。
+
+**重要限制**
+
+- 授權用的是**你的帳號 token**，存在 `%APPDATA%\rclone\rclone.conf`。這是有完整讀寫權限的 token（本測試只用了唯讀掛載）。公開平台若採用，要考慮：token 放在公開伺服器上的風險、能否建立只讀的限定範圍。**這點 E1 沒有驗證**。
+- 內建 App 是 rclone 專案的，不是我們的；rclone 專案若調整或停用它，會連帶影響我們。
+- 兩步驟驗證只在授權當下做一次，之後的存取不再需要。長期使用時 token 是否會失效，**待觀察**。
 **安全**：token 存在 rclone 設定檔，不要貼到對話或進版本庫；用完不再需要時到 pCloud 帳號設定撤銷。
 
 ### E2　播放與拖曳（待驗證）
@@ -232,7 +248,7 @@ rclone mount pcloudtest:/CameraTrapStorage/storage R: --read-only --vfs-cache-mo
 | 實驗 | 日期 | 結果（通過／失敗／部分） | 數據 | 備註 |
 |---|---|---|---|---|
 | E0 | 2026-11-29 | 有條件通過 | Family 方案的連結流量官方頁沒列，第三方說 2 TB 或 4 TB／月（待你在帳號頁面確認） | 條款沒禁止也沒允許；已登入存取是否計流量未寫，轉 E5 |
-| E1 | | | | |
+| E1 | 2026-11-30 | 通過 | 授權不需自有 App；R: 讀取與 P: 的 SHA-256 一致；19 MB 整檔約 2.7 秒 | 公開伺服器上的 token 權限範圍尚未驗證 |
 | E2 | | | | |
 | E3 | | | | |
 | E4 | | | | |
