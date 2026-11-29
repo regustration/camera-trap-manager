@@ -12,6 +12,7 @@
   "dependencies": {
     "@ctm/core": "workspace:*",
     "@ctm/db": "workspace:*",
+    "@ctm/services": "workspace:*",
     "@tesseract.js-data/eng": "^1.0.0",
     "tesseract.js": "^7.0.0"
   },

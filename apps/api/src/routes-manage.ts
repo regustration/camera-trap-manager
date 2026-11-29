@@ -6,7 +6,7 @@ import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
-import { recomputeDeploymentTimes } from "./services/time.ts";
+import { recomputeDeploymentTimes } from "@ctm/services";
 
 export const isValidTimezone = (tz: string) => {
   try {

@@ -193,6 +193,9 @@ importers:
       '@ctm/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ctm/services':
+        specifier: workspace:*
+        version: link:../../packages/services
       '@fastify/cookie':
         specifier: ^11.1.5
         version: 11.1.5
@@ -255,6 +258,9 @@ importers:
       '@ctm/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ctm/services':
+        specifier: workspace:*
+        version: link:../../packages/services
       '@tesseract.js-data/eng':
         specifier: ^1.0.0
         version: 1.0.0
@@ -310,6 +316,25 @@ importers:
         version: 7.0.2
 
   packages/pcloud: {}
+
+  packages/services:
+    dependencies:
+      '@ctm/core':
+        specifier: workspace:*
+        version: link:../core
+      '@ctm/db':
+        specifier: workspace:*
+        version: link:../db
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
 
 packages:
 

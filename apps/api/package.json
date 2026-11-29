@@ -13,6 +13,7 @@
   "dependencies": {
     "@ctm/core": "workspace:*",
     "@ctm/db": "workspace:*",
+    "@ctm/services": "workspace:*",
     "@fastify/cookie": "^11.1.5",
     "fastify": "^5.12.8",
     "fflate": "^0.8.3",

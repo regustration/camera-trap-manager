@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authorize } from "./auth/authz.ts";
 import { toLocal } from "./routes-manage.ts";
 import { applyBody } from "./schemas.ts";
-import { applyCorrection, revertCorrection } from "./services/time.ts";
+import { applyCorrection, revertCorrection } from "@ctm/services";
 
 function parseRange(header: string, size: number): { start: number; end: number } | null {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());

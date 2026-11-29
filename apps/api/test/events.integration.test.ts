@@ -1,6 +1,6 @@
 // Species tags must survive event regrouping (time corrections, new imports).
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { rebuildEvents } from "../src/services/events.ts";
+import { rebuildEvents } from "@ctm/services";
 import { connect, makeWorld, plainMedia, truncateAll } from "./helpers.ts";
 
 const { prisma, up } = await connect();

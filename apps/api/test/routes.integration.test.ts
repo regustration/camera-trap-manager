@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { importFiles } from "../src/services/import.ts";
+import { importFiles } from "@ctm/services";
 import { connect, login, makeWorld, truncateAll } from "./helpers.ts";
 
 process.env.NODE_ENV = "test";

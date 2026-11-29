@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { rebuildEvents } from "../src/services/events.ts";
+import { rebuildEvents } from "@ctm/services";
 import { backupKeyVideos } from "../src/services/video-backup.ts";
 import { connect, login, makeWorld, plainMedia, truncateAll } from "./helpers.ts";
 

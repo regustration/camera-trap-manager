@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { importFiles } from "../src/services/import.ts";
-import { applyCorrection, revertCorrection } from "../src/services/time.ts";
+import { importFiles } from "@ctm/services";
+import { applyCorrection, revertCorrection } from "@ctm/services";
 
 const TEST_URL = process.env.TEST_DATABASE_URL ?? "postgresql://ctm:ctm@localhost:5432/ctm_test";
 const samples = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../tmp");
