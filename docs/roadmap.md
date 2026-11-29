@@ -40,7 +40,7 @@ packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
 scripts/        資料庫備份、驗證、還原（db-backup.ts）
 ```
 
-- **儲存**：有 `Storage` 介面；目前只實作「本機資料夾」，位置由 `STORAGE_DIR` 決定（沒設就是 `.storage/`）。2026-11-29 起這台機器把它設在 pCloud Drive 的磁碟上（`P:CameraTrapStoragestorage`），所以檔案實際在 pCloud，但程式不呼叫 pCloud API、不需要 token。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
+- **儲存**：有 `Storage` 介面；目前只實作「本機資料夾」，位置由 `STORAGE_DIR` 決定（沒設就是 `.storage/`）。2026-11-29 起這台機器把它設在 pCloud Drive 的磁碟上（`P:\CameraTrapStorage\storage`），所以檔案實際在 pCloud，但程式不呼叫 pCloud API、不需要 token。資料庫欄位 `Media.pcloudPath` 是歷史名稱，**實際存的是儲存鍵**（`originals/xx/<id>.ext`），不是 pCloud 上的路徑；不論儲存換成什麼，它都是同一個意思。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
 - **時間**：相機時間是無時區的「牆上時鐘」，原樣存在 `cameraTimeRaw`；真實時間 `takenAt` 由布設時區加校正偏移推算。原始時間永遠不被改動。
 - **背景作業**：用 PostgreSQL 的 `FOR UPDATE SKIP LOCKED` 當佇列，可多個 worker 並行；失敗重試 3 次、當機的作業 30 分鐘後自動重排。
 
@@ -52,7 +52,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 | 階段 | 規劃內容 | 狀態 |
 |---|---|---|
-| **P0** | pCloud（美國區）驗證：上傳、分塊上傳、取連結、縮圖、Range 串流 | ⏸ **卡住**：My Apps 網頁已修好、App 已申請，但狀態**一直是「pending」**，沒有 App key／secret。帳號密碼備案對有兩步驟驗證的帳號也失敗（見 [pcloud-setup.md §2b](pcloud-setup.md)）。腳本已寫好，**從沒對真實 pCloud 跑成功過**；目前檔案只存本機 |
+| **P0** | pCloud（美國區）驗證：上傳、分塊上傳、取連結、縮圖、Range 串流 | ⏸ **卡住**：My Apps 網頁已修好、App 已申請，但狀態**一直是「pending」**，沒有 App key／secret。帳號密碼備案對有兩步驟驗證的帳號也失敗（見 [pcloud-setup.md §2b](pcloud-setup.md)）。腳本已寫好，**從沒對真實 pCloud 跑成功過**。**這不再阻擋使用**：檔案已改走 pCloud Drive（見 §5「pCloud Drive 當儲存」），API 版只在要離開這台電腦時才需要 |
 | **P1** | API、資料庫、登入、專案與權限、相機與布設管理 | ✅ 完成 |
 | **P2** | 匯入批次：網頁上傳 → 去重 → metadata → 縮圖 → 異常偵測 | ✅ 完成（資料夾收件匣已做；pCloud 版**未做**，見 §5） |
 | **P3** | 時間校正（錨點法、整批平移、預覽、紀錄、還原） | ✅ 完成 |
@@ -114,13 +114,13 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 | 項目 | 狀態與說明 |
 |---|---|
-| **pCloud 儲存（P0）** | 阻塞於 App 審核（已申請，一直 pending；帳號密碼備案因兩步驟驗證行不通，細節見 [pcloud-setup.md](pcloud-setup.md)）。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再把 `Storage` 實作接上 pCloud（`pcloudPath` 目前存的是本機儲存鍵） |
-| **備份的最後一哩** | 功能都做好了，但**從來沒有真的跑過排程**：目前沒有任何備份檔（`backups/` 不存在）。要做的是指定另一顆硬碟／NAS、用工作排程器定期執行 `pnpm db:backup` 與 `pnpm cli backup-videos`，並每月跑一次 `verify`。在這之前，資料實際上仍然只有一份。另外：網頁上沒有「還有多少檔案待備份」的總覽，影片還原沒有專用指令（手動放回 `originals/`） |
+| **pCloud 儲存 API 版（P0）** | **優先順序已降低**：目前檔案已透過 pCloud Drive 存在 pCloud（見下列「pCloud Drive 當儲存」）。API 版只有在 API／worker 要跑在**沒有 pCloud Drive 的機器**（例如一般 Linux 伺服器）時才需要。阻塞於 App 審核（已申請，一直 pending；帳號密碼備案因兩步驟驗證行不通，細節見 [pcloud-setup.md](pcloud-setup.md)）。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再實作 `PCloudStorage`。實作時要注意：ffmpeg／ffprobe 目前靠 `Storage.localPath` 就地讀檔（`runner.ts`），API 版沒有本機路徑，worker 必須先下載到暫存目錄再處理 |
+| **備份的最後一哩** | 功能都做好了，但**從來沒有真的跑過排程**：目前沒有任何備份檔（`backups/` 不存在）。資料庫在本機 Docker，標記與校正只在那裡，所以**資料庫備份最急**（體積很小，`pnpm db:backup --dir` 可直接指到 P: 或另一顆硬碟）。要做的是指定另一顆硬碟／NAS、用工作排程器定期執行 `pnpm db:backup` 與 `pnpm cli backup-videos`，並每月跑一次 `verify`。在這之前，資料實際上仍然只有一份。另外：網頁上沒有「還有多少檔案待備份」的總覽，影片還原沒有專用指令（手動放回 `originals/`） |
 | **監控與告警** | 沒有健康檢查端點以外的監控；worker 當機、磁碟快滿、作業失敗堆積都沒有通知（`pnpm cli jobs` 可手動看） |
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
 | **AI 預辨識** | 已調查、**使用者決定先不做**。結論：官方 MegaDetector 只有 PyTorch 版；此機器沒有 Python、沒有 NVIDIA GPU；需安裝 Python 3.11＋`megadetector`（含 PyTorch，數百 MB 到約 2 GB）＋模型約 280 MB。設計已定：AI 結果只當建議，確認後才批次標記，並在 Camtrap DP 如實標成 `classificationMethod: machine` |
-| **pCloud Drive 當儲存（已啟用）** | 2026-11-29 起 `INBOX_DIR=P:CameraTrapStorageinbox`、`STORAGE_DIR=P:CameraTrapStoragestorage`（P: 是 pCloud Drive）。既有 5 支影片（443 MB）已複製過去，雜湊、Range 讀取、瀏覽版都驗證過，網站從 P: 串流播放成功（暫時移開舊資料夾後仍可播）。完整匯入（3 個檔案 257 MB）：偵測、指派、搬進儲存區約 3 秒，修改時間保留，無跨磁碟警告。**這條路不需要 API 登入，也不等 OAuth App**；限制是 worker 與 API 必須跑在裝了 pCloud Drive 的這台 Windows 電腦上，Drive 要保持開啟 |
+| **pCloud Drive 當儲存（已啟用）** | 2026-11-29 起 `INBOX_DIR=P:\CameraTrapStorage\inbox`、`STORAGE_DIR=P:\CameraTrapStorage\storage`（P: 是 pCloud Drive）。既有 5 支影片（443 MB）已複製過去，雜湊、Range 讀取、瀏覽版都驗證過，網站從 P: 串流播放成功（暫時移開舊資料夾後仍可播）。完整匯入（3 個檔案 257 MB）：偵測、指派、搬進儲存區約 3 秒，修改時間保留，無跨磁碟警告。**這條路不需要 API 登入，也不等 OAuth App**；限制是 worker 與 API 必須跑在裝了 pCloud Drive 的這台 Windows 電腦上，Drive 要保持開啟；若之後要部署到一般伺服器，這條路不通，要改用 API 版。**還要確認**：(1) pCloud Drive 的本機快取位置與上限（C: 只剩約 27 GB，每月新增 50–60 GB，快取塞滿 C: 就等於又佔了本機空間）；(2) 縮圖與瀏覽版（每月約 2 GB，由原檔可重建）目前也放在 P:，介面最常讀的就是它們，冷檔案讀取速度未驗證，必要時可改放本機另一顆磁碟（要小改程式，`STORAGE_DIR` 目前只有一個根目錄）；(3) 服務比 Drive 先啟動時 `STORAGE_DIR` 讀不到，應加啟動檢查 |
 | **Ingest Agent** | 自動偵測 pCloud 收件匣的新檔案並匯入（原 P2 規劃）。**本機資料夾版已完成（2026-11-29）**：[inbox-design.md](inbox-design.md)、使用方式見 README「收件匣匯入」。偵測 → 待指派 → 網頁指派布設 → 處理 → 搬進儲存區，含當機復原與 `_quarantine/`。pCloud 版只需換「收件匣來源」與「儲存」兩個實作；收件匣放在 pCloud Drive 磁碟上（實測：複製與搬移即時、修改時間保留）則連 API 登入都不需要。**未驗證**：冷檔案（不在本機快取）的讀取速度、上傳中的檔案在 Drive 資料夾裡看起來是否完整 |
 | 帳號管理的小缺口 | 改名的介面（API 已支援）、強制下次登入改密碼、忘記密碼信件與 Email 驗證（需要寄信服務） |
 | 事件分組間隔設定 | 目前固定 60 秒，沒有設定介面 |
@@ -193,7 +193,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - **版本控制**：`main` 有 15 個 commit；**沒有遠端**，只存在這台電腦。
 - **資料庫 migration**：13 個（最新是 `inbox_scan`）。
 - **開發資料庫 `ctm`**：1 個使用者（`dev@example.com`，系統管理員，已設定密碼）、1 個專案、1 個布設、5 支真實樣本影片與 5 個事件，**0 筆標記**。縮圖、瀏覽版、燒錄資訊都已處理完。
-- **檔案位置**：`.env` 的 `STORAGE_DIR` 與 `INBOX_DIR` 都在 `P:CameraTrapStorage`（pCloud Drive）。原本的 `app/.storage` 已在確認 P: 上的複本逐檔相同後刪除。注意：雲端同步不等於備份，誤刪或損毀會跟著同步；pCloud 有沒有版本回復請查你的方案。
+- **檔案位置**：`.env` 的 `STORAGE_DIR` 與 `INBOX_DIR` 都在 `P:\CameraTrapStorage`（pCloud Drive）。原本的 `app/.storage` 已在確認 P: 上的複本逐檔相同後刪除。注意：雲端同步不等於備份，誤刪或損毀會跟著同步；pCloud 有沒有版本回復請查你的方案。
 - **服務**：`docker compose up -d`（PostgreSQL 17）；`pnpm dev:api`（3000）、`pnpm dev:web`（5173）、`pnpm worker`（要常駐才會掃描收件匣）。
 - **環境**：Node 24、pnpm 12；ffmpeg／ffprobe 在 PATH；沒有 Python、沒有 NVIDIA GPU。
 

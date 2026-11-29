@@ -8,10 +8,10 @@
 apps/api        Fastify API：登入/專案角色權限、成員管理、布設/媒體清單、時間校正（預覽/套用/還原）、影片串流（Range）
 apps/worker     背景處理：從資料庫取作業，產生縮圖（640 寬 JPEG）與 720p H.264/AAC 瀏覽版與畫面燒錄資訊條的文字辨識（OCR）
 apps/web        Vue 3 + Vite：登入、媒體清單、時間校正、校正紀錄/還原、影片播放、成員管理、改密碼
-packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、檔名、ffprobe、儲存介面（本機實作）、事件分組
+packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、檔名、ffprobe、儲存介面（`LocalStorage`，指到資料夾；可指到 pCloud Drive）、事件分組
 packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
-packages/db     Prisma schema（已通過 validate，尚未 migrate）
-packages/pcloud pCloud client + P0 驗證腳本（待 OAuth App 核准後驗證）
+packages/db     Prisma schema 與 migration
+packages/pcloud pCloud API client + P0 驗證腳本（待 OAuth App 核准；目前沒有被使用，檔案走 pCloud Drive）
 docs/           樣本分析、pCloud 申請步驟
 ```
 
@@ -33,6 +33,22 @@ pnpm dev:web                         # http://localhost:5173（/api 會轉到 30
 docker compose exec db psql -U ctm -d postgres -c "CREATE DATABASE ctm_test OWNER ctm;"
 $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter @ctm/db exec prisma migrate deploy
 ```
+
+## 檔案存放位置（儲存與收件匣）
+
+影片、縮圖、瀏覽版都存在 `STORAGE_DIR` 指的資料夾；沒設就用 `app/.storage/`。**本機磁碟不必放影片**：把它設在 pCloud Drive 的磁碟上，檔案實際就存在 pCloud，程式只當一般資料夾使用，**不呼叫 pCloud API、不需要 token**。
+
+```
+STORAGE_DIR=P:\CameraTrapStorage\storage    # originals/xx/<id>.ext、thumbs/、proxies/
+INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
+```
+
+- **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
+- **本機快取**：pCloud Drive 讀寫會經過本機快取，要到 pCloud Drive 設定確認快取位置與上限，避免塞滿系統碟。
+- **雲端同步不是備份**：在 Drive 上刪除或損毀會一起同步。見下方「資料庫備份」。
+- `Media.pcloudPath` 是歷史欄位名，實際存的是儲存鍵（`originals/xx/<id>.ext`）。
+
+收件匣的用法見下方「收件匣匯入（資料夾）」。
 
 ## 相機與布設
 
@@ -142,7 +158,7 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
 - 對不到專案的資料夾、放在最上層的檔案、不支援的檔案類型都不會被匯入，會在收件匣頁面與 worker 的 log 顯示警告。
 - 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
 - 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
-- **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:CameraTrapStorageinbox`、`P:CameraTrapStoragestorage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
+- **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:\CameraTrapStorage\inbox`、`P:\CameraTrapStorage\storage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
 
 ## 專案與成員
 
@@ -264,7 +280,7 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 
 ## 版本控制
 
-專案根目錄就是這個資料夾（`app/`），分支 `main`。不在版本庫裡的東西：`.env`（本機設定與金鑰）、`.storage/`（匯入的影片與縮圖）、`node_modules/`、
+專案根目錄就是這個資料夾（`app/`），分支 `main`。不在版本庫裡的東西：`.env`（本機設定與金鑰）、`.storage/`（`STORAGE_DIR` 沒設時的預設位置）、`node_modules/`、
 以及專案旁邊的 `tmp/` **樣本影片**（體積大，放在 `app/` 外面）。沒有樣本時，用真實影片驗證的測試會自動略過；
 要跑完整測試，把樣本放在 `app/` 的上一層的 `tmp/`（檔名見 `docs/sample-analysis.md`）。
 換行一律用 LF（`.gitattributes`），因為 Prisma 會對 migration 檔案算雜湊，CRLF 會被當成「migration 被改過」。
@@ -289,5 +305,5 @@ pCloud 申請與驗證見 [docs/pcloud-setup.md](docs/pcloud-setup.md)，
 
 ## 設計原則
 
-- pCloud 路徑只用 UUID（`originals/<id 前 2 碼>/<uuid>.<ext>`），不含時間，時間校正只改 DB。
+- 儲存路徑只用 UUID（`originals/<id 前 2 碼>/<uuid>.<ext>`），不含時間，時間校正只改 DB（不論檔案放本機或 pCloud Drive）。
 - 相機時間是無時區的牆上時鐘：`cameraTimeRaw` 原樣保存，`takenAt` 由 deployment 時區與校正偏移推算。

@@ -31,6 +31,10 @@ pnpm db:restore <檔案> --into <新資料庫名>      # 還原到新資料庫�
 2. `pnpm db:restore backups\<檔案> --into ctm --replace`
 3. 啟動後檢查筆數（`pnpm db:backup:verify` 也可看各表現況）。
 
+## 雲端同步不等於備份
+
+原始影片放在 pCloud Drive（`STORAGE_DIR`）時，在 Drive 上刪除或損毀會一起同步，所以它**不算備份**；pCloud 有沒有刪除後可回復，請查你的方案。資料庫在本機 Docker，標記與校正只在那裡，是最需要備份的東西；體積很小，可以直接 `pnpm db:backup --dir` 指到 pCloud Drive 或另一顆硬碟，這樣至少有一份不在這台電腦上。
+
 ## 建議的排程
 
 腳本本身不排程。Windows 可用工作排程器每天跑一次 `pnpm db:backup --dir <外接碟或 NAS>`；**備份目錄不要只放在同一顆硬碟上**，否則硬碟壞掉時一起消失。建議每月至少跑一次 `verify`。
