@@ -16,7 +16,7 @@ docs/           樣本分析、pCloud 申請步驟
 ```
 
 ```powershell
-docker compose up -d                 # PostgreSQL（需先啟動 Docker Desktop）
+docker compose up -d                 # PostgreSQL（需先啟動 Docker Desktop）；5432 只綁在本機 127.0.0.1，其他電腦連不到
 pnpm db:migrate                      # 開發資料庫 ctm
 pnpm db:generate                     # pnpm install 後若型別找不到 PrismaClient，重跑這個
 pnpm test                            # 全部套件（約 545 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過

@@ -3,9 +3,12 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ctm
-      POSTGRES_PASSWORD: ctm
+      # Only used when the data volume is first created. Changing it later needs ALTER USER, see README.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ctm}
       POSTGRES_DB: ctm
-    ports: ["5432:5432"]
+    # Loopback only: other machines cannot reach the database. If a second machine ever needs it,
+    # use a VPN / SSH tunnel to this port instead of publishing it on every network card.
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
 volumes:
   pgdata:
