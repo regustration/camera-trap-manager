@@ -385,7 +385,7 @@
   <section>
     <h2>接下來要做的</h2>
     <ul class="todo">
-      <li><strong>匯入反壓</strong><span>待上傳量超過門檻（暫定 64 GB）才暫停領取新檔案，並顯示「雲端同步中」。Drive 重啟續傳測試已通過（強制結束後會續傳、內容一致），所以採這個做法，不改成自己上傳。</span></li>
+      <li><strong>驗證匯入反壓</strong><span>已實作：用 Drive 快取資料夾大小估計待上傳量，超過 64 GB 暫停領取新檔案，收件匣顯示「雲端同步中」。還沒用 64 GB 級批量驗證門檻與基準值。</span></li>
       <li><strong>Drive 要能自己重啟</strong><span>測試中 Drive 被結束後不會自己回來；要設開機自動啟動與異常結束後重啟，worker 也一樣。</span></li>
       <li><strong>對外開放前</strong><span>HTTPS 與登入保護、換資料庫密碼、備份並演練還原、第二帳號唯讀分享。</span></li>
     </ul>

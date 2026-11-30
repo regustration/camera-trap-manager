@@ -1,3 +1,5 @@
+import { type BackpressureConfig, backpressureConfig } from "./backpressure.ts";
+
 // What the scanner and processor need from "a place files get dropped". Local folder now, pCloud later.
 export interface InboxEntry {
   /** Stable identity of the file within its source. Local: the relative path. pCloud: the file id. */
@@ -33,6 +35,8 @@ export interface InboxConfig {
   processSec: number;
   chunk: number;
   claimTimeoutMin: number;
+  /** Stop taking new files while too much waits to upload to pCloud. null = off (no PCLOUD_CACHE_DIR). */
+  backpressure: BackpressureConfig | null;
 }
 
 function num(v: string | undefined, dflt: number, min: number): number {
@@ -50,5 +54,6 @@ export function inboxConfig(env: NodeJS.ProcessEnv = process.env): InboxConfig |
     processSec: num(env.INBOX_PROCESS_SEC, 5, 1),
     chunk: Math.floor(num(env.INBOX_CHUNK, 20, 1)),
     claimTimeoutMin: num(env.INBOX_CLAIM_TIMEOUT_MIN, 30, 1),
+    backpressure: backpressureConfig(env),
   };
 }

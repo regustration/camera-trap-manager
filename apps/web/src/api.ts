@@ -546,6 +546,8 @@ export interface InboxBatch {
 
 export interface InboxResponse {
   scan: { scannedAt: string; warnings: string[] } | null;
+  /** Estimated bytes waiting to upload to the cloud; null when the worker does not measure it. */
+  sync: { measuredAt: string; pendingBytes: number; thresholdBytes: number; paused: boolean } | null;
   batches: InboxBatch[];
 }
 

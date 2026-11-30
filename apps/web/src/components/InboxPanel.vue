@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "../api";
 import { ago } from "../calendar";
 import { formatBytes } from "../format";
-import { INBOX_STATUS_LABEL, deploymentChoices, folderLabel, scannerStale } from "../inbox";
+import { INBOX_STATUS_LABEL, deploymentChoices, folderLabel, scannerStale, syncNote } from "../inbox";
 
 const props = defineProps<{
   projectId: string;
@@ -77,6 +77,7 @@ const range = (b: InboxBatch) => {
 const pct = (b: InboxBatch) => (b.progress.total ? Math.round((b.progress.done / b.progress.total) * 100) : 0);
 const place = (b: InboxBatch) => `${b.camera ?? "—"}${b.locationName ? ` · ${b.locationName}` : ""}`;
 
+const sync = computed(() => syncNote(data.value?.sync, now.value));
 const stale = computed(() => scannerStale(data.value?.scan?.scannedAt, now.value));
 const pending = computed(() => data.value?.batches.filter((b) => b.status === "PENDING_ASSIGN") ?? []);
 const others = computed(() => data.value?.batches.filter((b) => b.status !== "PENDING_ASSIGN") ?? []);
@@ -102,6 +103,7 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
         掃描器{{ data.scan ? `最後一次在 ${ago(data.scan.scannedAt, now)}執行` : "還沒有執行過" }}，
         worker 可能沒有在跑。新放進收件匣的檔案要等 worker 啟動後才會出現。
       </p>
+      <p v-if="sync" class="note" :class="{ warn: sync.warn }" role="status">{{ sync.text }}</p>
       <ul v-if="data.scan?.warnings.length" class="note warnings" aria-label="掃描警告">
         <li v-for="w in data.scan.warnings" :key="w">{{ w }}</li>
       </ul>

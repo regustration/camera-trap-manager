@@ -45,7 +45,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
 - **本機快取**：pCloud Drive 讀寫會經過本機快取，要到 pCloud Drive 設定確認快取位置與上限，避免塞滿系統碟。
-- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）pCloud Drive 的「快取上限」**不限制還沒上傳完的檔案**。8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限（5120 MB）的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。一個月 50–60 GB 一次丟進收件匣，快取可能長到同樣大小。目前 Drive 的快取已搬到 `D:\.pcloud`（可用約 590 GB），所以一批的上限改以「快取所在磁碟的可用空間」和一張 SD 卡（約 64 GB）為準；**實測只做到 8 GiB，更大的批量沒驗證過**。程式還沒有加反壓（規劃見 split-architecture.md E4 對策 C），所以**每批不要超過一張 SD 卡**，等 Drive 顯示同步完成再放下一批。
+- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）pCloud Drive 的「快取上限」**不限制還沒上傳完的檔案**。8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限（5120 MB）的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。一個月 50–60 GB 一次丟進收件匣，快取可能長到同樣大小。目前 Drive 的快取已搬到 `D:\.pcloud`（可用約 590 GB），所以一批的上限改以「快取所在磁碟的可用空間」和一張 SD 卡（約 64 GB）為準；**實測只做到 8 GiB，更大的批量沒驗證過**。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、64 GB 批量沒實測過，所以**每批仍不要超過一張 SD 卡**。
 - **雲端同步不是備份**：在 Drive 上刪除或損毀會一起同步。見下方「資料庫備份」。
 - `Media.pcloudPath` 是歷史欄位名，實際存的是儲存鍵（`originals/xx/<id>.ext`）。
 
@@ -159,6 +159,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 - 對不到專案的資料夾、放在最上層的檔案、不支援的檔案類型都不會被匯入，會在收件匣頁面與 worker 的 log 顯示警告。
 - 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
 - 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
+- **匯入反壓**：pCloud Drive 寫入很快、上傳很慢（約 5 MB/s），而且它的快取上限不管還沒上傳完的檔案，所以一次匯入太多會把快取磁碟塞滿。在 `.env` 設 `PCLOUD_CACHE_DIR`（Drive 的快取資料夾，目前 `D:\.pcloud`）就會開啟：worker **用快取資料夾大小減去它平常就有的量（`PCLOUD_CACHE_BASELINE_GB`，預設 6）估計「還沒上傳完的量」**，達到 `INBOX_PAUSE_ABOVE_GB`（預設 64，約一張 SD 卡）就**暫停領取新檔案**，降到門檻的 90% 以下自動繼續。已經領取的檔案會處理完；平常碰不到門檻，也不會讓匯入配合上傳速度，匯入後可以馬上標記。收件匣頁面會顯示「雲端同步中：約 X GB 還沒上傳完」，暫停時會變成警告。注意：這是**估計**，快取裡讀過的檔案也算，所以只會偏高（提早暫停），不會偏低；沒設 `PCLOUD_CACHE_DIR` 就不啟用。改設定後要重啟 worker。
 - **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:\CameraTrapStorage\inbox`、`P:\CameraTrapStorage\storage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
 
 ## 匯入功能的權限與公開機台

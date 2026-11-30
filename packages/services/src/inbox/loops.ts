@@ -2,6 +2,7 @@
 import type { Storage } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import { stat } from "node:fs/promises";
+import { createBackpressure } from "./backpressure.ts";
 import { LocalInbox } from "./local-inbox.ts";
 import { processOnce } from "./processor.ts";
 import { scanInbox } from "./scanner.ts";
@@ -63,9 +64,14 @@ export async function runInboxScanner({ prisma, cfg, signal, log }: LoopDeps): P
 export async function runInboxProcessor({ prisma, storage, cfg, signal, log }: LoopDeps): Promise<void> {
   const source = new LocalInbox(cfg.dir);
   const sleep = sleeper(signal);
+  const bp = cfg.backpressure ? createBackpressure(prisma, cfg.backpressure, log) : null;
   while (!signal.aborted) {
     let result: "idle" | "worked" = "idle";
     try {
+      if (bp && (await bp.paused())) {
+        await sleep(cfg.processSec * 1000); // files already claimed were finished above; no new ones until it drains
+        continue;
+      }
       result = await processOnce({ prisma, source, storage, log }, { chunk: cfg.chunk, claimTimeoutMin: cfg.claimTimeoutMin });
     } catch (e) {
       log(`inbox processor error: ${(e as Error).message}`);

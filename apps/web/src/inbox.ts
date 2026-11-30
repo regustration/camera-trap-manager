@@ -41,6 +41,22 @@ export function scannerStale(scannedAt: string | null | undefined, now = Date.no
   return !scannedAt || now - Date.parse(scannedAt) > SCANNER_STALE_MS;
 }
 
+/** A note about cloud upload, or null when there is nothing worth saying (or the number is too old to trust). */
+export function syncNote(
+  sync: { measuredAt: string; pendingBytes: number; thresholdBytes: number; paused: boolean } | null | undefined,
+  now = Date.now(),
+): { text: string; warn: boolean } | null {
+  if (!sync || now - Date.parse(sync.measuredAt) > SCANNER_STALE_MS) return null;
+  const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
+  if (sync.paused) {
+    return { warn: true, text: `雲端同步中：約 ${gb(sync.pendingBytes)} GB 還沒上傳完（上限 ${gb(sync.thresholdBytes)} GB），暫停匯入新檔案，等上傳完會自動繼續。已經領取的檔案會處理完，標記不受影響。` };
+  }
+  if (sync.pendingBytes >= 1024 ** 3) {
+    return { warn: false, text: `雲端同步中：約 ${gb(sync.pendingBytes)} GB 還沒上傳完。可以先標記；公開平台要等上傳完才讀得到這些檔案。` };
+  }
+  return null;
+}
+
 export const INBOX_STATUS_LABEL: Record<InboxBatch["status"], string> = {
   PENDING_ASSIGN: "待指派",
   ASSIGNED: "排隊中",

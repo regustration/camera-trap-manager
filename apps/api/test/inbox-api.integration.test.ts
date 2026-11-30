@@ -74,6 +74,18 @@ describe.skipIf(!up)("inbox API", () => {
       expect((await getInbox(c.admin)).statusCode).toBe(200);
     });
 
+    it("shows how much is estimated to wait for upload to the cloud, and whether new files are on hold", async () => {
+      expect((await getInbox()).json().sync).toBeNull(); // the worker has not measured anything
+      const measuredAt = new Date("2026-11-30T10:00:00Z");
+      await prisma.cloudSync.create({ data: { id: "storage", measuredAt, pendingBytes: 70n * 1024n ** 3n, thresholdBytes: 64n * 1024n ** 3n, paused: true } });
+      expect((await getInbox()).json().sync).toEqual({
+        measuredAt: measuredAt.toISOString(),
+        pendingBytes: 70 * 1024 ** 3,
+        thresholdBytes: 64 * 1024 ** 3,
+        paused: true,
+      });
+    });
+
     it("lists waiting batches with size, time range, copying count and progress, and the scanner warnings", async () => {
       await pendingBatch({
         files: [

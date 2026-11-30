@@ -37,7 +37,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
       },
     });
     const ids = batches.map((b) => b.id);
-    const [byState, span, scan] = await Promise.all([
+    const [byState, span, scan, sync] = await Promise.all([
       prisma.inboxFile.groupBy({ by: ["batchId", "state"], where: { batchId: { in: ids } }, _count: true, _sum: { sizeBytes: true } }),
       prisma.inboxFile.groupBy({
         by: ["batchId"],
@@ -46,11 +46,14 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
         _max: { mtime: true },
       }),
       prisma.inboxScan.findFirst({ orderBy: { scannedAt: "desc" } }),
+      prisma.cloudSync.findUnique({ where: { id: "storage" } }),
     ]);
 
     const spanOf = new Map(span.map((s) => [s.batchId, s]));
     return {
       scan: scan ? { scannedAt: scan.scannedAt, warnings: scan.warnings as string[] } : null,
+      // Estimated amount still waiting to upload to pCloud, and whether new files are on hold because of it.
+      sync: sync ? { measuredAt: sync.measuredAt, pendingBytes: Number(sync.pendingBytes), thresholdBytes: Number(sync.thresholdBytes), paused: sync.paused } : null,
       batches: batches.map((b) => {
         const rows = byState.filter((r) => r.batchId === b.id && r.state !== "IGNORED");
         const n = (state: string) => rows.find((r) => r.state === state)?._count ?? 0;

@@ -497,6 +497,16 @@ model TaxonCatalog {
   @@index([commonNameZh])
 }
 
+// How much is estimated to be waiting to upload to the cloud (pCloud Drive), and whether the inbox processor has
+// stopped taking new files because of it. One row (id "storage"), written by the worker, shown on the inbox page.
+model CloudSync {
+  id             String   @id
+  measuredAt     DateTime
+  pendingBytes   BigInt
+  thresholdBytes BigInt
+  paused         Boolean
+}
+
 // The scanner's last result per inbox source, so the API can show warnings and "scanner last ran at".
 model InboxScan {
   source     String   @id // LOCAL | PCLOUD
