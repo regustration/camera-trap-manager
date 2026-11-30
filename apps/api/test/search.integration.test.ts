@@ -88,7 +88,7 @@ describe.skipIf(!up)("project media search", () => {
     await media("taipei-human.MOV", w.depA.id, "2026-07-23T02:00:00Z", {}, e3);
     await media("taipei-blank.MOV", w.depA.id, "2026-07-24T02:00:00Z", {}, e4);
     await media("taipei-bare.MOV", w.depA.id, "2026-07-25T02:00:00Z", { timeStatus: "SUSPECT" });
-    await media("ny-1130.MOV", nyDeployment, "2026-07-22T15:30:00Z", { thumbPath: "thumbs/aa/x.jpg", proxyPath: "proxies/aa/x.mp4" }, e5);
+    await media("ny-1130.MOV", nyDeployment, "2026-07-22T15:30:00Z", { thumbnail: { create: { bytes: Buffer.from("x") } }, proxyPath: "proxies/aa/x.mp4" }, e5);
     await media("ny-1230.MOV", nyDeployment, "2026-07-22T16:30:00Z");
     await media("gone.MOV", w.depA.id, "2026-07-22T15:30:00Z", { deletedAt: new Date() }); // soft-deleted: never listed
     await media("other-project.MOV", w.depB.id, "2026-07-22T15:30:00Z"); // another project: never listed

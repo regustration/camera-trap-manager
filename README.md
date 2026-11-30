@@ -39,7 +39,7 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
 影片、縮圖、瀏覽版都存在 `STORAGE_DIR` 指的資料夾；沒設就用 `app/.storage/`。**本機磁碟不必放影片**：把它設在 pCloud Drive 的磁碟上，檔案實際就存在 pCloud，程式只當一般資料夾使用，**不呼叫 pCloud API、不需要 token**。
 
 ```
-STORAGE_DIR=P:\CameraTrapStorage\storage    # originals/xx/<id>.ext、thumbs/、proxies/
+STORAGE_DIR=P:\CameraTrapStorage\storage    # originals/xx/<id>.ext、proxies/（縮圖在資料庫）
 INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（API 不註冊收件匣路由，worker 不掃描）
 ```
 
@@ -256,7 +256,8 @@ pnpm cli requeue-failed           # 失敗的作業重新排隊
 
 - 縮圖取影片 1/4 處的畫面（夜間紅外線影片第一格常常是空的）。
 - 瀏覽版：最高 720p、超過 30 fps 的降成 30、音訊轉 AAC。實測 141.8 MB / 37 Mbps 的原檔約 3.3 MB，2560×1440@60 的 95.7 MB 約 3.8 MB。
-- 存放路徑只用 id（`thumbs/xx/<id>.jpg`、`proxies/xx/<id>.mp4`），和原檔一樣不含時間。
+- **縮圖存在資料庫**（資料表 `MediaThumbnail`，每張約 60–100 KB），不放 `STORAGE_DIR`：搜尋頁一次要 48 張，逐張從遠端儲存讀取會突然變慢。API 回傳時帶 `ETag`，重新整理只傳幾個位元組。縮圖可由原檔重建，所以 `pnpm db:backup` 預設不含縮圖內容（要含就加 `--with-thumbnails`）；還原後執行 `pnpm cli enqueue-missing` 再跑 `pnpm worker` 即可補回。舊版留在 `thumbs/` 的縮圖用 `pnpm cli migrate-thumbnails` 搬進資料庫（可重複執行）。
+- 瀏覽版的存放路徑只用 id（`proxies/xx/<id>.mp4`），和原檔一樣不含時間。
 - 失敗自動重試 3 次（30 秒、60 秒…遞增間隔），仍失敗則標為失敗，原檔仍可播放；worker 當機留下的作業 30 分鐘後自動重排。
 - 可同時開多個 worker（用資料庫鎖領取作業，不會重複處理）；`WORKER_CONCURRENCY` 控制單一 worker 並行數，預設 1。
 - 網頁播放預設用瀏覽版，可切換成原始檔或下載原始檔；處理中的檔案會顯示「處理中」並自動刷新。

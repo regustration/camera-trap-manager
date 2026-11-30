@@ -120,7 +120,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
 | **AI 預辨識** | 已調查、**使用者決定先不做**。結論：官方 MegaDetector 只有 PyTorch 版；此機器沒有 Python、沒有 NVIDIA GPU；需安裝 Python 3.11＋`megadetector`（含 PyTorch，數百 MB 到約 2 GB）＋模型約 280 MB。設計已定：AI 結果只當建議，確認後才批次標記，並在 Camtrap DP 如實標成 `classificationMethod: machine` |
-| **pCloud Drive 當儲存（已啟用）** | 2026-11-29 起 `INBOX_DIR=P:\CameraTrapStorage\inbox`、`STORAGE_DIR=P:\CameraTrapStorage\storage`（P: 是 pCloud Drive）。既有 5 支影片（443 MB）已複製過去，雜湊、Range 讀取、瀏覽版都驗證過，網站從 P: 串流播放成功（暫時移開舊資料夾後仍可播）。完整匯入（3 個檔案 257 MB）：偵測、指派、搬進儲存區約 3 秒，修改時間保留，無跨磁碟警告。**這條路不需要 API 登入，也不等 OAuth App**；限制是 worker 與 API 必須跑在裝了 pCloud Drive 的這台 Windows 電腦上，Drive 要保持開啟；若之後要部署到一般伺服器，這條路不通，要改用 API 版。**還要確認**：(1) pCloud Drive 的本機快取位置與上限（C: 只剩約 27 GB，每月新增 50–60 GB，快取塞滿 C: 就等於又佔了本機空間）；(2) 縮圖與瀏覽版（每月約 2 GB，由原檔可重建）目前也放在 P:，介面最常讀的就是它們，冷檔案讀取速度未驗證，必要時可改放本機另一顆磁碟（要小改程式，`STORAGE_DIR` 目前只有一個根目錄）；(3) 服務比 Drive 先啟動時 `STORAGE_DIR` 讀不到，應加啟動檢查 |
+| **pCloud Drive 當儲存（已啟用）** | 2026-11-29 起 `INBOX_DIR=P:\CameraTrapStorage\inbox`、`STORAGE_DIR=P:\CameraTrapStorage\storage`（P: 是 pCloud Drive）。既有 5 支影片（443 MB）已複製過去，雜湊、Range 讀取、瀏覽版都驗證過，網站從 P: 串流播放成功（暫時移開舊資料夾後仍可播）。完整匯入（3 個檔案 257 MB）：偵測、指派、搬進儲存區約 3 秒，修改時間保留，無跨磁碟警告。**這條路不需要 API 登入，也不等 OAuth App**；限制是 worker 與 API 必須跑在裝了 pCloud Drive 的這台 Windows 電腦上，Drive 要保持開啟；若之後要部署到一般伺服器，這條路不通，要改用 API 版。**還要確認**：(1) pCloud Drive 的本機快取位置與上限（C: 只剩約 27 GB，每月新增 50–60 GB，快取塞滿 C: 就等於又佔了本機空間）；(2) 瀏覽版（每月約 2 GB，由原檔可重建）放在 P:，冷檔案讀取速度未驗證（縮圖已改存資料庫，2026-11-30，不再讀 P:）；(3) 服務比 Drive 先啟動時 `STORAGE_DIR` 讀不到，應加啟動檢查 |
 | **Ingest Agent** | 自動偵測 pCloud 收件匣的新檔案並匯入（原 P2 規劃）。**本機資料夾版已完成（2026-11-29）**：[inbox-design.md](inbox-design.md)、使用方式見 README「收件匣匯入」。偵測 → 待指派 → 網頁指派布設 → 處理 → 搬進儲存區，含當機復原與 `_quarantine/`。pCloud 版只需換「收件匣來源」與「儲存」兩個實作；收件匣放在 pCloud Drive 磁碟上（實測：複製與搬移即時、修改時間保留）則連 API 登入都不需要。**未驗證**：冷檔案（不在本機快取）的讀取速度、上傳中的檔案在 Drive 資料夾裡看起來是否完整 |
 | 帳號管理的小缺口 | 改名的介面（API 已支援）、強制下次登入改密碼、忘記密碼信件與 Email 驗證（需要寄信服務） |
 | 事件分組間隔設定 | 目前固定 60 秒，沒有設定介面 |
@@ -212,7 +212,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 ---
 
-**拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫與結果見 [split-architecture.md](split-architecture.md)（2026-11-30：E0–E4 已做、E6 評估後延後、E5 略過、E7 實測延後）。結論：**先走單機**（資料庫、API、worker 同一台，儲存區在 pCloud Drive），開發穩定後才放公開機台。已知風險：大批匯入時 Drive 對寫入沒有反壓，快取已搬到 `D:\.pcloud`；匯入反壓（軟性門檻）與縮圖存資料庫尚未實作。待辦清單在該文件 §11。
+**拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫與結果見 [split-architecture.md](split-architecture.md)（2026-11-30：E0–E4 已做、E6 評估後延後、E5 略過、E7 實測延後）。結論：**先走單機**（資料庫、API、worker 同一台，儲存區在 pCloud Drive），開發穩定後才放公開機台。已知風險：大批匯入時 Drive 對寫入沒有反壓，快取已搬到 `D:\.pcloud`；縮圖已改存資料庫（2026-11-30）；匯入反壓（軟性門檻）尚未實作。待辦清單在該文件 §11。
 
 ## 11. 待使用者處理或確認
 

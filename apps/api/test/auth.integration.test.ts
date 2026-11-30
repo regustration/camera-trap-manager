@@ -171,12 +171,11 @@ describe.skipIf(!up)("authentication and permissions", () => {
     beforeEach(async () => {
       await writeFile(join(root, "blob.bin"), "0123456789");
       await storage.put(join(root, "blob.bin"), "originals/ab/blob.bin");
-      await storage.put(join(root, "blob.bin"), "thumbs/ab/blob.jpg");
       await storage.put(join(root, "blob.bin"), "proxies/ab/blob.mp4");
       const m = await prisma.media.create({
         data: {
           ...plainMedia(w.depA.id, { pcloudPath: "originals/ab/blob.bin", size: 10 }),
-          thumbPath: "thumbs/ab/blob.jpg",
+          thumbnail: { create: { bytes: Buffer.from("JPEGBYTES") } }, // thumbnails are served from the database
           proxyPath: "proxies/ab/blob.mp4",
           proxySizeBytes: 10n,
         },
@@ -240,6 +239,14 @@ describe.skipIf(!up)("authentication and permissions", () => {
       const thumb = await get(`/api/media/${mediaId}/thumb`, cookies.viewer);
       expect(thumb.headers["content-type"]).toBe("image/jpeg");
       expect(String(thumb.headers["cache-control"])).toMatch(/private/);
+      expect(thumb.body).toBe("JPEGBYTES");
+      // a reload revalidates with the ETag and gets an empty 304; a different tag gets the bytes again
+      const etag = String(thumb.headers.etag);
+      expect(etag).toMatch(/^".+"$/);
+      const again = await get(`/api/media/${mediaId}/thumb`, cookies.viewer, { "if-none-match": etag });
+      expect([again.statusCode, again.body]).toEqual([304, ""]);
+      expect((await get(`/api/media/${mediaId}/thumb`, cookies.viewer, { "if-none-match": '"other"' })).statusCode).toBe(200);
+      expect((await get(`/api/media/${mediaId}/thumb`, cookies.outsider, { "if-none-match": etag })).statusCode).toBe(404); // not a way around the check
 
       const part = await get(`/api/media/${mediaId}/proxy`, cookies.viewer, { range: "bytes=1-3" });
       expect(part.statusCode).toBe(206);
@@ -252,7 +259,8 @@ describe.skipIf(!up)("authentication and permissions", () => {
     });
 
     it("404 for a derived file that has not been made yet", async () => {
-      await prisma.media.update({ where: { id: mediaId }, data: { thumbPath: null, proxyPath: null, proxySizeBytes: null } });
+      await prisma.mediaThumbnail.delete({ where: { mediaId } });
+      await prisma.media.update({ where: { id: mediaId }, data: { proxyPath: null, proxySizeBytes: null } });
       expect((await get(`/api/media/${mediaId}/thumb`, cookies.viewer)).statusCode).toBe(404);
       expect((await get(`/api/media/${mediaId}/proxy`, cookies.viewer)).statusCode).toBe(404);
       const list = (await get(`/api/deployments/${w.depA.id}/media`, cookies.viewer)).json().media[0];

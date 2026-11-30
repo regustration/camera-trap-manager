@@ -1,3 +1,4 @@
+import { type Storage, jpegSize, thumbKey } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 
 /** Jobs by type and status, plus the latest errors. */
@@ -15,7 +16,7 @@ export async function jobSummary(prisma: PrismaClient) {
 type DerivedJob = "THUMBNAIL" | "PROXY" | "OCR_OVERLAY";
 
 /**
- * Create the jobs a media is missing: THUMBNAIL when there is no thumbnail, PROXY for videos without a proxy,
+ * Create the jobs a media is missing: THUMBNAIL when there is no thumbnail row, PROXY for videos without a proxy,
  * OCR_OVERLAY when the burned-in strip has never been read. Skips media that already have a QUEUED/RUNNING job
  * of that type. Idempotent.
  */
@@ -25,12 +26,12 @@ export async function enqueueMissingDerived(prisma: PrismaClient, deploymentId?:
       deletedAt: null,
       pcloudPath: { not: null },
       ...(deploymentId ? { deploymentId } : {}),
-      OR: [{ thumbPath: null }, { type: "VIDEO", proxyPath: null }, { overlayReadAt: null }],
+      OR: [{ thumbnail: null }, { type: "VIDEO", proxyPath: null }, { overlayReadAt: null }],
     },
     select: {
       id: true,
       type: true,
-      thumbPath: true,
+      thumbnail: { select: { mediaId: true } },
       proxyPath: true,
       overlayReadAt: true,
       jobs: { select: { type: true, status: true } },
@@ -40,7 +41,7 @@ export async function enqueueMissingDerived(prisma: PrismaClient, deploymentId?:
   for (const m of media) {
     const open = new Set(m.jobs.filter((j) => j.status === "QUEUED" || j.status === "RUNNING").map((j) => j.type));
     const wanted: DerivedJob[] = [];
-    if (!m.thumbPath && !open.has("THUMBNAIL")) wanted.push("THUMBNAIL");
+    if (!m.thumbnail && !open.has("THUMBNAIL")) wanted.push("THUMBNAIL");
     if (m.type === "VIDEO" && !m.proxyPath && !open.has("PROXY")) wanted.push("PROXY");
     if (!m.overlayReadAt && !open.has("OCR_OVERLAY")) wanted.push("OCR_OVERLAY");
     if (wanted.length === 0) continue;
@@ -50,6 +51,45 @@ export async function enqueueMissingDerived(prisma: PrismaClient, deploymentId?:
     created += wanted.length;
   }
   return created;
+}
+
+/**
+ * One-off: copy thumbnails that still sit in storage (thumbs/xx/<id>.jpg) into MediaThumbnail, and fill in the width
+ * and height of rows that have none. A media whose file is gone is left alone (enqueue-missing makes a new one).
+ * Idempotent; returns counts.
+ */
+export async function migrateThumbnailsToDb(
+  prisma: PrismaClient,
+  storage: Storage,
+): Promise<{ moved: number; missing: number; sized: number }> {
+  let moved = 0;
+  let missing = 0;
+  const media = await prisma.media.findMany({ where: { thumbnail: null }, select: { id: true } });
+  for (const m of media) {
+    const key = thumbKey(m.id);
+    if (!(await storage.exists(key))) {
+      missing++;
+      continue;
+    }
+    const chunks: Buffer[] = [];
+    for await (const c of storage.open(key)) chunks.push(c as Buffer);
+    const bytes = Buffer.concat(chunks);
+    const size = jpegSize(bytes);
+    await prisma.mediaThumbnail.upsert({
+      where: { mediaId: m.id },
+      create: { mediaId: m.id, bytes, width: size?.width ?? null, height: size?.height ?? null },
+      update: {},
+    });
+    moved++;
+  }
+  let sized = 0;
+  for (const t of await prisma.mediaThumbnail.findMany({ where: { OR: [{ width: null }, { height: null }] }, select: { mediaId: true, bytes: true } })) {
+    const size = jpegSize(t.bytes);
+    if (!size) continue;
+    await prisma.mediaThumbnail.update({ where: { mediaId: t.mediaId }, data: size });
+    sized++;
+  }
+  return { moved, missing, sized };
 }
 
 /** Give FAILED jobs a fresh set of attempts. Returns how many were requeued. */

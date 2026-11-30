@@ -245,7 +245,6 @@ model Media {
   thumbFileId  BigInt?
 
   // --- derived files (storage keys; id-only like originals) ---
-  thumbPath      String?
   proxyPath      String?
   proxyWidth     Int?
   proxyHeight    Int?
@@ -301,11 +300,26 @@ model Media {
   tags         MediaTag[]
   albums       AlbumMedia[]
   observations Observation[]
+  thumbnail    MediaThumbnail?
 
   @@index([deploymentId, takenAt])
   @@index([takenAt])
   @@index([batchId])
   @@index([timeStatus])
+}
+
+// The gallery thumbnail, kept in the database (not in storage): a search page asks for 48 at once and a remote
+// storage read can stall for seconds. One row per media; bytes are ~60-100 KB. Rebuildable from the original, so
+// db:backup leaves the bytes out. Whether a media has one = whether this row exists.
+model MediaThumbnail {
+  mediaId     String   @id @db.Uuid
+  bytes       Bytes
+  contentType String   @default("image/jpeg")
+  width       Int?
+  height      Int?
+  createdAt   DateTime @default(now())
+
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 }
 
 // A burst of media from one deployment close together in time (Camtrap DP: eventID).

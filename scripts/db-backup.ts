@@ -32,6 +32,7 @@ function parseArgs(argv: string[]) {
     const a = argv[i]!;
     if (!a.startsWith("--")) rest.push(a);
     else if (a === "--replace") flags.replace = true;
+    else if (a === "--with-thumbnails") flags["with-thumbnails"] = true;
     else flags[a.slice(2)] = argv[++i] ?? "";
   }
   return { flags, rest };
@@ -97,7 +98,10 @@ async function backup(flags: Record<string, string | true>) {
   const tmp = `${final}.partial`;
   try {
     // custom format: compressed, and pg_restore can pick tables out of it
-    await inDb(["pg_dump", "-U", DB_USER, "-d", DB_NAME, "-Fc"], { out: createWriteStream(tmp) });
+    // Thumbnails are rebuildable from the originals (`pnpm cli enqueue-missing`), so by default the table is dumped
+    // without its rows: otherwise the backup grows by ~0.5 GB a year. --with-thumbnails keeps them.
+    const skip = flags["with-thumbnails"] ? [] : ['--exclude-table-data=public."MediaThumbnail"'];
+    await inDb(["pg_dump", "-U", DB_USER, "-d", DB_NAME, "-Fc", ...skip], { out: createWriteStream(tmp) });
     // a dump pg_restore cannot read is not a backup: check before it replaces anything
     await inDb(["pg_restore", "--list"], { input: createReadStream(tmp) });
     renameSync(tmp, final);

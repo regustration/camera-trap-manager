@@ -29,7 +29,7 @@ describe.skipIf(!up)("species and observations", () => {
     await truncateAll(prisma);
     w = await makeWorld(prisma);
     await prisma.media.create({
-      data: { ...plainMedia(w.depA.id), originalFilename: "a.mov", takenAt: new Date("2026-07-22T02:00:00Z"), thumbPath: "thumbs/ab/a.jpg" },
+      data: { ...plainMedia(w.depA.id), originalFilename: "a.mov", takenAt: new Date("2026-07-22T02:00:00Z"), thumbnail: { create: { bytes: Buffer.from("x") } } },
     });
     await prisma.media.create({
       data: { ...plainMedia(w.depA.id), originalFilename: "b.mov", takenAt: new Date("2026-07-22T02:00:20Z") },

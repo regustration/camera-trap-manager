@@ -8,12 +8,12 @@ import {
   buildThumbnailArgs,
   probeVideo,
   proxyKey,
+  jpegSize,
   runFfmpeg,
-  thumbKey,
 } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -141,9 +141,15 @@ async function processJob(deps: WorkerDeps, job: ClaimedJob): Promise<void> {
       await withLocalFile(storage, media.pcloudPath, ext, work, (src) =>
         runFfmpeg(buildThumbnailArgs(src, out, media.durationSec), ff),
       );
-      const key = thumbKey(media.id);
-      await storage.put(out, key);
-      await prisma.media.update({ where: { id: media.id }, data: { thumbPath: key } });
+      // The bytes go to the database, not to storage: a gallery page reads dozens at once (docs/split-architecture.md §7.0).
+      const bytes = await readFile(out);
+      const size = jpegSize(bytes);
+      const dims = { width: size?.width ?? null, height: size?.height ?? null };
+      await prisma.mediaThumbnail.upsert({
+        where: { mediaId: media.id },
+        create: { mediaId: media.id, bytes, ...dims },
+        update: { bytes, ...dims, createdAt: deps.now?.() ?? new Date() },
+      });
       return;
     }
 

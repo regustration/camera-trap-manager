@@ -484,7 +484,9 @@ rclone mount pcloudtest:/CameraTrapStorage/storage R: --read-only --vfs-cache-mo
 
 ## 7. 驗證通過後要做的程式調整（現在不做）
 
-### 7.0 設計決定：縮圖存資料庫，不走遠端（2026-11-30，使用者同意）
+### 7.0 設計決定：縮圖存資料庫，不走遠端（2026-11-30，使用者同意；**已實作 2026-11-30**）
+
+**實作紀錄**：migration `20261130120000_media_thumbnail`（`MediaThumbnail`，`mediaId` 主鍵、`bytes`、`contentType`、`width`/`height`（目前不寫）、`createdAt`，刪除 Media 時連帶刪除）；worker 的 `THUMBNAIL` 作業改寫資料表（`upsert`），並照舊設定 `Media.thumbPath` 當「已有縮圖」標記；`GET /api/media/:id/thumb` 從資料庫讀，帶 `ETag`（`mediaId-createdAt`）、`If-None-Match` 相符回 304，權限檢查在 ETag 之前；`enqueue-missing` 改以「沒有縮圖資料列」判斷（`thumbPath` 可能過期）；新增 `pnpm cli migrate-thumbnails`（可重複執行），開發資料庫既有 5 張（約 400 KB）已搬進去；`db:backup` 預設加 `--exclude-table-data`，`--with-thumbnails` 可包含，實測含縮圖 614 KB、不含 175 KB。測試：API 與 worker 整合測試更新、新增 ETag/304、過期 `thumbPath`、搬移三個案例，全部通過（api 298、worker 12）。**後續（同日，使用者確認網頁顯示正常後）**：舊的 `thumbs/` 5 個檔案已刪（位元組總和 400,074 與資料庫一致才刪）；`width`/`height` 由 worker 從 JPEG 檔頭讀出（`packages/core/src/jpeg.ts` 的 `jpegSize`），既有 5 張由 `migrate-thumbnails` 補上；`Media.thumbPath` 欄位已移除（migration `20261130130000_drop_thumb_path`），「是否有縮圖」改看 `MediaThumbnail` 資料列（API 的 `hasThumb` 用關聯判斷，不載入位元組）。`migrate-thumbnails` 改用 `thumbKey(id)` 找舊檔。測試：core 153、worker 12、api 297 通過。
 
 E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 秒），而搜尋頁一次要 48 張。縮圖很小，所以**縮圖不放 pCloud，放資料庫**。
 
@@ -649,7 +651,7 @@ E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 
 | # | 事項 | 時機 |
 |---|---|---|
 | 10 | **匯入反壓（對策 C）**：計算待上傳量，超過門檻（暫定 64 GB，環境變數可調）才暫停領取；顯示「雲端同步中」進度 | 現在（優先） |
-| 11 | 縮圖存資料庫（§7.0）：`MediaThumbnail` migration、worker 寫入、API 讀取＋ETag、既有 5 張搬移、備份排除、`enqueue-missing` 改判斷 | 現在 |
+| 11 | ~~縮圖存資料庫（§7.0）~~ **已完成（2026-11-30）**，含舊檔刪除、寬高、移除 `thumbPath` 欄位 | — |
 | 12 | ~~匯入功能只給管理員、公開平台後端關閉（§7.2）~~ **已完成（2026-11-30）**；剩「在瀏覽器實際看一次側欄」 | — |
 | 13 | ~~確認 §7.2 的問題~~ **已決定**：專案管理員、不做獨立匯入權限、加 `PUBLIC_MODE` 保險；§7.2 可直接實作（併入 12 號） | — |
 | 14 | `STORAGE_DIR` 啟動時驗證根目錄存在，避免掛載失敗時在本機建空目錄（§7.1-3） | 兩台時 |

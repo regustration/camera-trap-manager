@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { hashPassword, validatePassword } from "./auth/password.ts";
 import { LocalInbox, importFiles, inboxConfig, scanInbox } from "@ctm/services";
 import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
-import { enqueueMissingDerived, jobSummary, requeueFailed } from "./services/jobs.ts";
+import { enqueueMissingDerived, jobSummary, migrateThumbnailsToDb, requeueFailed } from "./services/jobs.ts";
 import { recomputeDeploymentTimes } from "@ctm/services";
 import { backupKeyVideos } from "./services/video-backup.ts";
 
@@ -188,6 +188,10 @@ try {
     if (s.failed.length) console.table(s.failed);
   } else if (cmd === "enqueue-missing") {
     console.log(`queued ${await enqueueMissingDerived(prisma, args[0])} job(s)`); // optional <deploymentId>
+  } else if (cmd === "migrate-thumbnails") {
+    // One-off: thumbnails written before they moved into the database (thumbs/xx/<id>.jpg) -> MediaThumbnail
+    const r = await migrateThumbnailsToDb(prisma, storage);
+    console.log(`moved ${r.moved} thumbnail(s) into the database; sizes filled in for ${r.sized}; ${r.missing} media have none in storage (run enqueue-missing for those)`);
   } else if (cmd === "requeue-failed") {
     console.log(`requeued ${await requeueFailed(prisma)} failed job(s)`);
   } else if (cmd === "backup-videos") {
@@ -230,7 +234,7 @@ try {
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
         "       inbox scan | inbox status\n" +
-        "       jobs | enqueue-missing [deploymentId] | requeue-failed | backup-videos [dir] [--dry-run]\n" +
+        "       jobs | enqueue-missing [deploymentId] | migrate-thumbnails | requeue-failed | backup-videos [dir] [--dry-run]\n" +
         "       import-taxa [--fetch] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );
     process.exitCode = 2;

@@ -106,7 +106,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         eventId: true,
         sequenceNumber: true,
         status: true,
-        thumbPath: true,
+        thumbnail: { select: { mediaId: true } }, // only whether it exists: never the bytes
         proxyPath: true,
         proxyWidth: true,
         proxyHeight: true,
@@ -121,7 +121,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
     // Storage keys stay server-side; the client only learns whether a derived file exists.
     return {
       timezone: dep!.timezone,
-      media: rows.map(({ thumbPath, proxyPath, proxySizeBytes, overlayReadAt, overlayCameraName, overlayTime, temperatureC, pressureInHg, ...r }) => ({
+      media: rows.map(({ thumbnail, proxyPath, proxySizeBytes, overlayReadAt, overlayCameraName, overlayTime, temperatureC, pressureInHg, ...r }) => ({
         ...r,
         // The burned-in strip. nameMatches: null = cannot tell (not read yet, or no name registered on the camera).
         overlay: {
@@ -134,7 +134,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
           nameMatches: overlayNameMatches(overlayCameraName, dep!.camera.overlayName),
         },
         sizeBytes: Number(r.sizeBytes),
-        hasThumb: thumbPath !== null,
+        hasThumb: thumbnail !== null,
         hasProxy: proxyPath !== null,
         proxySizeBytes: proxySizeBytes === null ? null : Number(proxySizeBytes),
       })),
@@ -203,23 +203,27 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
       });
       if (!(await authorize(prisma, req, reply, m?.deployment.projectId, "VIEWER"))) return reply;
 
+      if (variant === "thumb") {
+        // Thumbnails live in the database, not in storage. Authenticated content: browser cache only, and an
+        // ETag so a reload revalidates for a few bytes instead of re-sending 60-100 KB.
+        const t = await prisma.mediaThumbnail.findUnique({ where: { mediaId: m!.id } });
+        if (!t) return reply.code(404).send({ error: "not_found" });
+        const etag = `"${t.mediaId}-${t.createdAt.getTime()}"`;
+        reply.header("Cache-Control", "private, max-age=86400").header("ETag", etag);
+        if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+        return reply.header("Content-Type", t.contentType).header("Content-Length", t.bytes.length).send(Buffer.from(t.bytes));
+      }
+
       const file =
         variant === "stream"
           ? { key: m!.pcloudPath, size: Number(m!.sizeBytes), mime: m!.mimeType ?? "application/octet-stream" }
-          : variant === "proxy"
-            ? { key: m!.proxyPath, size: Number(m!.proxySizeBytes ?? 0), mime: "video/mp4" }
-            : { key: m!.thumbPath, size: 0, mime: "image/jpeg" };
+          : { key: m!.proxyPath, size: Number(m!.proxySizeBytes ?? 0), mime: "video/mp4" };
       if (!file.key) return reply.code(404).send({ error: "not_found" });
 
       reply.header("Accept-Ranges", "bytes").header("Content-Type", file.mime);
       // The proxy never changes once made (the key is the media id), so let the browser keep it: the tagging
       // panel preloads the next event's clip and the player should reuse those bytes instead of fetching again.
       if (variant === "proxy") reply.header("Cache-Control", "private, max-age=3600");
-      if (variant === "thumb") {
-        // Authenticated content: cache in the browser only, never in shared caches.
-        reply.header("Cache-Control", "private, max-age=86400");
-        return reply.send(storage.open(file.key));
-      }
       const header = req.headers.range;
       if (!header) return reply.header("Content-Length", file.size).send(storage.open(file.key));
 

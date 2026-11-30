@@ -225,7 +225,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
         media: {
           where: { deletedAt: null },
           orderBy: { takenAt: "asc" },
-          select: { id: true, type: true, originalFilename: true, thumbPath: true, proxyPath: true, durationSec: true, backedUpAt: true, rating: true, note: true },
+          select: { id: true, type: true, originalFilename: true, thumbnail: { select: { mediaId: true } }, proxyPath: true, durationSec: true, backedUpAt: true, rating: true, note: true },
         },
         observations: { orderBy: { createdAt: "asc" }, include: obsInclude },
       },
@@ -241,7 +241,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
           id: m.id,
           filename: m.originalFilename,
           type: m.type,
-          hasThumb: m.thumbPath !== null,
+          hasThumb: m.thumbnail !== null,
           hasProxy: m.proxyPath !== null,
           durationSec: m.durationSec,
           backedUp: m.backedUpAt !== null,

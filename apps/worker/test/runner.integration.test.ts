@@ -1,9 +1,9 @@
 // Needs Postgres + migrated ctm_test (see apps/api/test/import.integration.test.ts) and tmp/ samples.
-import { LocalStorage, overlayNameMatches, probeVideo } from "@ctm/core";
+import { LocalStorage, overlayNameMatches, probeVideo, thumbKey } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,7 +81,7 @@ describe.skipIf(!(up && existsSync(sample)))("worker runner", () => {
     expect(logs[0]).toMatch(/^THUMBNAIL/); // cheap job first
     let mid = await prisma.media.findUniqueOrThrow({ where: { id: m.id } });
     expect(mid.status).toBe("PROCESSING");
-    expect(mid.thumbPath).toBe(`thumbs/${m.id.slice(0, 2)}/${m.id}.jpg`);
+    expect(await prisma.mediaThumbnail.count({ where: { mediaId: m.id } })).toBe(1);
     expect(mid.proxyPath).toBeNull();
 
     expect(await runOnce(deps)).toBe("done");
@@ -94,7 +94,15 @@ describe.skipIf(!(up && existsSync(sample)))("worker runner", () => {
     expect(Number(mid.proxySizeBytes)).toBeGreaterThan(0);
     expect(Number(mid.proxySizeBytes)).toBeLessThan(Number(mid.sizeBytes) / 3);
 
-    const thumb = await probeVideo(storage.localPath(mid.thumbPath!));
+    // the thumbnail is a database row, not a file in storage
+    expect(await storage.exists(thumbKey(m.id))).toBe(false);
+    const row = await prisma.mediaThumbnail.findUniqueOrThrow({ where: { mediaId: m.id } });
+    expect(row.contentType).toBe("image/jpeg");
+    expect(row.bytes.length).toBeGreaterThan(1000);
+    expect([row.width, row.height]).toEqual([640, 360]); // read from the JPEG header
+    const thumbFile = join(root, "thumb-check.jpg");
+    await writeFile(thumbFile, row.bytes);
+    const thumb = await probeVideo(thumbFile);
     expect([thumb.width, thumb.height]).toEqual([640, 360]);
     const proxy = await probeVideo(storage.localPath(mid.proxyPath!));
     expect([proxy.videoCodec, proxy.audioCodec]).toEqual(["h264", "aac"]);

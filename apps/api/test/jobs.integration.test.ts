@@ -1,5 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { enqueueMissingDerived, jobSummary, requeueFailed } from "../src/services/jobs.ts";
+import { LocalStorage, thumbKey } from "@ctm/core";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enqueueMissingDerived, jobSummary, migrateThumbnailsToDb, requeueFailed } from "../src/services/jobs.ts";
 import { connect, makeWorld, plainMedia, truncateAll } from "./helpers.ts";
 
 const { prisma, up } = await connect();
@@ -15,12 +19,14 @@ describe.skipIf(!up)("job helpers", () => {
   const media = (over: object = {}) =>
     prisma.media.create({ data: { ...plainMedia(w.depA.id, { pcloudPath: "originals/ab/x.mov" }), ...over } });
 
+  const withThumb = { thumbnail: { create: { bytes: Buffer.from("x") } } };
+
   it("enqueueMissingDerived creates only the jobs that are missing, once", async () => {
     const read = new Date();
     const bare = await media(); // thumbnail + proxy + overlay reading
-    await media({ thumbPath: "thumbs/ab/x.jpg" }); // proxy + overlay
-    await media({ thumbPath: "thumbs/ab/y.jpg", proxyPath: "proxies/ab/y.mp4", overlayReadAt: read }); // complete
-    const unread = await media({ thumbPath: "thumbs/ab/z.jpg", proxyPath: "proxies/ab/z.mp4", status: "READY" }); // only the overlay is missing
+    await media({ ...withThumb }); // proxy + overlay
+    await media({ proxyPath: "proxies/ab/y.mp4", overlayReadAt: read, ...withThumb }); // complete
+    const unread = await media({ proxyPath: "proxies/ab/z.mp4", status: "READY", ...withThumb }); // only the overlay is missing
     await media({ type: "PHOTO" }); // photo: thumbnail + overlay
     await media({ pcloudPath: null }); // no original stored: nothing to do
 
@@ -32,6 +38,31 @@ describe.skipIf(!up)("job helpers", () => {
     // a late overlay reading must not push an already playable video back to "processing"
     expect((await prisma.job.findMany({ where: { mediaId: unread.id } })).map((j) => j.type)).toEqual(["OCR_OVERLAY"]);
     expect((await prisma.media.findUniqueOrThrow({ where: { id: unread.id } })).status).toBe("READY");
+  });
+
+  it("migrateThumbnailsToDb copies old thumbs/ files into the table, once, fills sizes, skips missing files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ctm-mig-"));
+    try {
+      const storage = new LocalStorage(root);
+      // a real (tiny) JPEG header: 640x360
+      const jpg = Buffer.from("ffd8ffe000040000ffc0001108016802800300ffd9", "hex");
+      const old = await media();
+      await writeFile(join(root, "t.jpg"), jpg);
+      await storage.put(join(root, "t.jpg"), thumbKey(old.id));
+      const gone = await media(); // no file anywhere
+      const sizeless = await media({ thumbnail: { create: { bytes: jpg } } }); // already in the table, size missing
+      const has = await media({ thumbnail: { create: { bytes: Buffer.from("x"), width: 1, height: 2 } } }); // untouched
+
+      expect(await migrateThumbnailsToDb(prisma, storage)).toEqual({ moved: 1, missing: 1, sized: 1 });
+      const row = await prisma.mediaThumbnail.findUniqueOrThrow({ where: { mediaId: old.id } });
+      expect([Buffer.compare(Buffer.from(row.bytes), jpg), row.width, row.height]).toEqual([0, 640, 360]);
+      expect(await prisma.mediaThumbnail.findUnique({ where: { mediaId: gone.id } })).toBeNull();
+      expect((await prisma.mediaThumbnail.findUniqueOrThrow({ where: { mediaId: sizeless.id } })).width).toBe(640);
+      expect((await prisma.mediaThumbnail.findUniqueOrThrow({ where: { mediaId: has.id } })).width).toBe(1);
+      expect(await migrateThumbnailsToDb(prisma, storage)).toEqual({ moved: 0, missing: 1, sized: 0 }); // idempotent
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("requeueFailed resets attempts and media status", async () => {
