@@ -111,8 +111,8 @@
           <rect class="n-data" x="360" y="20" width="250" height="100" rx="6"/>
           <text class="t" x="374" y="42">PostgreSQL（Docker）</text>
           <text class="m" x="374" y="62">127.0.0.1:5432</text>
-          <text class="s" x="374" y="80">Media · Event · Observation</text>
-          <text class="s" x="374" y="98">Job · ImportBatch · InboxFile</text>
+          <text class="s" x="374" y="80">Media · MediaThumbnail · Event</text>
+          <text class="s" x="374" y="98">Observation · Job · 其他</text>
 
           <rect class="n-note" x="640" y="20" width="300" height="100" rx="6"/>
           <text class="t" x="654" y="42">權限（以專案為單位）</text>
@@ -131,7 +131,7 @@
           <text class="s" x="294" y="229">登入 · 專案角色檢查</text>
           <text class="s" x="294" y="247">媒體清單 · 時間校正</text>
           <text class="s" x="294" y="265">標記 · 搜尋 · 統計 · 匯出</text>
-          <text class="s" x="294" y="283">影片串流（Range）</text>
+          <text class="s" x="294" y="283">串流 · 縮圖（ETag）</text>
           <text class="d" x="294" y="301">匯入路由依設定開關</text>
 
           <rect class="n-app" x="650" y="185" width="290" height="130" rx="6"/>
@@ -148,7 +148,7 @@
           <rect class="n-store" x="320" y="410" width="240" height="110" rx="6"/>
           <text class="t" x="334" y="432">儲存區 STORAGE_DIR</text>
           <text class="m" x="334" y="452">originals/xx/&lt;id&gt;.ext</text>
-          <text class="m" x="334" y="470">proxies/ · thumbs/</text>
+          <text class="m" x="334" y="470">proxies/（縮圖不在這裡）</text>
           <text class="d" x="334" y="490">路徑只含 media id，改時間不搬檔</text>
 
           <rect class="n-store" x="640" y="410" width="170" height="110" rx="6"/>
@@ -174,14 +174,14 @@
           <text class="lb" x="398" y="160" text-anchor="end">Prisma 讀寫</text>
 
           <line class="e" x1="720" y1="185" x2="580" y2="120" marker-end="url(#a1)"/>
-          <text class="lb" x="668" y="162">領作業 · 寫狀態</text>
+          <text class="lb" x="668" y="162">領作業 · 寫狀態 · 寫縮圖</text>
 
           <line class="e" x1="360" y1="315" x2="400" y2="410" marker-end="url(#a1)"/>
           <text class="lb" x="372" y="364" text-anchor="end">storage.open</text>
           <text class="lb" x="372" y="380" text-anchor="end">串流影片</text>
 
           <line class="e" x1="700" y1="315" x2="545" y2="410" marker-end="url(#a1)"/>
-          <text class="lb" x="616" y="350" text-anchor="end">寫縮圖 · 瀏覽版</text>
+          <text class="lb" x="616" y="350" text-anchor="end">寫瀏覽版</text>
           <text class="lb" x="616" y="366" text-anchor="end">讀原始檔 · 搬入</text>
 
           <line class="e" x1="760" y1="315" x2="760" y2="410" marker-end="url(#a1)"/>
@@ -198,7 +198,7 @@
           <text class="lb" x="557" y="570">Drive 背景上傳</text>
         </svg>
       </div>
-      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
+      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；縮圖放在資料庫（約 60–100 KB 一張，備份預設不含），因為搜尋頁一次要 48 張，逐張從遠端讀會突然變慢；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
     </figure>
   </section>
 
@@ -387,7 +387,6 @@
     <ul class="todo">
       <li><strong>匯入反壓</strong><span>待上傳量超過門檻（暫定 64 GB）才暫停領取新檔案，並顯示「雲端同步中」。Drive 重啟續傳測試已通過（強制結束後會續傳、內容一致），所以採這個做法，不改成自己上傳。</span></li>
       <li><strong>Drive 要能自己重啟</strong><span>測試中 Drive 被結束後不會自己回來；要設開機自動啟動與異常結束後重啟，worker 也一樣。</span></li>
-      <li><strong>縮圖改存資料庫</strong><span>搜尋頁一次 48 張縮圖，逐張走遠端會突然變慢。</span></li>
       <li><strong>對外開放前</strong><span>HTTPS 與登入保護、換資料庫密碼、備份並演練還原、第二帳號唯讀分享。</span></li>
     </ul>
   </section>
