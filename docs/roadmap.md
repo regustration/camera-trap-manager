@@ -212,7 +212,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 
 ---
 
-**拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫見 [split-architecture.md](split-architecture.md)，尚未執行；先做 E0（查 pCloud 方案的流量與條款）與 E1（rclone 授權與唯讀掛載）。
+**拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫與結果見 [split-architecture.md](split-architecture.md)（2026-11-30：E0–E4 已做、E6 評估後延後、E5 略過、E7 實測延後）。結論：**先走單機**（資料庫、API、worker 同一台，儲存區在 pCloud Drive），開發穩定後才放公開機台。已知風險：大批匯入時 Drive 對寫入沒有反壓，快取已搬到 `D:\.pcloud`；匯入反壓（軟性門檻）與縮圖存資料庫尚未實作。待辦清單在該文件 §11。
 
 ## 11. 待使用者處理或確認
 

@@ -45,7 +45,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
 - **本機快取**：pCloud Drive 讀寫會經過本機快取，要到 pCloud Drive 設定確認快取位置與上限，避免塞滿系統碟。
-- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）pCloud Drive 的「快取上限」**不限制還沒上傳完的檔案**。8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限（5120 MB）的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。一個月 50–60 GB 一次丟進收件匣，快取可能長到同樣大小而塞滿系統碟。在程式加上處理之前，**每批不要超過約 10 GB**，等 Drive 顯示同步完成再放下一批。
+- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）pCloud Drive 的「快取上限」**不限制還沒上傳完的檔案**。8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限（5120 MB）的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。一個月 50–60 GB 一次丟進收件匣，快取可能長到同樣大小。目前 Drive 的快取已搬到 `D:\.pcloud`（可用約 590 GB），所以一批的上限改以「快取所在磁碟的可用空間」和一張 SD 卡（約 64 GB）為準；**實測只做到 8 GiB，更大的批量沒驗證過**。程式還沒有加反壓（規劃見 split-architecture.md E4 對策 C），所以**每批不要超過一張 SD 卡**，等 Drive 顯示同步完成再放下一批。
 - **雲端同步不是備份**：在 Drive 上刪除或損毀會一起同步。見下方「資料庫備份」。
 - `Media.pcloudPath` 是歷史欄位名，實際存的是儲存鍵（`originals/xx/<id>.ext`）。
 
