@@ -198,7 +198,7 @@
           <text class="lb" x="557" y="570">Drive 背景上傳</text>
         </svg>
       </div>
-      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
+      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
     </figure>
   </section>
 
@@ -385,8 +385,8 @@
   <section>
     <h2>接下來要做的</h2>
     <ul class="todo">
-      <li><strong>Drive 重啟續傳測試</strong><span>有待上傳的檔案時重啟 pCloud Drive，看會不會續傳；決定匯入反壓要怎麼做。</span></li>
-      <li><strong>匯入反壓</strong><span>待上傳量超過門檻（暫定 64 GB）才暫停領取新檔案，並顯示「雲端同步中」。</span></li>
+      <li><strong>匯入反壓</strong><span>待上傳量超過門檻（暫定 64 GB）才暫停領取新檔案，並顯示「雲端同步中」。Drive 重啟續傳測試已通過（強制結束後會續傳、內容一致），所以採這個做法，不改成自己上傳。</span></li>
+      <li><strong>Drive 要能自己重啟</strong><span>測試中 Drive 被結束後不會自己回來；要設開機自動啟動與異常結束後重啟，worker 也一樣。</span></li>
       <li><strong>縮圖改存資料庫</strong><span>搜尋頁一次 48 張縮圖，逐張走遠端會突然變慢。</span></li>
       <li><strong>對外開放前</strong><span>HTTPS 與登入保護、換資料庫密碼、備份並演練還原、第二帳號唯讀分享。</span></li>
     </ul>
