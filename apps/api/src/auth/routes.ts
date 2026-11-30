@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@ctm/db";
+import { ALL_FEATURES, type ImportFeatures } from "@ctm/services";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { type Role, authorize } from "./authz.ts";
@@ -23,6 +24,8 @@ export interface AuthRouteOptions {
   secureCookie?: boolean;
   /** Injectable clock for the limiter (tests). */
   now?: () => number;
+  /** Reported to the web app in /api/auth/me so it can hide import pages this server does not run. */
+  features?: ImportFeatures;
 }
 
 export function registerAuthRoutes(app: FastifyInstance, prisma: PrismaClient, opts: AuthRouteOptions = {}) {
@@ -45,6 +48,7 @@ export function registerAuthRoutes(app: FastifyInstance, prisma: PrismaClient, o
     });
     return {
       user,
+      capabilities: opts.features ?? ALL_FEATURES,
       projects: members.map((m) => ({
         id: m.project.id,
         name: m.project.name,

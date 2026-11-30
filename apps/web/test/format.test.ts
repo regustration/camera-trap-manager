@@ -7,6 +7,7 @@ import {
   describeObservation,
   canEditRole,
   isAdminRole,
+  canUseImport,
   formatBytes,
   formatDuration,
   formatInstant,
@@ -85,6 +86,11 @@ describe("format", () => {
     expect(canEditRole(undefined)).toBe(false);
     expect(isAdminRole("EDITOR")).toBe(false);
     expect(isAdminRole("ADMIN")).toBe(true);
+    // importing (inbox, web upload) is for project administrators only
+    expect(canUseImport("ADMIN")).toBe(true);
+    expect(canUseImport("EDITOR")).toBe(false);
+    expect(canUseImport("VIEWER")).toBe(false);
+    expect(canUseImport(undefined)).toBe(false);
   });
 
   it("parseIssues splits the stored note and marks warnings", () => {

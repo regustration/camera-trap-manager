@@ -1,6 +1,6 @@
 // Web upload import. The browser creates a batch, sends the files one request each (raw bytes, so a
 // 150 MB video never sits in memory and progress is easy), then closes the batch.
-// Needs EDITOR on the deployment's project.
+// Needs a project administrator (IMPORT_MIN_ROLE) on the deployment's project. Not registered when UPLOAD_ENABLED=false.
 //
 //   POST /api/deployments/:id/import-batches                          -> { batchId }
 //   PUT  /api/import-batches/:id/files?name=<file name>&lastModified=<ms>   (body = file bytes)
@@ -16,7 +16,7 @@ import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { z } from "zod";
-import { authorize } from "./auth/authz.ts";
+import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
 import { finishBatch, importFiles } from "@ctm/services";
 
 export { ALLOWED_FILE, safeName };
@@ -44,7 +44,7 @@ export function registerUploadRoutes(
 
   app.post<{ Params: { id: string } }>("/api/deployments/:id/import-batches", async (req, reply) => {
     const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
-    const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
+    const who = await authorize(prisma, req, reply, dep?.projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
     const batch = await prisma.importBatch.create({
       data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB" },
@@ -62,7 +62,7 @@ export function registerUploadRoutes(
   // bodyLimit: Fastify checks Content-Length against it before our parser runs (default is only 1 MB).
   app.put<{ Params: { id: string } }>("/api/import-batches/:id/files", { bodyLimit: maxBytes }, async (req, reply) => {
     const { batch, projectId } = await loadBatch(req.params.id);
-    const who = await authorize(prisma, req, reply, projectId, "EDITOR");
+    const who = await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
     if (batch!.status !== "UPLOADING") {
       return reply.code(409).send({ error: "batch_closed", message: "這個匯入批次已經結束，請重新開始匯入" });
@@ -127,7 +127,7 @@ export function registerUploadRoutes(
 
   app.post<{ Params: { id: string } }>("/api/import-batches/:id/finish", async (req, reply) => {
     const { batch, projectId } = await loadBatch(req.params.id);
-    const who = await authorize(prisma, req, reply, projectId, "EDITOR");
+    const who = await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
     const summary = await finishBatch(prisma, batch!.id);
     await audit(who.userId, "import.finish", batch!.id, summary);

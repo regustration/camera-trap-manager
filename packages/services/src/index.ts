@@ -1,6 +1,7 @@
 export * from "./import.ts";
 export * from "./time.ts";
 export * from "./events.ts";
+export * from "./features.ts";
 export * from "./inbox/source.ts";
 export * from "./inbox/local-inbox.ts";
 export * from "./inbox/adopt.ts";

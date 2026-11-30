@@ -11,7 +11,6 @@ const props = defineProps<{
   projectId: string;
   projectName: string;
   deployments: DeploymentSummary[];
-  canEdit: boolean;
 }>();
 const emit = defineEmits<{ close: []; changed: []; review: [deploymentId: string] }>();
 
@@ -99,10 +98,7 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
     <p v-else-if="!data" class="muted">載入中…</p>
 
     <template v-else>
-      <p v-if="!data.enabled" class="note warn" role="status">
-        伺服器沒有啟用收件匣。要啟用：在 <code>.env</code> 設定 <code>INBOX_DIR=資料夾路徑</code>，並啟動 worker（<code>pnpm worker</code>）。
-      </p>
-      <p v-else-if="stale" class="note warn" role="status">
+      <p v-if="stale" class="note warn" role="status">
         掃描器{{ data.scan ? `最後一次在 ${ago(data.scan.scannedAt, now)}執行` : "還沒有執行過" }}，
         worker 可能沒有在跑。新放進收件匣的檔案要等 worker 啟動後才會出現。
       </p>
@@ -125,7 +121,7 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
         <p v-if="b.copying" class="note warn small" role="status">
           還有 {{ b.copying }} 個檔案複製中（大小或時間還在變動），這些會等複製完才處理，不影響指派。
         </p>
-        <div v-if="canEdit" class="assign">
+        <div class="assign">
           <label>
             這批檔案屬於哪個布設？
             <select v-model="picked[b.id]">
@@ -137,9 +133,8 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
             {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
           </button>
         </div>
-        <p v-if="canEdit && !deployments.length" class="muted small">這個專案還沒有布設，請先到「相機與布設」建立。</p>
-        <p v-else-if="canEdit && fitCount(b) === 0" class="muted small">沒有布設的起訖時間涵蓋這批檔案的日期，請確認選對了，或先修正布設的時間。</p>
-        <p v-if="!canEdit" class="muted small">需要編輯者以上的權限才能指派。</p>
+        <p v-if="!deployments.length" class="muted small">這個專案還沒有布設，請先到「相機與布設」建立。</p>
+        <p v-else-if="fitCount(b) === 0" class="muted small">沒有布設的起訖時間涵蓋這批檔案的日期，請確認選對了，或先修正布設的時間。</p>
         <p v-if="notes[b.id]" class="err small" role="alert">{{ notes[b.id] }}</p>
       </div>
 

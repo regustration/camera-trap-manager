@@ -60,16 +60,18 @@ describe.skipIf(!up)("inbox API", () => {
     return batch;
   }
 
-  const getInbox = (cookie: string | null = c.viewer, projectId = w.projectA.id) =>
+  const getInbox = (cookie: string | null = c.admin, projectId = w.projectA.id) =>
     app.inject({ url: `/api/projects/${projectId}/inbox`, headers: cookie ? { cookie } : {} });
-  const assign = (batchId: string, body: unknown, cookie: string | null = c.editor) =>
+  const assign = (batchId: string, body: unknown, cookie: string | null = c.admin) =>
     app.inject({ method: "POST", url: `/api/import-batches/${batchId}/assign`, headers: cookie ? { cookie } : {}, payload: body as object });
 
   describe("GET /api/projects/:id/inbox", () => {
-    it("needs login and hides the project from non-members; a viewer may look", async () => {
+    it("needs login, hides the project from non-members, and is for administrators only (editors and viewers get 403)", async () => {
       expect((await getInbox(null)).statusCode).toBe(401);
       expect((await getInbox(c.outsider)).statusCode).toBe(404);
-      expect((await getInbox(c.viewer)).statusCode).toBe(200);
+      expect((await getInbox(c.viewer)).statusCode).toBe(403);
+      expect((await getInbox(c.editor)).statusCode).toBe(403);
+      expect((await getInbox(c.admin)).statusCode).toBe(200);
     });
 
     it("lists waiting batches with size, time range, copying count and progress, and the scanner warnings", async () => {
@@ -119,16 +121,17 @@ describe.skipIf(!up)("inbox API", () => {
       const res = await assign(b.id, { deploymentId: w.depA.id });
       expect(res.statusCode).toBe(200);
       const row = await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } });
-      expect(row).toMatchObject({ status: "ASSIGNED", deploymentId: w.depA.id, assignedById: w.editor.id });
+      expect(row).toMatchObject({ status: "ASSIGNED", deploymentId: w.depA.id, assignedById: w.admin.id });
       expect(row.assignedAt).toBeInstanceOf(Date);
       const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "import.assign" } });
-      expect(log).toMatchObject({ userId: w.editor.id, entity: "ImportBatch", entityId: b.id });
+      expect(log).toMatchObject({ userId: w.admin.id, entity: "ImportBatch", entityId: b.id });
       expect(log.detail).toEqual({ deploymentId: w.depA.id });
     });
 
-    it("rejects viewers (403), outsiders and strangers (404) without changing anything", async () => {
+    it("rejects editors and viewers (403), outsiders and strangers (404) without changing anything", async () => {
       const b = await pendingBatch();
       expect((await assign(b.id, { deploymentId: w.depA.id }, c.viewer)).statusCode).toBe(403);
+      expect((await assign(b.id, { deploymentId: w.depA.id }, c.editor)).statusCode).toBe(403);
       expect((await assign(b.id, { deploymentId: w.depA.id }, c.outsider)).statusCode).toBe(404);
       expect((await assign(b.id, { deploymentId: w.depA.id }, null)).statusCode).toBe(401);
       expect((await assign("00000000-0000-4000-8000-000000000000", { deploymentId: w.depA.id })).statusCode).toBe(404);
@@ -190,7 +193,7 @@ describe.skipIf(!up)("inbox API", () => {
       const b = await pendingBatch();
       await assign(b.id, { deploymentId: w.depA.id });
       const recent = (await app.inject({ url: `/api/projects/${w.projectA.id}/dashboard`, headers: { cookie: c.viewer } })).json().recentBatches;
-      expect(recent[0]).toMatchObject({ uploadedBy: "editor", camera: "cam-a" });
+      expect(recent[0]).toMatchObject({ uploadedBy: "admin", camera: "cam-a" });
     });
 
     it("a deployment with an inbox batch (and its files) can still be deleted", async () => {
@@ -210,13 +213,14 @@ describe.skipIf(!up)("inbox API", () => {
       expect(await prisma.importBatch.count()).toBe(0);
     });
 
-    it("upload permission checks use the batch's own project (editor passes, outsider does not)", async () => {
+    it("upload permission checks use the batch's own project (admin passes, editor and outsider do not)", async () => {
       const b = await pendingBatch();
       const put = (cookie: string) =>
         app.inject({ method: "PUT", url: `/api/import-batches/${b.id}/files?name=a.mp4`, headers: { cookie, "content-type": "application/octet-stream" }, payload: "x" });
       expect((await put(c.outsider)).statusCode).toBe(404);
       expect((await put(c.viewer)).statusCode).toBe(403);
-      expect((await put(c.editor)).statusCode).toBe(409); // authorized, but only UPLOADING batches take uploads
+      expect((await put(c.editor)).statusCode).toBe(403);
+      expect((await put(c.admin)).statusCode).toBe(409); // authorized, but only UPLOADING batches take uploads
     });
   });
 });

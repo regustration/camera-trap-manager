@@ -1,7 +1,12 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
+import { assertPublicModeSafe, importFeatures } from "@ctm/services";
 import { resolve } from "node:path";
 import { buildApp } from "./app.ts";
+
+// PUBLIC_MODE=true refuses to start if this server would run the inbox or web upload (throws, process exits).
+assertPublicModeSafe("api");
+const features = importFeatures();
 
 const prisma = createPrisma();
 const storage = new LocalStorage(process.env.STORAGE_DIR ?? resolve(process.cwd(), "../../.storage"));
@@ -11,7 +16,8 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
-const app = await buildApp({ prisma, storage }, { secureCookie, allowedOrigins });
+const app = await buildApp({ prisma, storage }, { secureCookie, allowedOrigins, features });
+app.log.info(`import features: inbox ${features.inbox ? "on" : "off"}, web upload ${features.upload ? "on" : "off"}`);
 
 const host = process.env.API_HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost" && !secureCookie) {

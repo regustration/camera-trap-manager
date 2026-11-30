@@ -1,12 +1,15 @@
 // Inbox: what the scanner found, and the person's decision of which deployment it belongs to.
 // See docs/inbox-design.md.
 //
-//   GET  /api/projects/:id/inbox            -> batches waiting for or going through import (VIEWER)
-//   POST /api/import-batches/:id/assign     -> { deploymentId }  (EDITOR)
+//   GET  /api/projects/:id/inbox            -> batches waiting for or going through import
+//   POST /api/import-batches/:id/assign     -> { deploymentId }
+//
+// Project administrators only (IMPORT_MIN_ROLE). Not registered at all when the server has no inbox
+// (no INBOX_DIR, and always on a PUBLIC_MODE server): see app.ts and docs/split-architecture.md §7.2.
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { authorize } from "./auth/authz.ts";
+import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
 
 const assignBody = z.object({ deploymentId: z.uuid() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,11 +17,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Batches the inbox page shows: not finished (waiting, queued, running) or finished but needing a look. */
 const SHOWN = ["PENDING_ASSIGN", "ASSIGNED", "PROCESSING", "REVIEW"] as const;
 
-export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient, opts: { enabled?: boolean } = {}) {
-  const enabled = opts.enabled ?? !!process.env.INBOX_DIR?.trim();
-
+export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) {
   app.get<{ Params: { id: string } }>("/api/projects/:id/inbox", async (req, reply) => {
-    const who = await authorize(prisma, req, reply, UUID.test(req.params.id) ? req.params.id : null, "VIEWER");
+    const who = await authorize(prisma, req, reply, UUID.test(req.params.id) ? req.params.id : null, IMPORT_MIN_ROLE);
     if (!who) return reply;
     const projectId = req.params.id;
 
@@ -49,7 +50,6 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient, 
 
     const spanOf = new Map(span.map((s) => [s.batchId, s]));
     return {
-      enabled,
       scan: scan ? { scannedAt: scan.scannedAt, warnings: scan.warnings as string[] } : null,
       batches: batches.map((b) => {
         const rows = byState.filter((r) => r.batchId === b.id && r.state !== "IGNORED");
@@ -81,7 +81,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient, 
       ? await prisma.importBatch.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true, status: true, source: true } })
       : null;
     // Only inbox batches have a projectId of their own; anything else looks like "not found" here.
-    const who = await authorize(prisma, req, reply, batch?.source.endsWith("_INBOX") ? batch.projectId : null, "EDITOR");
+    const who = await authorize(prisma, req, reply, batch?.source.endsWith("_INBOX") ? batch.projectId : null, IMPORT_MIN_ROLE);
     if (!who) return reply;
 
     const parsed = assignBody.safeParse(req.body);

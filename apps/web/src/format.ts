@@ -153,6 +153,8 @@ export const ROLE_LABEL: Record<string, string> = { ADMIN: "管理員", EDITOR: 
 
 export const canEditRole = (role: string | undefined) => role === "EDITOR" || role === "ADMIN";
 export const isAdminRole = (role: string | undefined) => role === "ADMIN";
+/** Importing (inbox and web upload) is for project administrators only. Mirrors IMPORT_MIN_ROLE in the API (apps/api/src/auth/authz.ts). */
+export const canUseImport = (role: string | undefined) => role === "ADMIN";
 
 /** One line each for the burned-in strip column. Empty list = read, but nothing legible. */
 export function describeOverlay(o: OverlayInfo): { state: "pending" | "empty" | "ok"; parts: string[] } {

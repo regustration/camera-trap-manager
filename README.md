@@ -40,7 +40,7 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
 
 ```
 STORAGE_DIR=P:\CameraTrapStorage\storage    # originals/xx/<id>.ext、thumbs/、proxies/
-INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
+INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（API 不註冊收件匣路由，worker 不掃描）
 ```
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
@@ -121,7 +121,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
 
 ## 網頁上傳匯入
 
-「匯入」按鈕（編輯者以上，要先選好布設）：拖曳檔案，或選「選擇檔案」/「選擇資料夾」（直接選整張 SD 卡，會自動挑出影片與相片）。
+「匯入」按鈕（**專案管理員**，要先選好布設）：拖曳檔案，或選「選擇檔案」/「選擇資料夾」（直接選整張 SD 卡，會自動挑出影片與相片）。公開機台要用 `UPLOAD_ENABLED=false` 關掉（見下方「匯入功能的權限與公開機台」）。
 
 - 一次可選數百個檔案；按「開始匯入」後逐檔上傳（同時 2 個），畫面顯示進度、速度與剩餘時間。上傳中請不要關閉分頁。
 - 保留**原始檔名**與**檔案修改時間**（瀏覽器的 `lastModified`），時間檢查（容器時間、檔案時間、檔名日期是否一致）需要它們。
@@ -132,7 +132,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
 - 縮圖與瀏覽版仍由 worker 產生（`pnpm worker`）。
 - 單檔上限預設 2 GB，可用環境變數 `UPLOAD_MAX_BYTES` 調整。放在反向代理後面時，代理也要放寬請求大小限制並關閉請求緩衝（例如 nginx 的
   `client_max_body_size` 與 `proxy_request_buffering off`）。
-- 上傳走的是同一個登入與 Origin 檢查；沒登入 401、檢視者 403、非成員 404。
+- 上傳走的是同一個登入與 Origin 檢查；沒登入 401、編輯者與檢視者 403、非成員 404。
 - 命令列匯入（`pnpm cli import`）仍可用，適合一次處理大量檔案或電腦就在 SD 卡讀卡機旁。
 
 ## 收件匣匯入（資料夾）
@@ -150,7 +150,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
 ```
 
 1. 複製進去後，約半分鐘內（檔案大小與修改時間連續 30 秒沒變才算複製完）到側邊欄「**收件匣**」會看到一張「待指派」的卡片。
-2. 選相機與布設（起訖時間涵蓋這批檔案日期的會排前面並標「時間吻合」，只是提示，不會自動選）→「指派並開始匯入」。需要編輯者以上。
+2. 選相機與布設（起訖時間涵蓋這批檔案日期的會排前面並標「時間吻合」，只是提示，不會自動選）→「指派並開始匯入」。只有專案管理員看得到、用得到（編輯者與檢視者不行）。
 3. worker 逐檔算雜湊、讀 metadata、去重、解析時間，把檔案**搬**進儲存區（同一個磁碟上是改名，不會多佔空間，也不改檔案的修改時間），再建立縮圖與瀏覽版作業。全部處理完才整批重新檢查時間；有可疑時間的批次標成「待檢查」。
 4. 處理完收件匣應該是空的。**程式從不刪除收件匣的檔案**：重複的搬到 `_quarantine/duplicate/<批次>/`，讀不出來的搬到 `_quarantine/failed/<批次>/`；不要的檔案請直接從資料夾移走。
 
@@ -160,6 +160,20 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉
 - 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
 - 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
 - **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:\CameraTrapStorage\inbox`、`P:\CameraTrapStorage\storage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
+
+## 匯入功能的權限與公開機台
+
+「匯入」（網頁上傳）與「收件匣」**只有專案管理員**能用；編輯者與檢視者看不到這兩個項目，直接打 API 也是 403。標記、檢視不受影響。
+
+這兩個功能是否存在，由**這台伺服器的環境變數**決定，沒開的功能不是隱藏，而是**後端根本不提供**（API 回 404，連管理員也一樣），網頁會依 `/api/auth/me` 回報的 `capabilities` 把側欄項目拿掉：
+
+| 設定 | 效果 |
+|---|---|
+| `INBOX_DIR` 有設 | 收件匣存在（API 路由、worker 掃描）；沒設就完全沒有 |
+| `UPLOAD_ENABLED=false`（也接受 `0`、`off`、`no`） | 網頁上傳不存在；沒設或其他值＝開 |
+| `PUBLIC_MODE=true` | 保險：只要 `INBOX_DIR` 有設，或 API 的 `UPLOAD_ENABLED` 沒關，**API 與 worker 拒絕啟動**並印出原因 |
+
+**單機（個人使用）**：不用設任何東西，行為和以前一樣，只是只有專案管理員看得到。**公開機台**：不設 `INBOX_DIR`、設 `UPLOAD_ENABLED=false`、設 `PUBLIC_MODE=true`，這樣就算誤把匯入機台的 `.env` 複製過去，也會在啟動時被擋下來，而不是悄悄開著。資料庫是兩台共用的，所以必須在後端關掉，只靠前端隱藏擋不住直接呼叫 API。設計與理由見 [docs/split-architecture.md §7.2](docs/split-architecture.md)。
 
 ## 專案與成員
 
@@ -252,7 +266,7 @@ pnpm cli requeue-failed           # 失敗的作業重新排隊
 - 帳號密碼登入，密碼以 scrypt 雜湊；登入後由伺服器端 session（HttpOnly + SameSite=Lax cookie，14 天、使用中自動延長）。
 - 失敗登入限流（同帳號 5 次、同 IP 30 次 / 15 分鐘）；改密碼會登出其他裝置；停用帳號（`disabledAt`）立即失效。
 - 狀態變更請求會檢查 `Origin`（CSRF 防護）。放在反向代理後面時，代理必須保留原始 `Host`，或把網站來源填進 `ALLOWED_ORIGINS`。
-- 角色以「專案」為單位：**檢視者**（瀏覽、播放）→ **編輯者**（另可校正時間）→ **管理員**（另可管理成員）。
+- 角色以「專案」為單位：**檢視者**（瀏覽、播放）→ **編輯者**（另可校正時間）→ **管理員**（另可管理成員，並且**只有管理員**能用「匯入」與「收件匣」）。
   非成員一律看到 404，避免洩漏專案/檔案是否存在。每個專案至少保留一位管理員。
 - 沒有自行註冊：帳號由專案管理員在「成員」建立（見「專案與成員」），或用 CLI 建立。
 - 上線注意：用 HTTPS、設 `COOKIE_SECURE=true`；API 預設只綁 127.0.0.1。

@@ -36,7 +36,9 @@ const props = defineProps<{
   /** Mobile drawer state. */
   open: boolean;
   hasDeployment: boolean;
-  canEdit: boolean;
+  /** Inbox / web upload: project administrators on a server that runs them. */
+  canInbox: boolean;
+  canUpload: boolean;
   isAdmin: boolean;
   /** Small numbers beside an item (e.g. events still to tag). */
   badges: Partial<Record<PageKey, number>>;
@@ -93,8 +95,8 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
     items: [
       { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
       { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
-      { key: "upload", label: "匯入", icon: "upload", show: props.canEdit, needsDeployment: true },
-      { key: "inbox", label: "收件匣", icon: "inbox", show: !!props.activeProject },
+      { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
+      { key: "inbox", label: "收件匣", icon: "inbox", show: props.canInbox && !!props.activeProject },
     ],
   },
   {

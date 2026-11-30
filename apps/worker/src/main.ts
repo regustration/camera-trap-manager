@@ -1,9 +1,12 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
-import { inboxConfig, runInboxProcessor, runInboxScanner, sameDiskWarning } from "@ctm/services";
+import { assertPublicModeSafe, inboxConfig, runInboxProcessor, runInboxScanner, sameDiskWarning } from "@ctm/services";
 import { resolve } from "node:path";
 import { closeOcr } from "./ocr.ts";
 import { runLoop } from "./runner.ts";
+
+// PUBLIC_MODE=true refuses to start if the inbox is configured (throws, process exits).
+assertPublicModeSafe("worker");
 
 const prisma = createPrisma();
 const storage = new LocalStorage(process.env.STORAGE_DIR ?? resolve(process.cwd(), "../../.storage"));

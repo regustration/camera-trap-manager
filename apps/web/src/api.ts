@@ -2,6 +2,8 @@ export type Role = "VIEWER" | "EDITOR" | "ADMIN";
 
 export interface MeResponse {
   user: { id: string; email: string; name: string | null; isSuperuser: boolean };
+  /** Import features this server runs. Off on a public server: the pages are hidden and the API answers 404. */
+  capabilities: { inbox: boolean; upload: boolean };
   projects: Array<{ id: string; name: string; description: string | null; role: Role }>;
 }
 
@@ -543,8 +545,6 @@ export interface InboxBatch {
 }
 
 export interface InboxResponse {
-  /** false = the server has no INBOX_DIR: the feature is off. */
-  enabled: boolean;
   scan: { scannedAt: string; warnings: string[] } | null;
   batches: InboxBatch[];
 }

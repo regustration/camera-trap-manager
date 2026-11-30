@@ -34,7 +34,7 @@ import TagPanel from "./components/TagPanel.vue";
 import UploadPanel from "./components/UploadPanel.vue";
 import UsersPanel from "./components/UsersPanel.vue";
 import VideoDialog from "./components/VideoDialog.vue";
-import { ROLE_LABEL, canEditRole, isAdminRole, isProcessing, overlayMismatches } from "./format";
+import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "./format";
 import { neighbour, nextUntagged } from "./tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK";
@@ -88,6 +88,9 @@ const projectDeployments = computed(() => deployments.value.filter((d) => d.proj
 const role = computed(() => activeProject.value?.role ?? current.value?.role);
 const canEdit = computed(() => canEditRole(role.value));
 const isAdmin = computed(() => isAdminRole(role.value));
+// Inbox and web upload: project administrators, and only on a server that runs them (a public server does not).
+const canInbox = computed(() => !!me.value?.capabilities.inbox && canUseImport(role.value));
+const canUpload = computed(() => !!me.value?.capabilities.upload && canUseImport(role.value));
 const deploymentLabel = computed(() =>
   current.value ? `${current.value.cameraName}${current.value.locationName ? ` · ${current.value.locationName}` : ""}` : "",
 );
@@ -559,7 +562,8 @@ function openDeployment(id: string) {
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
       :has-deployment="!!current"
-      :can-edit="canEdit"
+      :can-inbox="canInbox"
+      :can-upload="canUpload"
       :is-admin="isAdmin"
       :badges="navBadges"
       @go="go"
@@ -642,18 +646,17 @@ function openDeployment(id: string) {
         @close="panel = null"
       />
       <InboxPanel
-        v-if="panel === 'inbox' && activeProject"
+        v-if="panel === 'inbox' && canInbox && activeProject"
         :key="activeProject.id"
         :project-id="activeProject.id"
         :project-name="activeProject.name"
         :deployments="projectDeployments"
-        :can-edit="canEdit"
         @close="panel = null"
         @changed="afterChange"
         @review="openReview"
       />
       <UploadPanel
-        v-if="panel === 'upload' && canEdit && current"
+        v-if="panel === 'upload' && canUpload && current"
         :key="current.id"
         :deployment-id="current.id"
         :deployment-label="deploymentLabel"
@@ -677,7 +680,7 @@ function openDeployment(id: string) {
           :key="activeProject.id"
           :project-id="activeProject.id"
           :project-name="activeProject.name"
-          :can-edit="canEdit"
+          :can-upload="canUpload"
           @go="goFromDashboard"
         />
         <template v-else>

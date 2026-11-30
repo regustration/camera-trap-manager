@@ -1,5 +1,6 @@
 import { type Storage, planCorrection } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
+import { ALL_FEATURES, type ImportFeatures } from "@ctm/services";
 import Fastify from "fastify";
 import { authPlugin } from "./auth/plugin.ts";
 import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
@@ -29,6 +30,8 @@ export interface AppOptions extends AuthRouteOptions {
   allowedOrigins?: string[];
   /** Largest single upload in bytes (default 2 GB, or UPLOAD_MAX_BYTES). */
   uploadMaxBytes?: number;
+  /** Which import features this server runs (default: all, for tests). The real server derives it from the environment. */
+  features?: ImportFeatures;
 }
 
 /**
@@ -36,6 +39,7 @@ export interface AppOptions extends AuthRouteOptions {
  * Without it only the stateless endpoints exist (unit tests), so the preview is open there.
  */
 export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
+  const features = opts.features ?? ALL_FEATURES;
   const app = Fastify({ logger: process.env.NODE_ENV !== "test", trustProxy: process.env.TRUST_PROXY === "true" });
 
   if (deps) await authPlugin(app, deps.prisma, { allowedOrigins: opts.allowedOrigins });
@@ -67,14 +71,16 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
   });
 
   if (deps) {
-    registerAuthRoutes(app, deps.prisma, opts);
+    registerAuthRoutes(app, deps.prisma, { ...opts, features });
     registerDataRoutes(app, deps);
     registerTaggingRoutes(app, deps.prisma);
     registerExportRoutes(app, deps.prisma);
     registerManageRoutes(app, deps.prisma);
     registerProjectRoutes(app, deps.prisma);
-    registerUploadRoutes(app, deps, { maxBytes: opts.uploadMaxBytes });
-    registerInboxRoutes(app, deps.prisma);
+    // Import features that are off are not registered (404), not merely hidden: the database is shared with the
+    // machine that imports, so a public server must not offer the calls at all.
+    if (features.upload) registerUploadRoutes(app, deps, { maxBytes: opts.uploadMaxBytes });
+    if (features.inbox) registerInboxRoutes(app, deps.prisma);
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);

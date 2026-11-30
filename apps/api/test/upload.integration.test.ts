@@ -57,7 +57,7 @@ describe.skipIf(!run)("web upload import", () => {
     };
   });
 
-  const startBatch = async (cookie = c.editor, deploymentId = w.depA.id) => {
+  const startBatch = async (cookie = c.admin, deploymentId = w.depA.id) => {
     const res = await app.inject({ method: "POST", url: `/api/deployments/${deploymentId}/import-batches`, headers: { cookie } });
     return { res, id: res.json().batchId as string };
   };
@@ -70,10 +70,10 @@ describe.skipIf(!run)("web upload import", () => {
     app.inject({
       method: "PUT",
       url: `/api/import-batches/${batchId}/files?name=${encodeURIComponent(name)}${over.lastModified ? `&lastModified=${over.lastModified}` : ""}`,
-      headers: { cookie: over.cookie ?? c.editor, "content-type": "application/octet-stream" },
+      headers: { cookie: over.cookie ?? c.admin, "content-type": "application/octet-stream" },
       payload: body,
     });
-  const finish = (batchId: string, cookie = c.editor) =>
+  const finish = (batchId: string, cookie = c.admin) =>
     app.inject({ method: "POST", url: `/api/import-batches/${batchId}/finish`, headers: { cookie } });
 
   it("uploads files into one batch, dedupes, and closes it", async () => {
@@ -145,7 +145,7 @@ describe.skipIf(!run)("web upload import", () => {
     expect((await upload(id, "notes.txt", Buffer.from("hi"))).statusCode).toBe(415);
     expect((await upload(id, "a.MP4", Buffer.alloc(0))).statusCode).toBe(400);
     const small = await buildApp({ prisma, storage: new LocalStorage(root) }, { uploadMaxBytes: 1000 });
-    const cookie = await login(small, "editor@example.com");
+    const cookie = await login(small, "admin@example.com");
     const b = (await small.inject({ method: "POST", url: `/api/deployments/${w.depA.id}/import-batches`, headers: { cookie } })).json().batchId;
     const big = await small.inject({
       method: "PUT",
@@ -180,10 +180,11 @@ describe.skipIf(!run)("web upload import", () => {
       expect(res.statusCode).toBe(401);
     });
 
-    it("viewers cannot start a batch; outsiders get 404", async () => {
+    it("only project administrators can start a batch: editors and viewers get 403, outsiders 404", async () => {
       expect((await startBatch(c.viewer)).res.statusCode).toBe(403);
+      expect((await startBatch(c.editor)).res.statusCode).toBe(403);
       expect((await startBatch(c.outsider)).res.statusCode).toBe(404);
-      expect((await startBatch(c.editor, w.depB.id)).res.statusCode).toBe(404); // another project's deployment
+      expect((await startBatch(c.admin, w.depB.id)).res.statusCode).toBe(404); // another project's deployment
       expect(await prisma.importBatch.count()).toBe(0);
     });
 
@@ -191,6 +192,7 @@ describe.skipIf(!run)("web upload import", () => {
       const { id } = await startBatch();
       expect((await upload(id, "bushnell-07090001.MOV", bytes[A]!, { cookie: c.outsider })).statusCode).toBe(404);
       expect((await upload(id, "bushnell-07090001.MOV", bytes[A]!, { cookie: c.viewer })).statusCode).toBe(403);
+      expect((await upload(id, "bushnell-07090001.MOV", bytes[A]!, { cookie: c.editor })).statusCode).toBe(403);
       expect((await finish(id, c.outsider)).statusCode).toBe(404);
       expect((await finish("018f0000-0000-7000-8000-000000000000")).statusCode).toBe(404);
       expect(await prisma.media.count()).toBe(0);

@@ -45,7 +45,7 @@
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `INBOX_DIR` | 未設 | 沒設＝整個功能關閉（worker 不掃描、API 不顯示收件匣） |
+| `INBOX_DIR` | 未設 | 沒設＝整個功能關閉（worker 不掃描，API 不註冊收件匣路由，回 404）；公開機台不要設，見 [split-architecture.md §7.2](split-architecture.md) |
 | `INBOX_SCAN_SEC` | 15 | 掃描間隔 |
 | `INBOX_SETTLE_SEC` | 30 | 大小與修改時間連續這麼久沒變，才算複製完成（READY） |
 | `INBOX_PROCESS_SEC` | 5 | 處理器沒事做時的輪詢間隔 |
@@ -194,15 +194,15 @@ PENDING_ASSIGN ──指派──▶ ASSIGNED ──處理器領走──▶ PRO
 ## 7. 指派 API 與畫面
 
 ```
-GET  /api/projects/:id/inbox              -> 待指派與處理中的批次（需 VIEWER）
-POST /api/import-batches/:id/assign       -> { deploymentId }（需 EDITOR）
+GET  /api/projects/:id/inbox              -> 待指派與處理中的批次（專案管理員）
+POST /api/import-batches/:id/assign       -> { deploymentId }（專案管理員）
 ```
 
 `GET` 每個批次回傳：資料夾名稱、狀態、檔案數、總大小、檔案修改時間範圍、「還有 N 個檔案複製中」（`SEEN` 的數量）、處理進度（`IMPORTED + DUPLICATE + FAILED` / 總數）、掃描器的 `warnings`。
 
 `POST assign` 的檢查（任何一項不過都不改資料）：
 
-1. 批次存在且使用者是 `batch.projectId` 的 EDITOR 以上；非成員 404、檢視者 403（沿用 [authz.ts](../apps/api/src/auth/authz.ts)）。
+1. 批次存在且使用者是 `batch.projectId` 的專案管理員（`IMPORT_MIN_ROLE`）；非成員 404、編輯者與檢視者 403（沿用 [authz.ts](../apps/api/src/auth/authz.ts)）。
 2. **`deployment.projectId === batch.projectId`**。不檢查的話，編輯者可以把檔案塞進別的專案的布設。
 3. 條件式 `updateMany where status = PENDING_ASSIGN`，`count !== 1` 回 409（別人剛指派過了）。
 4. 寫稽核紀錄 `import.assign`（誰、哪個批次、哪個布設）。

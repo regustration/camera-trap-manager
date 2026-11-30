@@ -7,6 +7,9 @@ const RANK: Record<Role, number> = { VIEWER: 1, EDITOR: 2, ADMIN: 3 };
 
 export const hasRole = (actual: Role, min: Role) => RANK[actual] >= RANK[min];
 
+/** Importing (inbox and web upload) is for project administrators only. Change the rule here; the web app mirrors it in `canUseImport`. */
+export const IMPORT_MIN_ROLE: Role = "ADMIN";
+
 export async function roleIn(prisma: PrismaClient, userId: string, projectId: string): Promise<Role | null> {
   const m = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } });
   return (m?.role as Role | undefined) ?? null;

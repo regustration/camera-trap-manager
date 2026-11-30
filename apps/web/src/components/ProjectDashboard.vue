@@ -7,7 +7,7 @@ import { formatInstant } from "../format";
 import ActivityCalendar from "./ActivityCalendar.vue";
 import type { PageKey } from "./Sidebar.vue";
 
-const props = defineProps<{ projectId: string; projectName: string; canEdit: boolean }>();
+const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
 /** Go to a page, optionally on a particular deployment. */
 const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string] }>();
 
@@ -85,7 +85,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
         <p v-else-if="data.mediaCount" class="all-good">目前沒有待辦：事件都標記完了，時間也沒有問題。</p>
         <p v-else class="muted">
           這個專案還沒有資料。
-          <button v-if="canEdit && data.deploymentCount" class="link" @click="emit('go', 'upload')">匯入第一批檔案</button>
+          <button v-if="canUpload && data.deploymentCount" class="link" @click="emit('go', 'upload')">匯入第一批檔案</button>
           <button v-else-if="!data.deploymentCount" class="link" @click="emit('go', 'manage')">先建立相機與布設</button>
         </p>
       </section>

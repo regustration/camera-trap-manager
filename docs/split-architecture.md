@@ -37,13 +37,13 @@
 
 | # | 問題 | 位置 |
 |---|---|---|
-| a | 收件匣的 `enabled` 只是 API 回傳的**資訊旗標**（取自 API 行程的 `INBOX_DIR`），**後端並沒有真的關閉**：批次清單與指派布設的路由照樣註冊、照樣可用（只要有專案權限），前端只是在 `enabled` 為假時顯示一行警告。公開平台因此仍暴露著收件匣的操作，而資料庫是共用的（2026-11-30 讀程式；解法見 §7.2） | [routes-inbox.ts:18](../apps/api/src/routes-inbox.ts)、[InboxPanel.vue:102](../apps/web/src/components/InboxPanel.vue) |
-| b | 網頁上傳路由永遠註冊：先寫伺服器暫存（單檔最高 2 GB）再 `put`；公開平台若開著，就會讓媒體檔落在公開伺服器的暫存與儲存（解法見 §7.2） | [app.ts:76](../apps/api/src/app.ts)、[routes-upload.ts](../apps/api/src/routes-upload.ts) |
+| a | 收件匣的 `enabled` 只是 API 回傳的**資訊旗標**（取自 API 行程的 `INBOX_DIR`），**後端並沒有真的關閉**：批次清單與指派布設的路由照樣註冊、照樣可用（只要有專案權限），前端只是在 `enabled` 為假時顯示一行警告。公開平台因此仍暴露著收件匣的操作，而資料庫是共用的（2026-11-30 讀程式）。**已修正（2026-11-30）**：見 §7.2 的「實作記錄」；`enabled` 欄位與那行警告已移除 | [routes-inbox.ts:18](../apps/api/src/routes-inbox.ts)、[InboxPanel.vue:102](../apps/web/src/components/InboxPanel.vue) |
+| b | 網頁上傳路由永遠註冊：先寫伺服器暫存（單檔最高 2 GB）再 `put`；公開平台若開著，就會讓媒體檔落在公開伺服器的暫存與儲存。**已修正（2026-11-30）**：`UPLOAD_ENABLED=false` 時不註冊上傳路由（§7.2） | [app.ts:76](../apps/api/src/app.ts)、[routes-upload.ts](../apps/api/src/routes-upload.ts) |
 | c | worker 與 API 都直接連資料庫；匯入機台要能安全連到公開平台的資料庫 | — |
 | d | Drive 寫入是非同步：本機看到檔案時，雲端可能還沒收到，公開平台會 404 | roadmap §7 已列「上傳中的檔案是否完整」未驗證 |
 | e | 搜尋頁一次 48 張縮圖，每張都走遠端會慢 | [routes.ts](../apps/api/src/routes.ts) `thumb` |
 
-**目前狀態（2026-11-30）**：a、b 尚未改（只有公開平台與匯入機台分開時才擋）；c 延後（單機不需要，見 E6）；d 決定不等雲端、改顯示「同步中」（§7.1-4，未實作）；e 決定縮圖存資料庫（§7.0，未實作）。
+**目前狀態（2026-11-30）**：a、b **已處理**（§7.2 已實作：未開啟的匯入功能後端不註冊、只有專案管理員能用、`PUBLIC_MODE` 保險）；c 延後（單機不需要，見 E6）；d 決定不等雲端、改顯示「同步中」（§7.1-4，未實作）；e 決定縮圖存資料庫（§7.0，未實作）。
 
 ## 4. 實驗總覽與順序
 
@@ -540,7 +540,20 @@ E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 
 
 (c) **加 `PUBLIC_MODE` 保險**（使用者同意）：`PUBLIC_MODE=true` 時，API 與 worker 啟動若發現 `INBOX_DIR` 有設，或 `UPLOAD_ENABLED` 不是 `false`，就**拒絕啟動**並印出原因（不是只警告），避免把本機的 `.env` 複製到公開平台而不自覺。`PUBLIC_MODE` 沒設或為 `false` 時行為不變。要補測試：公開模式加 `INBOX_DIR` 拒絕啟動、公開模式且兩者都關正常啟動、非公開模式不受影響。
 
-**§7.2 的設計問題已全部決定，可以開始實作。**
+**§7.2 的設計問題已全部決定。**
+
+#### 實作記錄（2026-11-30）
+
+| 項目 | 實際做法 |
+|---|---|
+| 開關 | [packages/services/src/features.ts](../packages/services/src/features.ts)：`importFeatures()`（`INBOX_DIR` 有設＝收件匣開；`UPLOAD_ENABLED` 為 `false`／`0`／`off`／`no`＝上傳關）、`publicModeProblems()`、`assertPublicModeSafe()`；api 與 worker 共用 |
+| 後端 | `buildApp(deps, { features })`：關閉的功能**不註冊路由**（404，管理員也一樣）；`features` 沒給時全開（測試與未設定的單機維持原行為）；`apps/api/src/main.ts` 以環境變數決定 |
+| 權限 | `IMPORT_MIN_ROLE = "ADMIN"`（[authz.ts](../apps/api/src/auth/authz.ts)），收件匣的 GET 與指派、網頁上傳的三支路由都用它；編輯者與檢視者 403、非成員 404 |
+| 前端 | `/api/auth/me` 多回 `capabilities: { inbox, upload }`；`canUseImport(role)`（[format.ts](../apps/web/src/format.ts)）；側欄「匯入」「收件匣」與儀表板的「匯入第一批檔案」只在「功能開著且是專案管理員」時顯示，面板本身也有同樣的條件；`InboxResponse.enabled`、`InboxPanel` 的 `canEdit` 與「沒有啟用」的警告已移除 |
+| 保險 | `PUBLIC_MODE=true` 時 API（`INBOX_DIR` 有設，或上傳沒關）與 worker（`INBOX_DIR` 有設）啟動即丟出例外並結束，列出所有問題 |
+| 測試 | `packages/services/test/features.test.ts`（9 項）；`apps/api/test/import-features.integration.test.ts`（6 項：兩個都關時 5 支路由 404 且沒建立任何批次、`capabilities`、單開一個、不給選項時全開、開著時編輯者與檢視者 403、公開機台的標記與儀表板仍可用）；既有的 upload 與 inbox-api 測試改成管理員並補編輯者 403；`apps/web/test/format.test.ts` 補 `canUseImport` |
+| 驗證 | `pnpm -r typecheck` 全過；services 21、web 81、api 296 項測試全過；手動確認 `PUBLIC_MODE=true` 搭配 `INBOX_DIR` 或不關上傳時，API 與 worker 都以結束碼 1 拒絕啟動 |
+| **沒驗證** | 沒有在瀏覽器裡實際看側欄（只有型別檢查與單元測試）；公開機台上 `PUBLIC_MODE` 的完整部署流程沒走過；`UPLOAD_ENABLED=false` 時前端 `UploadPanel` 不會載入，但沒有用瀏覽器確認 |
 
 ## 8. 記錄表（實驗時填）
 
@@ -621,7 +634,7 @@ E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 
 |---|---|---|
 | 10 | **匯入反壓（對策 C）**：計算待上傳量，超過門檻（暫定 64 GB，環境變數可調）才暫停領取；顯示「雲端同步中」進度 | 現在（優先） |
 | 11 | 縮圖存資料庫（§7.0）：`MediaThumbnail` migration、worker 寫入、API 讀取＋ETag、既有 5 張搬移、備份排除、`enqueue-missing` 改判斷 | 現在 |
-| 12 | **匯入功能只給管理員、公開平台後端關閉**（§7.2）：路由未啟用時不註冊、管理員檢查、前端能力旗標、測試 | 對外前（管理員檢查在單機階段也可先做） |
+| 12 | ~~匯入功能只給管理員、公開平台後端關閉（§7.2）~~ **已完成（2026-11-30）**；剩「在瀏覽器實際看一次側欄」 | — |
 | 13 | ~~確認 §7.2 的問題~~ **已決定**：專案管理員、不做獨立匯入權限、加 `PUBLIC_MODE` 保險；§7.2 可直接實作（併入 12 號） | — |
 | 14 | `STORAGE_DIR` 啟動時驗證根目錄存在，避免掛載失敗時在本機建空目錄（§7.1-3） | 兩台時 |
 | 15 | 公開平台讀不到尚未同步的檔案時回應「同步中」而不是錯誤（§7.1-4） | 兩台時 |
@@ -639,7 +652,7 @@ E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 
 
 ### 已完成（2026-11-30）
 
-E0–E4 實驗與結果記錄；pCloud Drive 快取搬到 `D:\.pcloud`；`recoverStaleJobs` 的 try/catch 修正與測試；資料庫 5432 只綁 `127.0.0.1`；R: 掛載停止、本機 rclone token 刪除；README 與 roadmap 的 pCloud 說明。
+E0–E4 實驗與結果記錄；pCloud Drive 快取搬到 `D:\.pcloud`；`recoverStaleJobs` 的 try/catch 修正與測試；資料庫 5432 只綁 `127.0.0.1`；R: 掛載停止、本機 rclone token 刪除；README 與 roadmap 的 pCloud 說明；匯入功能只給專案管理員、未開啟的功能後端不註冊、`PUBLIC_MODE` 保險（§7.2）。
 
 ### 不做（已決定）
 
