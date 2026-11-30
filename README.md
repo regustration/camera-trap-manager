@@ -12,14 +12,14 @@ packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、�
 packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
 packages/db     Prisma schema 與 migration
 packages/pcloud pCloud API client + P0 驗證腳本（待 OAuth App 核准；目前沒有被使用，檔案走 pCloud Drive）
-docs/           樣本分析、pCloud 申請步驟
+docs/           計畫與進度、架構圖、拆開部署的驗證記錄、收件匣設計、備份、樣本分析、pCloud API 申請（見文末「文件」）
 ```
 
 ```powershell
 docker compose up -d                 # PostgreSQL（需先啟動 Docker Desktop）；5432 只綁在本機 127.0.0.1，其他電腦連不到
 pnpm db:migrate                      # 開發資料庫 ctm
 pnpm db:generate                     # pnpm install 後若型別找不到 PrismaClient，重跑這個
-pnpm test                            # 全部套件（約 545 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過
+pnpm test                            # 全部套件（約 578 項）；需要 Postgres 與樣本影片的測試在缺少時會自動略過
 pnpm typecheck
 pnpm dev:api                         # http://127.0.0.1:3000
 pnpm dev:web                         # http://localhost:5173（/api 會轉到 3000）
@@ -44,8 +44,9 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 ```
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
-- **本機快取**：pCloud Drive 讀寫會經過本機快取，要到 pCloud Drive 設定確認快取位置與上限，避免塞滿系統碟。
-- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）pCloud Drive 的「快取上限」**不限制還沒上傳完的檔案**。8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限（5120 MB）的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。一個月 50–60 GB 一次丟進收件匣，快取可能長到同樣大小。目前 Drive 的快取已搬到 `D:\.pcloud`（可用約 590 GB），所以一批的上限改以「快取所在磁碟的可用空間」和一張 SD 卡（約 64 GB）為準；**實測只做到 8 GiB，更大的批量沒驗證過**。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、64 GB 批量沒實測過，所以**每批仍不要超過一張 SD 卡**。
+- **本機快取**：pCloud Drive 讀寫會經過本機快取，預設放在系統碟。本專案已把它搬到 `D:\.pcloud`（在 pCloud Drive 的設定裡改），並在 `.env` 設 `PCLOUD_CACHE_DIR` 讓匯入反壓知道要看哪個資料夾。
+- **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）Drive 的「快取上限」**不限制還沒上傳完的檔案**：8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、**64 GB 批量沒實測過**（只測到 8 GiB），所以**每批仍不要超過一張 SD 卡（約 64 GB）**，並確認快取所在磁碟夠用。
+- **Drive 要自己重新啟動**：實測強制結束 Drive 後，重啟會把未傳完的檔案續傳完（內容一致），但 Drive 不會自己回來；長期使用要設開機自動啟動。
 - **雲端同步不是備份**：在 Drive 上刪除或損毀會一起同步。見下方「資料庫備份」。
 - `Media.pcloudPath` 是歷史欄位名，實際存的是儲存鍵（`originals/xx/<id>.ext`）。
 
@@ -297,28 +298,29 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 
 ## 版本控制
 
-專案根目錄就是這個資料夾（`app/`），分支 `main`。不在版本庫裡的東西：`.env`（本機設定與金鑰）、`.storage/`（`STORAGE_DIR` 沒設時的預設位置）、`node_modules/`、
+專案根目錄就是這個資料夾（`app/`），分支 `main`，遠端是 GitHub（`origin`，`regustration/camera-trap-manager`）；提交後要自己 `git push`。不在版本庫裡的東西：`.env`（本機設定與金鑰）、`.storage/`（`STORAGE_DIR` 沒設時的預設位置）、`node_modules/`、
 以及專案旁邊的 `tmp/` **樣本影片**（體積大，放在 `app/` 外面）。沒有樣本時，用真實影片驗證的測試會自動略過；
 要跑完整測試，把樣本放在 `app/` 的上一層的 `tmp/`（檔名見 `docs/sample-analysis.md`）。
 換行一律用 LF（`.gitattributes`），因為 Prisma 會對 migration 檔案算雜湊，CRLF 會被當成「migration 被改過」。
 
 新環境：`pnpm install` → `docker compose up -d` → `pnpm db:migrate` → `pnpm db:generate`（見下）。
 
-## 起步
-
-```powershell
-pnpm install
-docker compose up -d          # PostgreSQL
-pnpm db:validate
-```
-
-pCloud 申請與驗證見 [docs/pcloud-setup.md](docs/pcloud-setup.md)，
-樣本分析見 [docs/sample-analysis.md](docs/sample-analysis.md)，
 ## 資料庫備份
 
-`pnpm db:backup` 備份、`pnpm db:backup:verify` 做還原演練、`pnpm db:restore` 還原。資料庫整份備份；影片不整批備份，只備份人工標記的關鍵影片（事件上按 K，稀有物種會提示），用 `pnpm cli backup-videos <資料夾>` 複製。細節見 [docs/backup.md](docs/backup.md)。
+`pnpm db:backup` 備份、`pnpm db:backup:verify` 做還原演練、`pnpm db:restore` 還原。資料庫整份備份（縮圖內容預設不含，可重建）；影片不整批備份，只備份人工標記的關鍵影片（事件上按 K，稀有物種會提示），用 `pnpm cli backup-videos <資料夾>` 複製。**目前還沒有排程**。細節見 [docs/backup.md](docs/backup.md)。
 
-計畫與進度見 [docs/roadmap.md](docs/roadmap.md)。
+## 文件
+
+| 文件 | 內容 |
+|---|---|
+| [docs/roadmap.md](docs/roadmap.md) | 整個計畫與目前進度、還沒做的事、已知限制 |
+| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開） |
+| [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計、待辦清單 |
+| [docs/inbox-design.md](docs/inbox-design.md) | 收件匣匯入的設計與實作時的調整 |
+| [docs/backup.md](docs/backup.md) | 資料庫與關鍵影片備份 |
+| [docs/sample-analysis.md](docs/sample-analysis.md) | 樣本影片分析（為什麼時間要當牆上時鐘、為什麼要做瀏覽版） |
+| [docs/pcloud-setup.md](docs/pcloud-setup.md) | pCloud API（OAuth App）申請記錄；**目前不使用**，檔案走 pCloud Drive |
+| [data/taxa/README.md](data/taxa/README.md) | 物種參考名錄的出處與授權 |
 
 ## 設計原則
 

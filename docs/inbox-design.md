@@ -51,6 +51,10 @@
 | `INBOX_PROCESS_SEC` | 5 | 處理器沒事做時的輪詢間隔 |
 | `INBOX_CHUNK` | 20 | 處理器一次處理幾個檔案 |
 | `INBOX_CLAIM_TIMEOUT_MIN` | 30 | 處理中批次多久沒心跳就視為當機（和作業的 30 分鐘一致） |
+| `PCLOUD_CACHE_DIR` | 未設 | **匯入反壓**（設計稿之後加的，見 [split-architecture.md §7.1-6](split-architecture.md)）：收件匣與儲存區在 pCloud Drive 上時，設成 Drive 的快取資料夾，處理器會在「還沒上傳完的量」過大時暫停領取新檔案。沒設＝不啟用 |
+| `INBOX_PAUSE_ABOVE_GB` | 64 | 估計的待上傳量達到這個值就暫停領取新檔案；降到 90% 以下繼續 |
+| `PCLOUD_CACHE_BASELINE_GB` | 6 | 快取資料夾平常就有的量（待上傳量 ＝ 快取大小 − 這個值） |
+| `INBOX_PAUSE_CHECK_SEC` | 30 | 量測快取資料夾的間隔 |
 
 啟動時檢查 `INBOX_DIR` 與 `STORAGE_DIR` 是否在同一個磁碟（`stat().dev`）。不同磁碟時搬移會退化成「複製 → 比對大小 → 刪除來源」，慢很多且多佔一份空間，要在 log 警告。
 
@@ -328,7 +332,7 @@ apps/api/src/cli.ts                   pnpm cli inbox status（印出批次、檔
 
 做到第 5 步，整條流程在命令列加 API 就能用；第 6 步是畫面。
 
-## 13. 待決定
+## 13. 待決定（**皆已照預設實作**，2026-11-29）
 
 | # | 問題 | 預設（照這個做，除非你要改） |
 |---|---|---|
