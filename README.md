@@ -2,7 +2,7 @@
 
 動物自動相機影片管理：Vue web app + Node.js API + PostgreSQL + pCloud。套件管理使用 **pnpm**。
 
-**整個計畫與目前進度**見 [docs/roadmap.md](docs/roadmap.md)（做完什麼、卡在哪、下一步、待你確認的事）。
+**整個計畫與目前進度**見 [docs/roadmap.md](docs/roadmap.md)（做完什麼、卡在哪、下一步、待你確認的事）。**架構與流程圖**見 [docs/architecture.html](docs/architecture.html)（用瀏覽器開；程式分工、一批檔案怎麼走完、現在與之後的部署）。
 
 ```
 apps/api        Fastify API：登入/專案角色權限、成員管理、布設/媒體清單、時間校正（預覽/套用/還原）、影片串流（Range）

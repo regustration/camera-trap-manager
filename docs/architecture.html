@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Trap Manager 架構與流程</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  /* Layout: one narrow reading column, three figures, each with a one-sentence claim above it.
+     Palette: cool greige ground, moss for the programs we wrote, steel blue for data, brass for files that live in pCloud. */
+  :root {
+    --bg: #f4f6f3; --fg: #17211c; --muted: #56635b; --line: #c8d0ca; --surface: #ffffff;
+    --app: #e1eee5; --app-line: #4f8561;
+    --data: #e2eaf4; --data-line: #5f80aa;
+    --store: #f6ecd7; --store-line: #a98235;
+    --accent: #2f6b45;
+    --font-body: "IBM Plex Sans", "Noto Sans TC", system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111715; --fg: #e5ebe7; --muted: #98a69e; --line: #2f3a34; --surface: #19211d;
+      --app: #1b2d22; --app-line: #5f9473;
+      --data: #1a2535; --data-line: #6e8fb8;
+      --store: #2c2515; --store-line: #b8933f;
+      --accent: #8cc9a1;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111715; --fg: #e5ebe7; --muted: #98a69e; --line: #2f3a34; --surface: #19211d;
+    --app: #1b2d22; --app-line: #5f9473;
+    --data: #1a2535; --data-line: #6e8fb8;
+    --store: #2c2515; --store-line: #b8933f;
+    --accent: #8cc9a1;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.65;
+    padding-block: 28px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+  header h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 8px; font-weight: 600; text-wrap: balance; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 62ch; }
+  section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  h2 { font-size: 1.12rem; margin: 0; font-weight: 600; text-wrap: balance; }
+  .claim { margin: 0; max-width: 70ch; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px; }
+  svg { display: block; width: 100%; min-width: 640px; height: auto; color: var(--fg); font-family: var(--font-body); }
+  figcaption { color: var(--muted); font-size: 0.88rem; max-width: 78ch; }
+  code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+
+  /* diagram vocabulary */
+  .n-app   { fill: var(--app);   stroke: var(--app-line);   stroke-width: 1.4; }
+  .n-data  { fill: var(--data);  stroke: var(--data-line);  stroke-width: 1.4; }
+  .n-store { fill: var(--store); stroke: var(--store-line); stroke-width: 1.4; }
+  .n-note  { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+  .n-plan  { stroke-dasharray: 6 4; }
+  .zone    { fill: none; stroke: var(--store-line); stroke-width: 1.2; stroke-dasharray: 2 4; }
+  .lane    { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+  .machine { fill: none; stroke: var(--line); stroke-width: 1.4; }
+  .chip    { fill: var(--surface); stroke: var(--accent); stroke-width: 1.4; }
+  .e       { fill: none; stroke: var(--fg); stroke-width: 1.4; }
+  .e.plan  { stroke: var(--muted); stroke-dasharray: 6 4; }
+  .mk      { fill: var(--fg); }
+  .mk-m    { fill: var(--muted); }
+  .t   { font-size: 13px; font-weight: 600; fill: var(--fg); }
+  .s   { font-size: 11.5px; fill: var(--fg); }
+  .m   { font-size: 11px; font-family: var(--font-mono); fill: var(--fg); }
+  .d   { font-size: 11.5px; fill: var(--muted); }
+  .lb  { font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+  .lb.k { fill: var(--fg); }
+  .lane-name { font-size: 12px; font-weight: 600; fill: var(--accent); }
+  .step { font-size: 13px; font-weight: 600; fill: var(--accent); }
+
+  .todo { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+  .todo li { border-top: 2px solid var(--accent); padding-top: 8px; min-width: 0; }
+  .todo strong { display: block; font-weight: 600; }
+  .todo span { color: var(--muted); font-size: 0.9rem; }
+  footer { color: var(--muted); font-size: 0.82rem; }
+</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <h1>Camera Trap Manager 架構與流程</h1>
+    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面三張圖依序是程式怎麼分工、一批檔案怎麼走完、以及目前與之後的部署。</p>
+  </header>
+
+  <section>
+    <h2>1. 程式怎麼分工</h2>
+    <p class="claim">網站與 worker 不直接說話，兩邊都靠同一個資料庫和同一個儲存區協作：API 負責回應人，worker 負責背景轉檔與收件匣。</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 960 660" role="img" aria-label="架構圖：瀏覽器連到 API，API 與 worker 都讀寫 PostgreSQL 和放在 pCloud Drive 上的儲存區，worker 另外掃描收件匣，SD 卡的檔案複製進收件匣，Drive 再非同步上傳到 pCloud 雲端。">
+          <defs>
+            <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
+          </defs>
+
+          <!-- notes along the top -->
+          <rect class="n-note" x="20" y="20" width="310" height="100" rx="6"/>
+          <text class="t" x="34" y="42">共用套件（api 與 worker 都引用）</text>
+          <text class="s" x="34" y="64"><tspan class="m">core</tspan>　時間 · 檔名 · ffprobe · 儲存介面</text>
+          <text class="s" x="34" y="82"><tspan class="m">services</tspan>　匯入 · 時間 · 事件 · 收件匣</text>
+          <text class="s" x="34" y="100"><tspan class="m">db</tspan>　Prisma schema 與 migration</text>
+
+          <rect class="n-data" x="360" y="20" width="250" height="100" rx="6"/>
+          <text class="t" x="374" y="42">PostgreSQL（Docker）</text>
+          <text class="m" x="374" y="62">127.0.0.1:5432</text>
+          <text class="s" x="374" y="80">Media · Event · Observation</text>
+          <text class="s" x="374" y="98">Job · ImportBatch · InboxFile</text>
+
+          <rect class="n-note" x="640" y="20" width="300" height="100" rx="6"/>
+          <text class="t" x="654" y="42">權限（以專案為單位）</text>
+          <text class="s" x="654" y="62">檢視者 &lt; 編輯者 &lt; 管理員</text>
+          <text class="s" x="654" y="80">匯入與收件匣：只有專案管理員</text>
+          <text class="s" x="654" y="98">系統管理員（isSuperuser）：管帳號</text>
+
+          <!-- programs -->
+          <rect class="n-app" x="20" y="215" width="170" height="70" rx="6"/>
+          <text class="t" x="34" y="238">瀏覽器</text>
+          <text class="m" x="34" y="256">apps/web</text>
+          <text class="s" x="34" y="274">Vue 3 + Vite</text>
+
+          <rect class="n-app" x="280" y="185" width="210" height="130" rx="6"/>
+          <text class="t" x="294" y="208">apps/api · Fastify</text>
+          <text class="s" x="294" y="229">登入 · 專案角色檢查</text>
+          <text class="s" x="294" y="247">媒體清單 · 時間校正</text>
+          <text class="s" x="294" y="265">標記 · 搜尋 · 統計 · 匯出</text>
+          <text class="s" x="294" y="283">影片串流（Range）</text>
+          <text class="d" x="294" y="301">匯入路由依設定開關</text>
+
+          <rect class="n-app" x="650" y="185" width="290" height="130" rx="6"/>
+          <text class="t" x="664" y="208">apps/worker</text>
+          <text class="s" x="664" y="229">縮圖 · 720p 瀏覽版（ffmpeg）</text>
+          <text class="s" x="664" y="247">OCR 讀畫面燒錄的資訊條</text>
+          <text class="s" x="664" y="265">收件匣掃描與處理</text>
+          <text class="d" x="664" y="283">INBOX_DIR 有設才跑</text>
+
+          <!-- P: drive zone -->
+          <rect class="zone" x="300" y="380" width="530" height="160" rx="8"/>
+          <text class="lb" x="314" y="398">P: ＝ pCloud Drive（快取在 D:\.pcloud）</text>
+
+          <rect class="n-store" x="320" y="410" width="240" height="110" rx="6"/>
+          <text class="t" x="334" y="432">儲存區 STORAGE_DIR</text>
+          <text class="m" x="334" y="452">originals/xx/&lt;id&gt;.ext</text>
+          <text class="m" x="334" y="470">proxies/ · thumbs/</text>
+          <text class="d" x="334" y="490">路徑只含 media id，改時間不搬檔</text>
+
+          <rect class="n-store" x="640" y="410" width="170" height="110" rx="6"/>
+          <text class="t" x="654" y="432">收件匣 INBOX_DIR</text>
+          <text class="m" x="654" y="452">&lt;專案&gt;/&lt;SD 卡&gt;/…</text>
+          <text class="m" x="654" y="470">_quarantine/</text>
+          <text class="d" x="654" y="490">程式從不刪除檔案</text>
+
+          <rect class="n-note" x="860" y="440" width="90" height="60" rx="6"/>
+          <text class="t" x="905" y="466" text-anchor="middle">SD 卡</text>
+          <text class="s" x="905" y="484" text-anchor="middle">讀卡機</text>
+
+          <rect class="n-store" x="380" y="590" width="330" height="50" rx="6"/>
+          <text class="t" x="394" y="612">pCloud 雲端</text>
+          <text class="s" x="394" y="630">Drive 在背景上傳，約 5 MB/s</text>
+
+          <!-- edges -->
+          <line class="e" x1="190" y1="250" x2="280" y2="250" marker-end="url(#a1)"/>
+          <text class="lb k" x="235" y="240" text-anchor="middle">HTTPS</text>
+          <text class="lb" x="235" y="268" text-anchor="middle">cookie 登入</text>
+
+          <line class="e" x1="385" y1="185" x2="430" y2="120" marker-end="url(#a1)"/>
+          <text class="lb" x="398" y="160" text-anchor="end">Prisma 讀寫</text>
+
+          <line class="e" x1="720" y1="185" x2="580" y2="120" marker-end="url(#a1)"/>
+          <text class="lb" x="668" y="162">領作業 · 寫狀態</text>
+
+          <line class="e" x1="360" y1="315" x2="400" y2="410" marker-end="url(#a1)"/>
+          <text class="lb" x="372" y="364" text-anchor="end">storage.open</text>
+          <text class="lb" x="372" y="380" text-anchor="end">串流影片</text>
+
+          <line class="e" x1="700" y1="315" x2="545" y2="410" marker-end="url(#a1)"/>
+          <text class="lb" x="616" y="350" text-anchor="end">寫縮圖 · 瀏覽版</text>
+          <text class="lb" x="616" y="366" text-anchor="end">讀原始檔 · 搬入</text>
+
+          <line class="e" x1="760" y1="315" x2="760" y2="410" marker-end="url(#a1)"/>
+          <text class="lb" x="770" y="368">掃描 · 讀檔</text>
+
+          <line class="e" x1="640" y1="470" x2="562" y2="470" marker-end="url(#a1)"/>
+          <text class="lb k" x="601" y="460" text-anchor="middle">adopt</text>
+          <text class="lb" x="601" y="490" text-anchor="middle">＝改名</text>
+
+          <line class="e" x1="860" y1="470" x2="812" y2="470" marker-end="url(#a1)"/>
+          <text class="lb" x="836" y="460" text-anchor="middle">複製</text>
+
+          <line class="e" x1="545" y1="540" x2="545" y2="590" marker-end="url(#a1)"/>
+          <text class="lb" x="557" y="570">Drive 背景上傳</text>
+        </svg>
+      </div>
+      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>2. 一批檔案怎麼走完</h2>
+    <p class="claim">人只做三件事：放檔案、指派布設、事後檢查標記；中間的偵測、去重、搬檔與轉檔都是自動的，而且標記不必等雲端上傳完。</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 940 540" role="img" aria-label="匯入流程：管理員把 SD 卡複製進收件匣，系統偵測並建立待指派批次，管理員指派布設，系統處理檔案並搬進儲存區，worker 產生縮圖、瀏覽版與文字辨識，最後管理員檢查時間、標記並匯出。">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
+          </defs>
+
+          <rect class="lane" x="0" y="18" width="940" height="172" rx="6"/>
+          <text class="lane-name" x="10" y="36">你（專案管理員）</text>
+          <rect class="lane" x="0" y="232" width="940" height="176" rx="6"/>
+          <text class="lane-name" x="10" y="250">系統（自動）</text>
+
+          <!-- you -->
+          <rect class="n-app" x="4" y="50" width="132" height="130" rx="6"/>
+          <text class="step" x="16" y="72">①</text><text class="t" x="36" y="72">放資料</text>
+          <text class="s" x="16" y="94">複製 SD 卡到</text>
+          <text class="s" x="16" y="112">收件匣資料夾</text>
+          <text class="d" x="16" y="134">（或網頁「匯入」</text>
+          <text class="d" x="16" y="152">上傳，管理員）</text>
+
+          <rect class="n-app" x="324" y="50" width="132" height="130" rx="6"/>
+          <text class="step" x="336" y="72">③</text><text class="t" x="356" y="72">指派</text>
+          <text class="s" x="336" y="94">在「收件匣」選</text>
+          <text class="s" x="336" y="112">相機與布設</text>
+          <text class="d" x="336" y="134">時間吻合的排前面</text>
+          <text class="d" x="336" y="152">不會自動選</text>
+
+          <rect class="n-app" x="804" y="50" width="132" height="130" rx="6"/>
+          <text class="step" x="816" y="72">⑥</text><text class="t" x="836" y="72">整理</text>
+          <text class="s" x="816" y="94">校正可疑的時間</text>
+          <text class="s" x="816" y="112">標記事件與物種</text>
+          <text class="s" x="816" y="130">匯出 Camtrap DP</text>
+          <text class="d" x="816" y="152">備份關鍵影片</text>
+
+          <!-- system -->
+          <rect class="n-store" x="164" y="262" width="132" height="130" rx="6"/>
+          <text class="step" x="176" y="284">②</text><text class="t" x="196" y="284">偵測</text>
+          <text class="s" x="176" y="306">每 15 秒掃描</text>
+          <text class="s" x="176" y="324">30 秒沒變才算</text>
+          <text class="s" x="176" y="342">複製完成</text>
+          <text class="d" x="176" y="364">→ 批次「待指派」</text>
+
+          <rect class="n-store" x="484" y="262" width="132" height="130" rx="6"/>
+          <text class="step" x="496" y="284">④</text><text class="t" x="516" y="284">匯入</text>
+          <text class="s" x="496" y="306">雜湊 · 讀資訊</text>
+          <text class="s" x="496" y="324">去重 · 解析時間</text>
+          <text class="s" x="496" y="342">搬進儲存區</text>
+          <text class="d" x="496" y="364">建 Media 與作業</text>
+
+          <rect class="n-store" x="644" y="262" width="132" height="130" rx="6"/>
+          <text class="step" x="656" y="284">⑤</text><text class="t" x="676" y="284">轉檔</text>
+          <text class="s" x="656" y="306">縮圖</text>
+          <text class="s" x="656" y="324">720p 瀏覽版</text>
+          <text class="s" x="656" y="342">OCR 資訊條</text>
+          <text class="d" x="656" y="364">全部完成再整批</text>
+          <text class="d" x="656" y="380">重查時間</text>
+
+          <!-- edges -->
+          <polyline class="e" points="70,180 70,205 230,205 230,262" marker-end="url(#a2)"/>
+          <polyline class="e" points="270,262 270,225 390,225 390,180" marker-end="url(#a2)"/>
+          <polyline class="e" points="430,180 430,205 550,205 550,262" marker-end="url(#a2)"/>
+          <line class="e" x1="616" y1="327" x2="644" y2="327" marker-end="url(#a2)"/>
+          <polyline class="e" points="750,262 750,225 870,225 870,180" marker-end="url(#a2)"/>
+
+          <!-- batch status -->
+          <text class="lane-name" x="4" y="436">批次狀態</text>
+          <rect class="chip" x="4" y="446" width="100" height="30" rx="15"/>
+          <text class="s" x="54" y="465" text-anchor="middle">待指派</text>
+          <line class="e" x1="104" y1="461" x2="130" y2="461" marker-end="url(#a2)"/>
+          <rect class="chip" x="134" y="446" width="100" height="30" rx="15"/>
+          <text class="s" x="184" y="465" text-anchor="middle">已指派</text>
+          <line class="e" x1="234" y1="461" x2="260" y2="461" marker-end="url(#a2)"/>
+          <rect class="chip" x="264" y="446" width="100" height="30" rx="15"/>
+          <text class="s" x="314" y="465" text-anchor="middle">處理中</text>
+          <line class="e" x1="364" y1="461" x2="390" y2="461" marker-end="url(#a2)"/>
+          <rect class="chip" x="394" y="446" width="170" height="30" rx="15"/>
+          <text class="s" x="479" y="465" text-anchor="middle">待檢查（有可疑時間）或完成</text>
+          <text class="d" x="4" y="506">網頁上傳的批次從「上傳中」開始。重複的檔案進 _quarantine/duplicate，讀不出來的進 _quarantine/failed。</text>
+          <text class="d" x="4" y="524">程式從不刪除收件匣裡的檔案。指派之後才放進來的檔案會成為新的批次。</text>
+        </svg>
+      </div>
+      <figcaption>底部那一列是資料庫裡的批次狀態。①②③ 是收件匣流程；網頁上傳跳過 ②③，直接在上傳時選好布設。④ 搬進儲存區之前先在原地算雜湊並讀影片資訊，所以檔案的修改時間不會被改掉。⑤ 產生的縮圖與瀏覽版是 Media 變成「可用」的條件，OCR 失敗不會讓影片變成失敗。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>3. 現在與之後的部署</h2>
+    <p class="claim">現在所有東西都在同一台電腦上；之後要給少數人使用時，公開機台只留網站與 API，匯入功能在那台機器上根本不存在，由啟動時的檢查保證。</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 940 510" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦；右邊是計畫中的公開機台與匯入機台，兩者共用資料庫並都連到 pCloud，其中資料庫連線與唯讀掛載尚未驗證。">
+          <defs>
+            <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
+            <marker id="a3m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
+          </defs>
+
+          <text class="t" x="10" y="22">現在：單機（個人使用）</text>
+          <text class="t" x="490" y="22">計畫：公開機台 ＋ 匯入機台</text>
+
+          <!-- left: one machine -->
+          <rect class="machine" x="10" y="36" width="440" height="330" rx="8"/>
+          <text class="lb" x="24" y="58">同一台電腦</text>
+
+          <rect class="n-app" x="30" y="72" width="190" height="66" rx="6"/>
+          <text class="t" x="44" y="95">網站 + API</text>
+          <text class="m" x="44" y="115">apps/web · apps/api</text>
+
+          <rect class="n-app" x="240" y="72" width="190" height="66" rx="6"/>
+          <text class="t" x="254" y="95">worker</text>
+          <text class="s" x="254" y="115">轉檔 · OCR · 收件匣</text>
+
+          <rect class="n-data" x="30" y="180" width="190" height="60" rx="6"/>
+          <text class="t" x="44" y="203">PostgreSQL（Docker）</text>
+          <text class="m" x="44" y="223">只聽 127.0.0.1</text>
+
+          <rect class="n-store" x="240" y="180" width="190" height="60" rx="6"/>
+          <text class="t" x="254" y="203">P: pCloud Drive</text>
+          <text class="s" x="254" y="223">儲存區 + 收件匣</text>
+
+          <line class="e" x1="125" y1="138" x2="125" y2="180" marker-end="url(#a3)"/>
+          <text class="lb" x="135" y="163">Prisma</text>
+          <line class="e" x1="335" y1="138" x2="335" y2="180" marker-end="url(#a3)"/>
+          <text class="lb" x="345" y="163">讀寫檔案</text>
+
+          <text class="m" x="24" y="272">INBOX_DIR 有設</text>
+          <text class="s" x="24" y="294">匯入與收件匣：只有專案管理員</text>
+          <text class="s" x="24" y="314">API 與 worker 共用同一個 .env</text>
+          <text class="d" x="24" y="338">網站與 API 也會讀同一個儲存區來串流影片</text>
+
+          <rect class="n-store" x="230" y="410" width="210" height="56" rx="6"/>
+          <text class="t" x="244" y="432">pCloud 雲端</text>
+          <text class="s" x="244" y="452">序列上傳，約 5 MB/s</text>
+          <line class="e" x1="335" y1="240" x2="335" y2="410" marker-end="url(#a3)"/>
+          <text class="lb" x="345" y="392">Drive 非同步上傳</text>
+
+          <!-- right: two machines -->
+          <rect class="n-app" x="500" y="40" width="400" height="120" rx="6"/>
+          <text class="t" x="514" y="62">公開機台（給少數特定人員）</text>
+          <text class="s" x="514" y="82">網站 + API，不跑收件匣的 worker</text>
+          <text class="m" x="514" y="100">PUBLIC_MODE=true · 不設 INBOX_DIR</text>
+          <text class="m" x="514" y="118">UPLOAD_ENABLED=false</text>
+          <text class="s" x="514" y="140" style="font-weight:600">→ 匯入與收件匣的路由不存在（404）</text>
+
+          <rect class="n-data n-plan" x="580" y="210" width="260" height="50" rx="6"/>
+          <text class="t" x="594" y="232">PostgreSQL（放哪、怎麼連：待定）</text>
+          <text class="d" x="594" y="250">VPN 或通道，5432 不對外開放</text>
+
+          <rect class="n-app" x="500" y="300" width="400" height="90" rx="6"/>
+          <text class="t" x="514" y="322">匯入機台（特定一台）</text>
+          <text class="s" x="514" y="342">worker ＋ 收件匣，裝了 pCloud Drive（P:）</text>
+          <text class="s" x="514" y="362">INBOX_DIR 有設 · 匯入只有專案管理員</text>
+
+          <rect class="n-store" x="580" y="430" width="260" height="50" rx="6"/>
+          <text class="t" x="594" y="452">pCloud 雲端</text>
+          <text class="s" x="594" y="470">第二個帳號唯讀分享（待測）</text>
+
+          <line class="e plan" x1="700" y1="160" x2="700" y2="210" marker-end="url(#a3m)"/>
+          <text class="lb" x="710" y="190">讀寫</text>
+          <line class="e plan" x1="700" y1="300" x2="700" y2="260" marker-end="url(#a3m)"/>
+          <text class="lb" x="710" y="284">讀寫</text>
+          <line class="e" x1="700" y1="390" x2="700" y2="430" marker-end="url(#a3)"/>
+          <text class="lb" x="710" y="414">P: 寫入</text>
+          <polyline class="e plan" points="900,100 922,100 922,455 842,455" marker-end="url(#a3m)"/>
+          <text class="lb" x="916" y="236" text-anchor="end">唯讀掛載</text>
+          <text class="lb" x="916" y="252" text-anchor="end">（rclone）</text>
+
+          <!-- legend -->
+          <line class="e" x1="10" y1="496" x2="44" y2="496" marker-end="url(#a3)"/>
+          <text class="d" x="52" y="500">已做並測過</text>
+          <line class="e plan" x1="170" y1="496" x2="204" y2="496" marker-end="url(#a3m)"/>
+          <text class="d" x="212" y="500">規劃，還沒驗證</text>
+        </svg>
+      </div>
+      <figcaption>兩台機器共用同一個資料庫，所以匯入功能必須在後端關掉：只在網頁隱藏，擋不住直接呼叫 API。<code>PUBLIC_MODE=true</code> 時，只要設了 <code>INBOX_DIR</code>，或網頁上傳沒關，API 與 worker 都會拒絕啟動。虛線的三條連線都還沒做：資料庫怎麼讓兩台都連得到、公開機台怎麼讀 pCloud、以及第二帳號的唯讀分享。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>接下來要做的</h2>
+    <ul class="todo">
+      <li><strong>Drive 重啟續傳測試</strong><span>有待上傳的檔案時重啟 pCloud Drive，看會不會續傳；決定匯入反壓要怎麼做。</span></li>
+      <li><strong>匯入反壓</strong><span>待上傳量超過門檻（暫定 64 GB）才暫停領取新檔案，並顯示「雲端同步中」。</span></li>
+      <li><strong>縮圖改存資料庫</strong><span>搜尋頁一次 48 張縮圖，逐張走遠端會突然變慢。</span></li>
+      <li><strong>對外開放前</strong><span>HTTPS 與登入保護、換資料庫密碼、備份並演練還原、第二帳號唯讀分享。</span></li>
+    </ul>
+  </section>
+
+  <footer>依 README、docs/split-architecture.md 與目前的程式整理（2026-11-30）。虛線與「待定」的部分尚未實作或驗證。</footer>
+</main>
+</body>
+</html>
