@@ -238,8 +238,13 @@ export async function runLoop(
     while (!opts.signal.aborted) {
       if (Date.now() - lastRecover > 5 * 60_000) {
         lastRecover = Date.now();
-        const n = await recoverStaleJobs(deps.prisma);
-        if (n) deps.log?.(`recovered ${n} stale job(s)`);
+        try {
+          const n = await recoverStaleJobs(deps.prisma);
+          if (n) deps.log?.(`recovered ${n} stale job(s)`);
+        } catch (e) {
+          // Same as runOnce below: a database that is briefly unreachable must not end the worker.
+          deps.log?.(`recover error: ${(e as Error).message}`);
+        }
       }
       let result: RunResult = "idle";
       try {
