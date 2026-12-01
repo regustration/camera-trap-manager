@@ -37,12 +37,13 @@ import VideoDialog from "./components/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "./format";
 import { neighbour, nextUntagged } from "./tagging";
 
-type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK";
+type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
 const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "ALL", label: "全部" },
   { key: "SUSPECT", label: "可疑" },
   { key: "CORRECTED", label: "已校正" },
   { key: "OK", label: "正常" },
+  { key: "NAME_MISMATCH", label: "相機名稱不符" },
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map";
@@ -94,17 +95,41 @@ const canUpload = computed(() => !!me.value?.capabilities.upload && canUseImport
 const deploymentLabel = computed(() =>
   current.value ? `${current.value.cameraName}${current.value.locationName ? ` · ${current.value.locationName}` : ""}` : "",
 );
+// Camera-name mismatches the user confirmed are OCR misreads. Kept per browser, by media id.
+const DISMISS_KEY = "nameMismatchDismissed";
+const dismissedMismatch = ref<Set<string>>(
+  new Set<string>(JSON.parse(localStorage.getItem(DISMISS_KEY) ?? "[]") as string[]),
+);
+const nameMismatchRows = computed(() => overlayMismatches(media.value).filter((m) => !dismissedMismatch.value.has(m.id)));
+const nameMismatchCount = computed(() => nameMismatchRows.value.length);
+function saveDismissed(next: Set<string>) {
+  dismissedMismatch.value = next;
+  localStorage.setItem(DISMISS_KEY, JSON.stringify([...next]));
+}
+function dismissNameMismatch(ids: string[] = nameMismatchRows.value.map((m) => m.id)) {
+  const next = new Set(dismissedMismatch.value);
+  for (const id of ids) next.add(id);
+  saveDismissed(next);
+  if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
+}
+function restoreNameMismatch(id: string) {
+  const next = new Set(dismissedMismatch.value);
+  next.delete(id);
+  saveDismissed(next);
+}
 const counts = computed(() => ({
   ALL: media.value.length,
   SUSPECT: media.value.filter((m) => m.timeStatus === "SUSPECT").length,
   CORRECTED: media.value.filter((m) => m.timeStatus === "CORRECTED").length,
   OK: media.value.filter((m) => m.timeStatus === "OK").length,
+  NAME_MISMATCH: nameMismatchCount.value,
 }));
-const rows = computed(() =>
-  filter.value === "ALL" ? media.value : media.value.filter((m) => m.timeStatus === filter.value),
-);
+const rows = computed(() => {
+  if (filter.value === "ALL") return media.value;
+  if (filter.value === "NAME_MISMATCH") return nameMismatchRows.value;
+  return media.value.filter((m) => m.timeStatus === filter.value);
+});
 const processingCount = computed(() => media.value.filter((m) => isProcessing(m.status)).length);
-const nameMismatchCount = computed(() => overlayMismatches(media.value).length);
 const failedCount = computed(() => media.value.filter((m) => m.status === "FAILED").length);
 const untaggedEvents = computed(
   () => events.value.filter((e) => !e.observations.some((o) => o.type !== "unclassified")).length,
@@ -751,6 +776,8 @@ function openDeployment(id: string) {
           <p v-if="nameMismatchCount" class="banner" role="status">
             有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣，
             可能是 SD 卡放錯布設，請確認。
+            <button class="link" @click="filter = 'NAME_MISMATCH'">只看這些檔案</button>
+            <button class="link" @click="dismissNameMismatch()">全部都是辨識錯誤，不再提醒</button>
           </p>
 
           <CorrectionPanel
@@ -766,7 +793,7 @@ function openDeployment(id: string) {
 
           <nav class="filters" aria-label="篩選">
             <button
-              v-for="f in FILTERS"
+              v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
               :key="f.key"
               :class="{ on: filter === f.key }"
               :aria-pressed="filter === f.key"
@@ -781,6 +808,9 @@ function openDeployment(id: string) {
             :tz="tz"
             :can-edit="canEdit"
             :active-anchor-id="correcting?.id ?? null"
+            :dismissed="dismissedMismatch"
+            @dismiss="dismissNameMismatch([$event.id])"
+            @restore="restoreNameMismatch($event.id)"
             @play="playing = $event"
             @correct="startCorrection"
           />

@@ -167,7 +167,7 @@ export function describeOverlay(o: OverlayInfo): { state: "pending" | "empty" | 
 }
 
 /** Files whose on-screen camera name disagrees with the camera registered for this deployment. */
-export const overlayMismatches = (rows: ReadonlyArray<{ overlay: OverlayInfo }>) =>
+export const overlayMismatches = <T extends { overlay: OverlayInfo }>(rows: ReadonlyArray<T>): T[] =>
   rows.filter((r) => r.overlay.nameMatches === false);
 
 /** What an event row shows under its thumbnail: when it started in the deployment's timezone, how many files, how long in total. */

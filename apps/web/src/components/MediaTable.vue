@@ -11,8 +11,20 @@ import {
   parseIssues,
 } from "../format";
 
-defineProps<{ rows: MediaRow[]; tz: string; activeAnchorId: string | null; canEdit: boolean }>();
-defineEmits<{ play: [row: MediaRow]; correct: [row: MediaRow] }>();
+defineProps<{
+  rows: MediaRow[];
+  tz: string;
+  activeAnchorId: string | null;
+  canEdit: boolean;
+  /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
+  dismissed: ReadonlySet<string>;
+}>();
+defineEmits<{
+  play: [row: MediaRow];
+  correct: [row: MediaRow];
+  dismiss: [row: MediaRow];
+  restore: [row: MediaRow];
+}>();
 </script>
 
 <template>
@@ -66,7 +78,16 @@ defineEmits<{ play: [row: MediaRow]; correct: [row: MediaRow] }>();
           <td class="ov">
             <template v-if="describeOverlay(r.overlay).state === 'ok'">
               <div v-for="p in describeOverlay(r.overlay).parts" :key="p" class="nw">{{ p }}</div>
-              <div v-if="r.overlay.nameMatches === false" class="mismatch">與這台相機登錄的名稱不符</div>
+              <template v-if="r.overlay.nameMatches === false">
+                <div v-if="!dismissed.has(r.id)" class="mismatch">
+                  與這台相機登錄的名稱不符
+                  <button class="link" @click="$emit('dismiss', r)">是辨識錯誤</button>
+                </div>
+                <div v-else class="muted small">
+                  已確認為辨識錯誤
+                  <button class="link" @click="$emit('restore', r)">還原</button>
+                </div>
+              </template>
             </template>
             <span v-else class="muted small" :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'">
               {{ r.overlay.read ? "—" : "讀取中…" }}
