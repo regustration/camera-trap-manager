@@ -167,8 +167,9 @@
 
           <!-- edges -->
           <line class="e" x1="190" y1="250" x2="280" y2="250" marker-end="url(#a1)"/>
-          <text class="lb k" x="235" y="240" text-anchor="middle">HTTPS</text>
+          <text class="lb k" x="235" y="240" text-anchor="middle">HTTP</text>
           <text class="lb" x="235" y="268" text-anchor="middle">cookie 登入</text>
+          <text class="lb" x="235" y="284" text-anchor="middle">對外前改 HTTPS</text>
 
           <line class="e" x1="385" y1="185" x2="430" y2="120" marker-end="url(#a1)"/>
           <text class="lb" x="398" y="160" text-anchor="end">Prisma 讀寫</text>
@@ -295,7 +296,7 @@
     <p class="claim">現在所有東西都在同一台電腦上；之後要給少數人使用時，公開機台只留網站與 API，匯入功能在那台機器上根本不存在，由啟動時的檢查保證。</p>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 510" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦；右邊是計畫中的公開機台與匯入機台，兩者共用資料庫並都連到 pCloud，其中資料庫連線與唯讀掛載尚未驗證。">
+        <svg viewBox="0 0 940 510" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦；右邊是計畫中的公開機台與匯入機台，兩者共用資料庫並都連到 pCloud，其中資料庫連線尚未實測，rclone 唯讀掛載已實驗驗證，第二帳號唯讀分享尚未實測。">
           <defs>
             <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
             <marker id="a3m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
@@ -369,29 +370,30 @@
           <text class="lb" x="710" y="414">P: 寫入</text>
           <polyline class="e plan" points="900,100 922,100 922,455 842,455" marker-end="url(#a3m)"/>
           <text class="lb" x="916" y="236" text-anchor="end">唯讀掛載</text>
-          <text class="lb" x="916" y="252" text-anchor="end">（rclone）</text>
+          <text class="lb" x="916" y="252" text-anchor="end">（rclone，已實驗）</text>
 
           <!-- legend -->
           <line class="e" x1="10" y1="496" x2="44" y2="496" marker-end="url(#a3)"/>
           <text class="d" x="52" y="500">已做並測過</text>
           <line class="e plan" x1="170" y1="496" x2="204" y2="496" marker-end="url(#a3m)"/>
-          <text class="d" x="212" y="500">規劃，還沒驗證</text>
+          <text class="d" x="212" y="500">規劃，還沒部署</text>
         </svg>
       </div>
-      <figcaption>兩台機器共用同一個資料庫，所以匯入功能必須在後端關掉：只在網頁隱藏，擋不住直接呼叫 API。<code>PUBLIC_MODE=true</code> 時，只要設了 <code>INBOX_DIR</code>，或網頁上傳沒關，API 與 worker 都會拒絕啟動。虛線的三條連線都還沒做：資料庫怎麼讓兩台都連得到、公開機台怎麼讀 pCloud、以及第二帳號的唯讀分享。</figcaption>
+      <figcaption>兩台機器共用同一個資料庫，所以匯入功能必須在後端關掉：只在網頁隱藏，擋不住直接呼叫 API。<code>PUBLIC_MODE=true</code> 時，只要設了 <code>INBOX_DIR</code>，或網頁上傳沒關，API 與 worker 都會拒絕啟動。虛線都還沒部署，而且拆開部署已決定延後，先走單機。資料庫怎麼讓兩台都連得到（VPN 或通道）已評估，實測延後；公開機台用 rclone 唯讀掛載讀 pCloud 已實驗驗證（E1）；真正能限制權限的「第二帳號唯讀分享」還沒實測（E7）。</figcaption>
     </figure>
   </section>
 
   <section>
     <h2>接下來要做的</h2>
     <ul class="todo">
-      <li><strong>驗證匯入反壓</strong><span>已實作：用 Drive 快取資料夾大小估計待上傳量，超過 64 GB 暫停領取新檔案，收件匣顯示「雲端同步中」。還沒用 64 GB 級批量驗證門檻與基準值。</span></li>
-      <li><strong>Drive 要能自己重啟</strong><span>測試中 Drive 被結束後不會自己回來；要設開機自動啟動與異常結束後重啟，worker 也一樣。</span></li>
-      <li><strong>對外開放前</strong><span>HTTPS 與登入保護、換資料庫密碼、備份並演練還原、第二帳號唯讀分享。</span></li>
+      <li><strong>1. 資料安全</strong><span>備份排程：腳本與資料庫還原演練都做過，但從沒排程執行，資料庫（標記與校正只在這裡）目前只有一份；先決定備份目的地。另外換掉資料庫預設密碼、確認 GitHub 庫是私有還是公開。</span></li>
+      <li><strong>2. 驗證已做的功能</strong><span>匯入反壓已實作（Drive 快取超過 64 GB 暫停領取新檔案），還沒用 64 GB 級批量實測；在瀏覽器實際看一次新介面；用真實資料試用一輪；冷檔案讀取速度。</span></li>
+      <li><strong>3. 能長期放著跑</strong><span>Drive 被結束後不會自己回來：Drive 與 worker 要開機自動啟動、異常結束後重啟；<code>STORAGE_DIR</code> 啟動檢查（Drive 沒掛載時不能默默建空資料夾）；監控與告警。</span></li>
+      <li><strong>4. 對外開放前</strong><span>反向代理、HTTPS 與登入保護；第二個 pCloud 帳號唯讀分享實測；向 pCloud 確認條款與流量；撤銷測試用的 rclone 授權；排程上線後再演練一次還原。</span></li>
     </ul>
   </section>
 
-  <footer>依 README、docs/split-architecture.md 與目前的程式整理（2026-11-30）。虛線與「待定」的部分尚未實作或驗證。</footer>
+  <footer>依 README、docs/roadmap.md、docs/split-architecture.md 與目前的程式整理（2026-12-01）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
 </main>
 </body>
 </html>
