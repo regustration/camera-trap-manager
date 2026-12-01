@@ -4,6 +4,7 @@ import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
+import { lockedBatch } from "./routes-batches.ts";
 
 const OBSERVATION_TYPES = ["animal", "human", "vehicle", "blank", "unknown", "unclassified"] as const;
 
@@ -218,8 +219,11 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
   app.get<{ Params: { id: string } }>("/api/deployments/:id/events", async (req, reply) => {
     const dep = await prisma.deployment.findUnique({ where: { id: req.params.id } });
     if (!(await authorize(prisma, req, reply, dep?.projectId, "VIEWER"))) return reply;
+    const q = z.object({ batchId: z.uuid().optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "invalid_query", message: "批次編號不正確" });
     const events = await prisma.event.findMany({
-      where: { deploymentId: dep!.id },
+      // a batch id from another deployment simply matches nothing
+      where: { deploymentId: dep!.id, ...(q.data.batchId ? { batchId: q.data.batchId } : {}) },
       orderBy: { startAt: "asc" },
       include: {
         media: {
@@ -234,6 +238,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       timezone: dep!.timezone,
       events: events.map((e) => ({
         id: e.id,
+        batchId: e.batchId,
         startAt: e.startAt,
         endAt: e.endAt,
         keepBackup: e.keepBackup,
@@ -273,6 +278,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!who) return reply;
     const parsed = z.object({ keep: z.boolean() }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "keep 必須是 true 或 false" });
+    if (await lockedBatch(prisma, reply, [ev!.batchId])) return reply;
     await prisma.event.update({
       where: { id: ev!.id },
       data: parsed.data.keep
@@ -292,7 +298,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
   app.patch<{ Params: { id: string } }>("/api/media/:id/annotation", async (req, reply) => {
     const m = await prisma.media.findUnique({
       where: { id: req.params.id },
-      select: { id: true, deletedAt: true, deployment: { select: { projectId: true } } },
+      select: { id: true, deletedAt: true, batchId: true, deployment: { select: { projectId: true } } },
     });
     const who = await authorize(prisma, req, reply, m && !m.deletedAt ? m.deployment.projectId : undefined, "EDITOR");
     if (!who) return reply;
@@ -300,6 +306,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       .object({ rating: z.number().int().min(1).max(5).nullable().optional(), note: text(1000) })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "星等需為 1 到 5，備註最多 1000 字" });
+    if (await lockedBatch(prisma, reply, [m!.batchId])) return reply;
     const { rating, note } = parsed.data;
     const updated = await prisma.media.update({
       where: { id: m!.id },
@@ -322,6 +329,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if ("error" in rule) return reply.code(422).send({ error: "invalid_observation", message: rule.error });
     const bad = await speciesProblem(ev!.deployment.projectId, parsed.data.speciesId);
     if (bad) return reply.code(422).send({ error: "invalid_species", message: bad });
+    if (await lockedBatch(prisma, reply, [ev!.batchId])) return reply;
 
     const o = await prisma.observation.create({
       data: { ...rule.data, eventId: ev!.id, observationLevel: "event", classificationMethod: "human", createdById: who.userId },
@@ -343,6 +351,8 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     const parsed = z.object({ eventIds: z.array(z.uuid()).min(1).max(500) }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請選擇 1 到 500 個事件" });
     const ids = [...new Set(parsed.data.eventIds)];
+    const batchesOfIds = await prisma.event.findMany({ where: { id: { in: ids }, deploymentId: dep!.id }, select: { batchId: true } });
+    if (await lockedBatch(prisma, reply, batchesOfIds.map((e) => e.batchId))) return reply;
 
     const result = await prisma.$transaction(async (tx) => {
       // Read inside the transaction: someone may have tagged an event a moment ago.
@@ -386,6 +396,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if ("error" in rule) return reply.code(422).send({ error: "invalid_observation", message: rule.error });
     const bad = await speciesProblem(ob!.event!.deployment.projectId, parsed.data.speciesId);
     if (bad) return reply.code(422).send({ error: "invalid_species", message: bad });
+    if (await lockedBatch(prisma, reply, [ob!.event!.batchId])) return reply;
 
     const o = await prisma.observation.update({ where: { id: ob!.id }, data: rule.data, include: obsInclude });
     await audit(who.userId, "observation.update", o.id, { type: o.observationType });
@@ -396,6 +407,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     const ob = await loadObservation(req.params.id);
     const who = await authorize(prisma, req, reply, ob?.event?.deployment.projectId, "EDITOR");
     if (!who) return reply;
+    if (await lockedBatch(prisma, reply, [ob!.event?.batchId])) return reply;
     await prisma.observation.delete({ where: { id: ob!.id } });
     await audit(who.userId, "observation.delete", ob!.id, { eventId: ob!.eventId });
     return { ok: true };

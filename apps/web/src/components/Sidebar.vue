@@ -2,8 +2,12 @@
 // The app's main navigation: which project you are in, and which task you are doing.
 // Presentational only: App.vue owns the state and reacts to the events.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import type { DeploymentSummary, MeResponse } from "../api";
+import type { DeploymentSummary, MeResponse, ProjectBatch } from "../api";
+import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "../batches";
 import { ROLE_LABEL } from "../format";
+
+const batchOption = (b: ProjectBatch) =>
+  `${batchTitle(b)}${b.curation === "IN_PROGRESS" ? "" : `（${CURATION_LABEL[b.curation]}）`}${b.untaggedEventCount ? ` · 待標 ${b.untaggedEventCount}` : ""}`;
 
 export type PageKey =
   | "overview"
@@ -12,6 +16,7 @@ export type PageKey =
   | "events"
   | "upload"
   | "inbox"
+  | "batches"
   | "search"
   | "stats"
   | "map"
@@ -31,6 +36,10 @@ const props = defineProps<{
   /** Deployments of the active project only. */
   deployments: DeploymentSummary[];
   deploymentId: string;
+  /** Batches (SD cards) of the selected deployment, oldest first. */
+  batches: ProjectBatch[];
+  /** "" = all batches. */
+  batchId: string;
   page: PageKey;
   collapsed: boolean;
   /** Mobile drawer state. */
@@ -47,6 +56,7 @@ const emit = defineEmits<{
   go: [page: PageKey];
   "switch-project": [id: string];
   "select-deployment": [id: string];
+  "select-batch": [id: string];
   toggle: [];
   close: [];
   logout: [];
@@ -93,6 +103,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   {
     label: "工作",
     items: [
+      { key: "batches", label: "批次整理", icon: "layers", show: !!props.activeProject },
       { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
       { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
@@ -228,6 +239,14 @@ onBeforeUnmount(() => {
         <option v-for="d in deployments" :key="d.id" :value="d.id">
           {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }}）
         </option>
+      </select>
+    </label>
+
+    <label v-if="!collapsed && batches.length" class="dep">
+      <span class="sw-label">批次（SD 卡）</span>
+      <select :value="batchId" aria-label="批次" @change="emit('select-batch', ($event.target as HTMLSelectElement).value)">
+        <option :value="ALL_BATCHES">全部批次（{{ batches.length }}）</option>
+        <option v-for="b in batches" :key="b.id" :value="b.id">{{ batchOption(b) }}</option>
       </select>
     </label>
 

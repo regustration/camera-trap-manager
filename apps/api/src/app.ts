@@ -8,6 +8,7 @@ import { registerExportRoutes } from "./routes-export.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
 import { registerProjectRoutes } from "./routes-projects.ts";
 import { registerSearchRoutes } from "./routes-search.ts";
+import { registerBatchRoutes } from "./routes-batches.ts";
 import { registerInboxRoutes } from "./routes-inbox.ts";
 import { registerUploadRoutes } from "./routes-upload.ts";
 import { registerUserRoutes } from "./routes-users.ts";
@@ -83,6 +84,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     if (features.inbox) registerInboxRoutes(app, deps.prisma);
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
+    registerBatchRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);

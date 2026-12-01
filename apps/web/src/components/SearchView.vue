@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { ApiError, api, type DeploymentSummary, type SearchFilters, type SearchItem, type Species } from "../api";
+import { ApiError, api, type DeploymentSummary, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "../api";
+import { batchTitle } from "../batches";
 import StarRating from "./StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 
-const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; species: Species[] }>();
+const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[] }>();
 const emit = defineEmits<{ play: [item: SearchItem] }>();
 
 const PAGE = 48;
 interface Form {
-  camera: string; deployment: string; from: string; to: string; species: string;
+  camera: string; deployment: string; batch: string; from: string; to: string; species: string;
   type: string; tagged: string; status: string; q: string; minRating: string; order: string;
 }
 const blank = (): Form => ({
   camera: "",
   deployment: "",
+  batch: "",
   from: "",
   to: "",
   species: "",
@@ -39,6 +41,10 @@ const cameras = computed(() => {
   return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 });
 const deploymentChoices = computed(() => props.deployments.filter((d) => !f.camera || d.cameraId === f.camera));
+// Batches of the chosen camera / deployment (all of them when neither is chosen).
+const batchChoices = computed(() =>
+  props.batches.filter((b) => (!f.camera || b.cameraId === f.camera) && (!f.deployment || b.deploymentId === f.deployment)),
+);
 const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
 
 const active = computed(() => Object.entries(f).filter(([k, v]) => v !== "" && !(k === "order" && v === "desc")).length);
@@ -80,6 +86,14 @@ onBeforeUnmount(() => {
   ticket++; // drop any answer still in flight
 });
 
+// A camera or deployment change can leave the chosen batch outside the new choice.
+watch(
+  () => [f.camera, f.deployment],
+  () => {
+    if (f.batch && !batchChoices.value.some((b) => b.id === f.batch)) f.batch = "";
+  },
+);
+
 // A camera change can leave the chosen deployment pointing at a different camera.
 watch(
   () => f.camera,
@@ -119,6 +133,13 @@ const chips = (i: SearchItem) =>
         <select v-model="f.deployment">
           <option value="">全部</option>
           <option v-for="d in deploymentChoices" :key="d.id" :value="d.id">{{ label(d) }}</option>
+        </select>
+      </label>
+      <label>
+        批次
+        <select v-model="f.batch">
+          <option value="">全部</option>
+          <option v-for="b in batchChoices" :key="b.id" :value="b.id">{{ b.cameraName }} · {{ batchTitle(b) }}</option>
         </select>
       </label>
       <label>

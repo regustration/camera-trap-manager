@@ -86,6 +86,36 @@ export interface DeploymentSummary extends Omit<DeploymentInput, "startLocal" | 
   correctedCount: number;
 }
 
+/** Where a batch is in the person-side workflow (separate from the import status). */
+export type Curation = "IN_PROGRESS" | "COMPLETED" | "ARCHIVED";
+
+/** One SD card of one camera, as the batch list returns it. */
+export interface ProjectBatch {
+  id: string;
+  /** "YYYYMMDD-MMDD". */
+  name: string | null;
+  /** The day the card was collected (YYYY-MM-DD). */
+  retrievedOn: string | null;
+  curation: Curation;
+  /** When it was marked completed / archived (null while it has not been, or after a reopen). */
+  completedAt: string | null;
+  archivedAt: string | null;
+  status: string;
+  deploymentId: string;
+  timezone: string;
+  locationName: string | null;
+  cameraId: string;
+  cameraName: string;
+  mediaCount: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  eventCount: number;
+  untaggedEventCount: number;
+}
+
+/** What the batch routes answer after a change. */
+export type BatchState = Pick<ProjectBatch, "id" | "name" | "retrievedOn" | "curation" | "completedAt" | "archivedAt">;
+
 export type TimeStatus = "OK" | "SUSPECT" | "CORRECTED";
 
 export interface MediaRow {
@@ -105,6 +135,7 @@ export interface MediaRow {
   fps: number | null;
   sizeBytes: number;
   eventId: string | null;
+  batchId: string | null;
   sequenceNumber: number | null;
   /** Derived-file processing: thumbnail + 720p proxy are made by the worker after import. */
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
@@ -125,6 +156,8 @@ export type PlayableMedia = Pick<
 export interface SearchFilters {
   deployment?: string;
   camera?: string;
+  /** One SD card of one camera. */
+  batch?: string;
   /** Calendar days in each deployment's own timezone (YYYY-MM-DD). */
   from?: string;
   to?: string;
@@ -233,6 +266,11 @@ export interface ProjectDashboard extends DashboardHeadline {
   }>;
   recentBatches: Array<{
     id: string;
+    /** "YYYYMMDD-MMDD"; null while an inbox batch waits for a deployment. */
+    name: string | null;
+    curation: Curation;
+    eventCount: number;
+    untaggedEventCount: number;
     createdAt: string;
     fileCount: number;
     status: string;
@@ -381,6 +419,8 @@ export interface ObservationInput {
 
 export interface EventRow {
   id: string;
+  /** The batch (SD card) the event belongs to; events never span two batches. Null only for media that never had one. */
+  batchId: string | null;
   startAt: string;
   endAt: string;
   media: Array<{
@@ -606,8 +646,16 @@ export const api = {
   removeMember: (projectId: string, userId: string) =>
     request<{ ok: true }>(`/api/projects/${projectId}/members/${userId}`, json("DELETE")),
   deployments: () => request<DeploymentSummary[]>("/api/deployments"),
-  media: (deploymentId: string) =>
-    request<{ timezone: string; media: MediaRow[] }>(`/api/deployments/${deploymentId}/media`),
+  batches: (projectId: string) => request<{ batches: ProjectBatch[] }>(`/api/projects/${projectId}/batches`),
+  updateBatch: (id: string, body: { name?: string; retrievedOn?: string }) =>
+    request<BatchState>(`/api/batches/${id}`, json("PATCH", body)),
+  /** complete -> archive -> reopen (reopen is also the unlock of an archived batch). */
+  batchAction: (id: string, action: "complete" | "archive" | "reopen") =>
+    request<BatchState>(`/api/batches/${id}/${action}`, { method: "POST" }),
+  media: (deploymentId: string, batchId = "") =>
+    request<{ timezone: string; media: MediaRow[] }>(
+      `/api/deployments/${deploymentId}/media${batchId ? `?batchId=${batchId}` : ""}`,
+    ),
   corrections: (deploymentId: string) => request<CorrectionRow[]>(`/api/deployments/${deploymentId}/corrections`),
   preview: (tz: string, items: Array<{ id: string; rawWall: string }>, input: CorrectionInput) =>
     request<PreviewResult>("/api/corrections/preview", {
@@ -658,8 +706,10 @@ export const api = {
   setKeepBackup: (eventId: string, keep: boolean) =>
     request<{ keepBackup: boolean }>(`/api/events/${eventId}/keep-backup`, json("PUT", { keep })),
   deleteSpecies: (id: string) => request<{ ok: true }>(`/api/species/${id}`, json("DELETE")),
-  events: (deploymentId: string) =>
-    request<{ timezone: string; events: EventRow[] }>(`/api/deployments/${deploymentId}/events`),
+  events: (deploymentId: string, batchId = "") =>
+    request<{ timezone: string; events: EventRow[] }>(
+      `/api/deployments/${deploymentId}/events${batchId ? `?batchId=${batchId}` : ""}`,
+    ),
   addObservation: (eventId: string, body: ObservationInput) =>
     request<Observation>(`/api/events/${eventId}/observations`, json("POST", body)),
   updateObservation: (id: string, body: ObservationInput) =>

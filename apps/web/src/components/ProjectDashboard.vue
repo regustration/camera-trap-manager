@@ -170,8 +170,11 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
           <ul v-if="data.recentBatches.length" class="list">
             <li v-for="b in data.recentBatches" :key="b.id">
               <div>
-                <strong>{{ b.fileCount }} 個檔案</strong>
-                <span class="muted"> · {{ place(b) }}</span>
+                <strong>{{ b.name ?? `${b.fileCount} 個檔案` }}</strong>
+                <span class="muted"> · {{ b.name ? `${b.fileCount} 個檔案 · ` : "" }}{{ place(b) }}</span>
+                <div v-if="b.eventCount" class="muted small">
+                  {{ b.untaggedEventCount ? `還有 ${b.untaggedEventCount} 個事件待標記` : "事件都標記完了" }}（共 {{ b.eventCount }} 個）
+                </div>
                 <div class="muted small">{{ b.uploadedBy }} · {{ ago(b.createdAt) }}</div>
               </div>
               <span class="status" :class="b.status">{{ STATUS[b.status] ?? b.status }}</span>

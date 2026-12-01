@@ -17,6 +17,18 @@ export function nextUntagged<E extends Pick<EventRow, "id" | "observations">>(ev
   return null;
 }
 
+/**
+ * Like nextUntagged, but never leaves the batch of the event it starts from: a batch is one unit of work, and the
+ * next batch must not be started by accident. With no starting event it looks at the whole list.
+ */
+export function nextUntaggedInBatch<E extends Pick<EventRow, "id" | "observations" | "batchId">>(
+  events: readonly E[],
+  fromId: string | null,
+): E | null {
+  const from = fromId === null ? undefined : events.find((e) => e.id === fromId);
+  return nextUntagged(from ? events.filter((e) => e.batchId === from.batchId) : events, fromId);
+}
+
 /** The neighbour of `fromId` (delta -1 / +1), without wrapping; null at either end or when `fromId` is unknown. */
 export function neighbour<E extends { id: string }>(events: readonly E[], fromId: string, delta: -1 | 1): E | null {
   const i = events.findIndex((e) => e.id === fromId);

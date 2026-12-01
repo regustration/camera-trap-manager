@@ -9,6 +9,7 @@ import {
 import type { PrismaClient } from "@ctm/db";
 import { extname } from "node:path";
 import { recomputeDeploymentTimes, toCoreCorrection } from "./time.ts";
+import { ensureBatchName } from "./batch.ts";
 import { rebuildEvents } from "./events.ts";
 
 const MIME: Record<string, string> = {
@@ -206,6 +207,7 @@ export async function importFiles(
       data: { status: anySuspect ? "REVIEW" : "DONE" }, // REVIEW = user must look at suspect times first
     });
     await rebuildEvents(prisma, deployment.id);
+    await ensureBatchName(prisma, batch.id);
   }
   return result;
 }
@@ -217,6 +219,7 @@ export async function importFiles(
 export async function finishBatch(prisma: PrismaClient, batchId: string) {
   const batch = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
   if (batch.deploymentId) await recomputeDeploymentTimes(prisma, batch.deploymentId);
+  await ensureBatchName(prisma, batchId);
   const media = await prisma.media.findMany({ where: { batchId }, select: { timeStatus: true } });
   const suspect = media.filter((m) => m.timeStatus === "SUSPECT").length;
   await prisma.importBatch.update({ where: { id: batchId }, data: { status: suspect ? "REVIEW" : "DONE" } });

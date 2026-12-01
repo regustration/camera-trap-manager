@@ -16,6 +16,8 @@ const props = defineProps<{
   nextEvent?: EventRow | null;
   /** A viewer can watch and move between events but not tag. */
   readonly?: boolean;
+  /** Why it is read-only: the event's batch is archived (not the person's role). */
+  locked?: boolean;
 }>();
 /**
  * changed: something was saved, reload. With `advance` the event just got its first tag, so move on to the next
@@ -694,7 +696,7 @@ const remove = (o: Observation) =>
             </li>
           </ul>
           <p v-else class="muted small">還沒有標記。</p>
-          <p v-if="readonly" class="muted small">你是檢視者，只能查看，不能標記。</p>
+          <p v-if="readonly" class="muted small">{{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}</p>
         </section>
 
         <details class="keys-help">

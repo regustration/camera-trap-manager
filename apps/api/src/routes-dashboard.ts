@@ -4,6 +4,7 @@ import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, isValidTimeZone, merg
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { authorize } from "./auth/authz.ts";
+import { eventCountsByBatch, untaggedWhere } from "./routes-batches.ts";
 
 const DAY_MS = 86_400_000;
 const CONTRIBUTOR_DAYS = 90;
@@ -15,9 +16,6 @@ const tzOf = (q: unknown) => {
   const tz = (q as { tz?: string } | undefined)?.tz;
   return tz && isValidTimeZone(tz) ? tz : "UTC";
 };
-
-/** An event still to tag: no observation other than "unclassified". */
-const untaggedWhere = { observations: { none: { observationType: { not: "unclassified" } } } } as const;
 
 async function headline(prisma: PrismaClient, projectId: string) {
   const deployments = await prisma.deployment.findMany({ where: { projectId }, select: { id: true, cameraId: true } });
@@ -139,6 +137,8 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
           createdAt: true,
           fileCount: true,
           status: true,
+          name: true,
+          curation: true,
           uploadedBy: { select: { name: true, email: true } },
           assignedBy: { select: { name: true, email: true } },
           deployment: { select: { locationName: true, camera: { select: { name: true } } } },
@@ -163,6 +163,7 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
         ids.map(async (id) => [id, await prisma.event.count({ where: { deploymentId: id, ...untaggedWhere } })] as const),
       ),
     );
+    const batchCounts = await eventCountsByBatch(prisma, batches.map((b) => b.id));
     const mediaOf = new Map(mediaBy.map((m) => [m.deploymentId, m]));
     const suspectOf = new Map(suspectBy.map((m) => [m.deploymentId, m._count]));
     const eventsOf = new Map(eventBy.map((m) => [m.deploymentId, m._count]));
@@ -192,6 +193,9 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
       })),
       recentBatches: batches.map((b) => ({
         id: b.id,
+        name: b.name,
+        curation: b.curation,
+        ...batchCounts(b.id),
         createdAt: b.createdAt,
         fileCount: b.fileCount,
         status: b.status,

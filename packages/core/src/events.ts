@@ -19,3 +19,23 @@ export function groupEvents<T extends EventInput>(items: readonly T[], gapSec = 
   }
   return groups;
 }
+
+/**
+ * Group per batch: events never span two batches. Changing an SD card takes far longer than `gapSec`, so
+ * this changes nothing in practice; it makes "an event belongs to exactly one batch" hold by construction.
+ * Items without a batch share one group of their own.
+ */
+export function groupEventsByBatch<T extends EventInput & { batchId: string | null }>(
+  items: readonly T[],
+  gapSec = 60,
+): Array<{ batchId: string | null; items: T[] }> {
+  const byBatch = new Map<string | null, T[]>();
+  for (const it of items) {
+    const list = byBatch.get(it.batchId) ?? [];
+    list.push(it);
+    byBatch.set(it.batchId, list);
+  }
+  const out: Array<{ batchId: string | null; items: T[] }> = [];
+  for (const [batchId, list] of byBatch) for (const g of groupEvents(list, gapSec)) out.push({ batchId, items: g });
+  return out.sort((a, b) => a.items[0]!.takenAt.getTime() - b.items[0]!.takenAt.getTime());
+}

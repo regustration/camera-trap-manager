@@ -2,12 +2,29 @@
 // The left column of the events tab: one compact card per event. Click a card to open it on the right.
 // Untagged events sit on the warning colour (no label: the colour is the signal); tagged ones have no background.
 import { computed, nextTick, ref, watch } from "vue";
-import { api, type EventRow } from "../api";
+import { api, type EventRow, type ProjectBatch } from "../api";
+import { batchTitle } from "../batches";
+import BatchBar, { type BatchAction } from "./BatchBar.vue";
 import { describeObservation, eventSummary, formatDuration } from "../format";
 import { isTagged } from "../tagging";
 
-const props = defineProps<{ events: EventRow[]; tz: string; canEdit: boolean; activeEventId: string | null }>();
-const emit = defineEmits<{ select: [event: EventRow]; blank: [eventIds: string[]] }>();
+const props = defineProps<{
+  events: EventRow[];
+  tz: string;
+  canEdit: boolean;
+  activeEventId: string | null;
+  /** The batch on screen; null = all batches of the deployment. */
+  batch: ProjectBatch | null;
+  /** The deployment's batches (names for the dividers shown when all of them are listed). */
+  batches: ProjectBatch[];
+  /** Events of these (archived) batches are read-only: they cannot be picked for "mark as blank". */
+  lockedBatchIds: ReadonlySet<string>;
+  /** A batch state change is being saved. */
+  batchBusy?: boolean;
+}>();
+const emit = defineEmits<{ select: [event: EventRow]; blank: [eventIds: string[]]; "batch-action": [action: BatchAction] }>();
+
+const isLocked = (e: EventRow) => !!e.batchId && props.lockedBatchIds.has(e.batchId);
 
 type Filter = "ALL" | "UNTAGGED" | "TAGGED";
 const filter = ref<Filter>("ALL");
@@ -25,6 +42,11 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "UNTAGGED", label: "未標記" },
   { key: "TAGGED", label: "已標記" },
 ];
+
+const batchName = computed(() => new Map(props.batches.map((b) => [b.id, batchTitle(b)])));
+/** With every batch listed, a heading marks where each SD card begins. */
+const showDividers = computed(() => props.batch === null && props.batches.length > 1);
+const startsBatch = (i: number) => showDividers.value && (i === 0 || shown.value[i - 1]!.batchId !== shown.value[i]!.batchId);
 
 const thumbOf = (e: EventRow) => e.media.find((m) => m.hasThumb)?.id ?? null;
 
@@ -44,14 +66,14 @@ const picked = ref<Set<string>>(new Set());
 const confirming = ref(false);
 let lastClicked: string | null = null;
 
-const pickable = computed(() => shown.value.filter((e) => !isTagged(e)));
+const pickable = computed(() => shown.value.filter((e) => !isTagged(e) && !isLocked(e)));
 const pickedCount = computed(() => picked.value.size);
 
 // Events that got tagged (or vanished) while picked drop out of the selection by themselves.
 watch(
   () => props.events,
   (events) => {
-    const open = new Set(events.filter((e) => !isTagged(e)).map((e) => e.id));
+    const open = new Set(events.filter((e) => !isTagged(e) && !isLocked(e)).map((e) => e.id));
     const keep = [...picked.value].filter((id) => open.has(id));
     if (keep.length !== picked.value.size) picked.value = new Set(keep);
     if (picked.value.size === 0) confirming.value = false;
@@ -95,6 +117,16 @@ function confirmBlank() {
 
 <template>
   <div class="col">
+    <BatchBar
+      v-if="batches.length"
+      :batch="batch"
+      :events="events"
+      :batch-count="batches.length"
+      :can-edit="canEdit"
+      :busy="batchBusy"
+      @act="emit('batch-action', $event)"
+    />
+
     <nav class="filters" aria-label="事件篩選">
       <button
         v-for="f in FILTERS"
@@ -127,14 +159,14 @@ function confirmBlank() {
     </div>
 
     <ul ref="listEl" class="events" aria-label="事件清單">
+      <template v-for="(e, i) in shown" :key="e.id">
+      <li v-if="startsBatch(i)" class="divider" role="presentation">{{ (e.batchId && batchName.get(e.batchId)) || "（未分批）" }}</li>
       <li
-        v-for="e in shown"
-        :key="e.id"
         :data-event-id="e.id"
         :class="{ untagged: !isTagged(e), active: e.id === activeEventId, picked: picked.has(e.id) }"
       >
         <!-- the checkbox sits beside the card button, not inside it: a button must not contain another control -->
-        <label v-if="canEdit && !isTagged(e)" class="pick" title="選取（批次標為空拍）">
+        <label v-if="canEdit && !isTagged(e) && !isLocked(e)" class="pick" title="選取（批次標為空拍）">
           <input
             type="checkbox"
             :checked="picked.has(e.id)"
@@ -165,6 +197,7 @@ function confirmBlank() {
           </span>
         </button>
       </li>
+      </template>
       <li v-if="shown.length === 0" class="empty muted">沒有符合的事件</li>
     </ul>
   </div>
@@ -188,6 +221,18 @@ function confirmBlank() {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+}
+.divider {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 .n {
   opacity: 0.75;

@@ -16,3 +16,4 @@ export * from "./dashboard.ts";
 export * from "./taxa.ts";
 export * from "./inbox.ts";
 export * from "./jpeg.ts";
+export * from "./batch.ts";

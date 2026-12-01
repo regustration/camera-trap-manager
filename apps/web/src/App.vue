@@ -10,9 +10,12 @@ import {
   type MeResponse,
   type MediaRow,
   type PlayableMedia,
+  type ProjectBatch,
   type Species,
 } from "./api";
 import AccountPanel from "./components/AccountPanel.vue";
+import BatchesPanel from "./components/BatchesPanel.vue";
+import type { BatchAction } from "./components/BatchBar.vue";
 import CorrectionList from "./components/CorrectionList.vue";
 import CorrectionPanel from "./components/CorrectionPanel.vue";
 import EventsView from "./components/EventsView.vue";
@@ -35,7 +38,8 @@ import UploadPanel from "./components/UploadPanel.vue";
 import UsersPanel from "./components/UsersPanel.vue";
 import VideoDialog from "./components/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "./format";
-import { neighbour, nextUntagged } from "./tagging";
+import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, validBatchId } from "./batches";
+import { neighbour, nextUntagged, nextUntaggedInBatch } from "./tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
 const FILTERS: Array<{ key: Filter; label: string }> = [
@@ -47,7 +51,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "users" | null;
+type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | null;
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);
@@ -59,6 +63,11 @@ const tz = ref("UTC");
 const media = ref<MediaRow[]>([]);
 const corrections = ref<CorrectionRow[]>([]);
 const events = ref<EventRow[]>([]);
+// Batches (one SD card of one camera) of the active project, and which one the files / events pages show ("" = all).
+const batches = ref<ProjectBatch[]>([]);
+const batchId = ref<string>(ALL_BATCHES);
+let pickDefaultBatch = false; // set when the deployment changes: the next load opens that deployment's default batch
+let wantBatch: string | null = null; // a batch to open together with a deployment change (from the batch page)
 const species = ref<Species[]>([]);
 const filter = ref<Filter>("ALL");
 const view = ref<View>("overview"); // home: all projects at a glance
@@ -83,6 +92,12 @@ const lastDeployment: Record<string, string> = (() => {
 })();
 
 const current = computed(() => deployments.value.find((d) => d.id === deploymentId.value) ?? null);
+const deploymentBatches = computed(() => batchesOf(batches.value, deploymentId.value));
+const currentBatch = computed(() => deploymentBatches.value.find((b) => b.id === batchId.value) ?? null);
+// Archived batches are locked: their events and files cannot be tagged or corrected until unlocked.
+const lockedIds = computed(() => lockedBatchIds(deploymentBatches.value));
+const currentLocked = computed(() => currentBatch.value?.curation === "ARCHIVED");
+const taggingLocked = computed(() => !!tagging.value?.batchId && lockedIds.value.has(tagging.value.batchId));
 const projectId = computed(() => activeProjectId.value);
 const activeProject = computed(() => me.value?.projects.find((p) => p.id === activeProjectId.value) ?? null);
 const projectDeployments = computed(() => deployments.value.filter((d) => d.projectId === projectId.value));
@@ -156,6 +171,8 @@ function clearData() {
   media.value = [];
   corrections.value = [];
   events.value = [];
+  batches.value = [];
+  batchId.value = ALL_BATCHES;
   species.value = [];
   correcting.value = null;
   tagging.value = null;
@@ -211,12 +228,21 @@ async function loadDeployment() {
     media.value = [];
     corrections.value = [];
     events.value = [];
+    batches.value = [];
+    batchId.value = ALL_BATCHES;
     return;
   }
+  // Batches first: the chosen batch decides which media and events are fetched.
+  const pid = current.value?.projectId;
+  if (pid) batches.value = (await api.batches(pid)).batches;
+  batchId.value = pickDefaultBatch
+    ? defaultBatchId(batches.value, deploymentId.value)
+    : validBatchId(batches.value, deploymentId.value, batchId.value);
+  pickDefaultBatch = false;
   const [m, c, e] = await Promise.all([
-    api.media(deploymentId.value),
+    api.media(deploymentId.value, batchId.value),
     api.corrections(deploymentId.value),
-    api.events(deploymentId.value),
+    api.events(deploymentId.value, batchId.value),
   ]);
   tz.value = m.timezone;
   media.value = m.media;
@@ -270,6 +296,11 @@ watch(deploymentId, (id) => {
   tagging.value = null;
   if (panel.value !== "manage") panel.value = null; // managing keeps its panel open while the selection moves
   filter.value = "ALL";
+  if (wantBatch) {
+    batchId.value = wantBatch; // kept by validBatchId while it belongs to the deployment
+    pickDefaultBatch = false;
+    wantBatch = null;
+  } else pickDefaultBatch = true;
   void run(loadDeployment);
 });
 watch(
@@ -287,6 +318,49 @@ watch(
     document.title = name ? `${name} · ${pageTitle.value} · 自動相機影片管理` : "自動相機影片管理";
   },
 );
+
+/** The sidebar's batch picker: show one SD card (or all of them) on the files and events pages. */
+async function selectBatch(id: string) {
+  if (id === batchId.value) return;
+  batchId.value = id;
+  tagNote.value = null;
+  correcting.value = null;
+  tagging.value = null;
+  filter.value = "ALL";
+  await run(loadDeployment);
+}
+
+/** From the batch page: open that batch (its deployment too) on the events page. */
+async function openBatch(b: ProjectBatch) {
+  panel.value = null;
+  view.value = "events";
+  if (b.deploymentId !== deploymentId.value) {
+    wantBatch = b.id;
+    deploymentId.value = b.deploymentId; // the watcher loads it, on this batch
+  } else await selectBatch(b.id);
+}
+
+/** Mark the open batch completed / archived, or reopen (unlock) it. */
+const batchBusy = ref(false);
+const BATCH_DONE: Record<BatchAction, string> = {
+  complete: "已標記為完成。確認沒問題後可以歸檔。",
+  archive: "已歸檔，標記與時間校正已鎖定。",
+  reopen: "已重新開啟，可以繼續標記。",
+};
+async function actOnBatch(action: BatchAction) {
+  const b = currentBatch.value;
+  if (!b || batchBusy.value) return;
+  batchBusy.value = true;
+  await run(async () => {
+    try {
+      await api.batchAction(b.id, action);
+      tagNote.value = `${b.cameraName} ${batchTitle(b)}：${BATCH_DONE[action]}`;
+    } finally {
+      await loadDeployment(); // also when someone else moved it first: show what it is now
+    }
+  });
+  batchBusy.value = false;
+}
 
 async function afterChange() {
   correcting.value = null;
@@ -405,11 +479,15 @@ async function onTagChanged(opts?: { advance?: boolean; goto?: string }) {
     return;
   }
   if (!opts?.advance) return;
-  const next = nextUntagged(events.value, tagging.value?.id ?? null);
+  const next = nextUntaggedInBatch(events.value, tagging.value?.id ?? null);
   if (next) showEvent(next);
   else {
     tagging.value = null;
-    tagNote.value = "這個布設的事件都標記完了。";
+    tagNote.value = currentBatch.value
+      ? "這一批的事件都標記完了，可以在上方「標記完成」。"
+      : events.value.some((e) => e.batchId)
+        ? "這一批的事件都標記完了。"
+        : "這個布設的事件都標記完了。";
   }
 }
 
@@ -422,9 +500,9 @@ function onTagGo(direction: "next" | "prev") {
     if (prev) showEvent(prev);
     return;
   }
-  const next = nextUntagged(events.value, id);
+  const next = nextUntaggedInBatch(events.value, id);
   if (next) showEvent(next);
-  else tagNote.value = "沒有其他還沒標記的事件了。";
+  else tagNote.value = "這一批沒有其他還沒標記的事件了。";
 }
 
 /** Batch: mark the picked events as empty shots (the server skips anything already tagged). */
@@ -463,6 +541,7 @@ const PAGE_TITLE: Record<PageKey, string> = {
   events: "標記事件",
   upload: "匯入",
   inbox: "收件匣",
+  batches: "批次整理",
   search: "搜尋全專案",
   stats: "統計",
   map: "地圖",
@@ -533,8 +612,15 @@ function openMembers(id: string) {
   tagging.value = null;
 }
 
-function startCorrection(row: MediaRow) {
+// A correction applies to the whole deployment, so its preview needs every file even while one batch is on screen.
+const correctionMedia = ref<MediaRow[]>([]);
+async function startCorrection(row: MediaRow) {
   panel.value = null;
+  if (batchId.value) {
+    await run(async () => {
+      correctionMedia.value = (await api.media(deploymentId.value)).media;
+    });
+  } else correctionMedia.value = media.value;
   correcting.value = row;
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -583,6 +669,8 @@ function openDeployment(id: string) {
       :active-project="activeProject"
       :deployments="projectDeployments"
       :deployment-id="deploymentId"
+      :batches="deploymentBatches"
+      :batch-id="batchId"
       :page="page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
@@ -594,6 +682,7 @@ function openDeployment(id: string) {
       @go="go"
       @switch-project="switchProject"
       @select-deployment="deploymentId = $event"
+      @select-batch="selectBatch"
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="logout"
@@ -680,6 +769,16 @@ function openDeployment(id: string) {
         @changed="afterChange"
         @review="openReview"
       />
+      <BatchesPanel
+        v-if="panel === 'batches' && activeProject"
+        :key="activeProject.id"
+        :project-name="activeProject.name"
+        :batches="batches"
+        :can-edit="canEdit"
+        @close="panel = null"
+        @changed="run(loadDeployment)"
+        @open="openBatch"
+      />
       <UploadPanel
         v-if="panel === 'upload' && canUpload && current"
         :key="current.id"
@@ -730,6 +829,8 @@ function openDeployment(id: string) {
 
         <template v-else-if="current">
         <section class="summary" aria-label="摘要">
+          <span v-if="currentBatch" class="batch-chip" :title="`${currentBatch.cameraName} 的這一張 SD 卡`">批次 {{ batchTitle(currentBatch) }}</span>
+          <span v-else-if="deploymentBatches.length > 1" class="muted">全部批次</span>
           <span class="muted">時區 {{ tz }}</span>
           <span>共 {{ counts.ALL }} 個檔案</span>
           <span>{{ events.length }} 個事件</span>
@@ -745,6 +846,7 @@ function openDeployment(id: string) {
           :key="current.projectId"
           :project-id="current.projectId"
           :deployments="projectDeployments"
+          :batches="batches"
           :species="species"
           @play="playing = $event"
         />
@@ -764,6 +866,9 @@ function openDeployment(id: string) {
         />
 
         <template v-else-if="view === 'files'">
+          <p v-if="currentLocked" class="banner" role="status">
+            此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
+          </p>
           <p v-if="counts.SUSPECT && !correcting" class="banner" role="status">
             <template v-if="canEdit">
               有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
@@ -784,7 +889,7 @@ function openDeployment(id: string) {
             v-if="correcting && canEdit"
             :key="correcting.id"
             :anchor="correcting"
-            :all-media="media"
+            :all-media="correctionMedia"
             :tz="tz"
             :deployment-id="deploymentId"
             @close="correcting = null"
@@ -806,7 +911,7 @@ function openDeployment(id: string) {
           <MediaTable
             :rows="rows"
             :tz="tz"
-            :can-edit="canEdit"
+            :can-edit="canEdit && !currentLocked"
             :active-anchor-id="correcting?.id ?? null"
             :dismissed="dismissedMismatch"
             @dismiss="dismissNameMismatch([$event.id])"
@@ -815,7 +920,7 @@ function openDeployment(id: string) {
             @correct="startCorrection"
           />
 
-          <CorrectionList :rows="corrections" :can-edit="canEdit" @revert="revert" />
+          <CorrectionList :rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert" />
         </template>
 
         <div v-else ref="splitEl" class="split">
@@ -825,8 +930,13 @@ function openDeployment(id: string) {
               :tz="tz"
               :can-edit="canEdit"
               :active-event-id="tagging?.id ?? null"
+              :batch="currentBatch"
+              :batches="deploymentBatches"
+              :locked-batch-ids="lockedIds"
+              :batch-busy="batchBusy"
               @select="selectEvent"
               @blank="markBlank"
+              @batch-action="actOnBatch"
             />
           </aside>
           <section ref="detailEl" class="detail-col">
@@ -837,8 +947,9 @@ function openDeployment(id: string) {
               :species="species"
               :project-id="current.projectId"
               :tz="tz"
-              :readonly="!canEdit"
-              :next-event="nextUntagged(events, tagging.id)"
+              :readonly="!canEdit || taggingLocked"
+              :locked="taggingLocked"
+              :next-event="nextUntaggedInBatch(events, tagging.id)"
               @close="tagging = null"
               @changed="onTagChanged"
               @go="onTagGo"
@@ -940,6 +1051,13 @@ h1 {
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 12px;
+}
+.batch-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ok-bg);
+  color: var(--accent);
+  font-weight: 600;
 }
 .s-suspect {
   color: var(--suspect);

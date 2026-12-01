@@ -13,6 +13,7 @@ import { dayParam as day, dayStart, nextDay } from "./dates.ts";
 const query = z.object({
   deployment: z.uuid().optional(),
   camera: z.uuid().optional(),
+  batch: z.uuid().optional(),
   from: day.optional(),
   to: day.optional(),
   species: z.uuid().optional(),
@@ -87,6 +88,7 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
     const where: Prisma.MediaWhereInput = {
       deletedAt: null,
       deploymentId: { in: deployments.map((d) => d.id) },
+      ...(f.batch ? { batchId: f.batch } : {}), // a batch of another project simply matches nothing: the deployments above are this project only
       ...(f.status ? { timeStatus: f.status } : {}),
       ...(f.q
         ? {

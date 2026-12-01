@@ -6,6 +6,7 @@ import {
   resolveTime,
 } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
+import { archivedBatchIds, archivedMediaInScope } from "./batch.ts";
 import { rebuildEvents } from "./events.ts";
 
 type Scope = { rawFrom?: string | null; rawTo?: string | null };
@@ -36,7 +37,11 @@ export async function recomputeDeploymentTimes(prisma: PrismaClient, deploymentI
   const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: deploymentId } });
   const rows = await prisma.timeCorrection.findMany({ where: { deploymentId } });
   const corrections = rows.map(toCoreCorrection);
-  const media = await prisma.media.findMany({ where: { deploymentId, deletedAt: null } });
+  // Files of an archived batch keep the times they were archived with.
+  const frozen = await archivedBatchIds(prisma, deploymentId);
+  const media = await prisma.media.findMany({
+    where: { deploymentId, deletedAt: null, ...(frozen.length ? { OR: [{ batchId: null }, { batchId: { notIn: frozen } }] } : {}) },
+  });
   const outliers = findBatchOutliers(media.map((m) => m.cameraTimeRaw));
 
   const dep = { tz: deployment.timezone, start: deployment.deploymentStart, end: deployment.deploymentEnd };
@@ -76,6 +81,24 @@ function monthDayFromName(name: string): { month: number; day: number } | null {
   return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? { month, day } : null;
 }
 
+/** A time change that would reach files of an archived batch: those are locked until the batch is reopened. */
+export class BatchArchivedError extends Error {
+  count: number;
+  constructor(count: number) {
+    super(`有 ${count} 個檔案屬於已歸檔的批次，需先解鎖才能校正時間`);
+    this.count = count;
+  }
+}
+
+async function assertNoArchivedInScope(
+  prisma: PrismaClient,
+  deploymentId: string,
+  scope: { rawFrom: Date | null; rawTo: Date | null },
+) {
+  const n = await archivedMediaInScope(prisma, deploymentId, scope);
+  if (n) throw new BatchArchivedError(n);
+}
+
 /** Persist a correction the user confirmed from a preview, then recompute the deployment. */
 export async function applyCorrection(
   prisma: PrismaClient,
@@ -91,6 +114,7 @@ export async function applyCorrection(
     args.input,
     deployment.timezone,
   );
+  await assertNoArchivedInScope(prisma, args.deploymentId, plan);
   const row = await prisma.timeCorrection.create({
     data: {
       deploymentId: args.deploymentId,
@@ -118,6 +142,9 @@ export async function applyCorrection(
 }
 
 export async function revertCorrection(prisma: PrismaClient, args: { correctionId: string; userId: string }) {
+  const before = await prisma.timeCorrection.findUniqueOrThrow({ where: { id: args.correctionId } });
+  const scope = toCoreCorrection(before);
+  await assertNoArchivedInScope(prisma, before.deploymentId, { rawFrom: scope.rawFrom ?? null, rawTo: scope.rawTo ?? null });
   const row = await prisma.timeCorrection.update({
     where: { id: args.correctionId },
     data: { revertedAt: new Date() },

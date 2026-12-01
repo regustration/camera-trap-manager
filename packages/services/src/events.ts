@@ -1,5 +1,6 @@
-import { groupEvents } from "@ctm/core";
+import { groupEventsByBatch } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
+import { archivedBatchIds } from "./batch.ts";
 
 export interface RebuildResult {
   events: number;
@@ -8,7 +9,7 @@ export interface RebuildResult {
 }
 
 /**
- * Recompute events for one deployment from takenAt. Needed after anything that moves times
+ * Recompute events for one deployment from takenAt (grouped inside each batch, never across two). Needed after anything that moves times
  * (import, time correction, revert).
  *
  * Species tags live on events, so events must keep their identity when the grouping changes:
@@ -19,19 +20,24 @@ export interface RebuildResult {
  */
 export async function rebuildEvents(prisma: PrismaClient, deploymentId: string, gapSec = 60): Promise<RebuildResult> {
   return prisma.$transaction(async (tx) => {
+    // An archived batch is locked: its events and their files are left exactly as they are.
+    const frozen = await archivedBatchIds(tx, deploymentId);
+    const open = frozen.length ? { OR: [{ batchId: null }, { batchId: { notIn: frozen } }] } : {};
     const all = await tx.media.findMany({
-      where: { deploymentId },
-      select: { id: true, takenAt: true, durationSec: true, eventId: true, deletedAt: true },
+      where: { deploymentId, ...open },
+      select: { id: true, takenAt: true, durationSec: true, eventId: true, deletedAt: true, batchId: true },
     });
     const live = all.filter((m) => m.deletedAt === null);
     const oldEvents = await tx.event.findMany({
-      where: { deploymentId },
+      where: { deploymentId, ...open },
       select: { id: true, keepBackup: true, keepBackupAt: true, keepBackupById: true },
     });
     const oldIds = oldEvents.map((e) => e.id);
     const flagged = new Map(oldEvents.filter((e) => e.keepBackup).map((e) => [e.id, e]));
 
-    const groups = groupEvents(live, gapSec);
+    // Events are grouped inside one batch only.
+    const batched = groupEventsByBatch(live, gapSec);
+    const groups = batched.map((b) => b.items);
     const spanOf = (g: typeof live) => ({
       startAt: g[0]!.takenAt,
       endAt: new Date(Math.max(...g.map((m) => m.takenAt.getTime() + (m.durationSec ?? 0) * 1000))),
@@ -48,9 +54,9 @@ export async function rebuildEvents(prisma: PrismaClient, deploymentId: string, 
       if (best) {
         claimed.add(best[0]);
         eventOfGroup.set(gi, best[0]);
-        await tx.event.update({ where: { id: best[0] }, data: spanOf(groups[gi]!) });
+        await tx.event.update({ where: { id: best[0] }, data: { ...spanOf(groups[gi]!), batchId: batched[gi]!.batchId } });
       } else {
-        eventOfGroup.set(gi, (await tx.event.create({ data: { deploymentId, ...spanOf(groups[gi]!) } })).id);
+        eventOfGroup.set(gi, (await tx.event.create({ data: { deploymentId, batchId: batched[gi]!.batchId, ...spanOf(groups[gi]!) } })).id);
       }
     }
 
@@ -85,7 +91,7 @@ export async function rebuildEvents(prisma: PrismaClient, deploymentId: string, 
       }
     }
 
-    await tx.media.updateMany({ where: { deploymentId }, data: { eventId: null } });
+    await tx.media.updateMany({ where: { deploymentId, ...open }, data: { eventId: null } });
     for (const [gi, g] of groups.entries()) {
       await tx.media.updateMany({ where: { id: { in: g.map((m) => m.id) } }, data: { eventId: eventOfGroup.get(gi)! } });
     }

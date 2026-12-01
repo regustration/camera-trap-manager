@@ -57,6 +57,13 @@ enum BatchStatus {
   DONE
 }
 
+// Where a batch is in the person-side workflow. Separate from BatchStatus (the import pipeline).
+enum Curation {
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
 enum JobType {
   PROBE
   THUMBNAIL
@@ -188,12 +195,22 @@ model ImportBatch {
   assignedById String?     @db.Uuid
   assignedAt   DateTime?
   heartbeatAt  DateTime? // processor touches it after each chunk; stale => crashed
+  // One batch = one SD card of one camera. Name is "YYYYMMDD-MMDD": first recorded day, then the day it was collected.
+  // Null until the batch is finished (inbox batches have no deployment before assignment).
+  name          String?
+  retrievedOn   DateTime?  @db.Date // the day the card was collected; defaults to the day the import finished
+  curation      Curation   @default(IN_PROGRESS)
+  completedAt   DateTime?
+  completedById String?    @db.Uuid
+  archivedAt    DateTime?
+  archivedById  String?    @db.Uuid
   deployment   Deployment? @relation(fields: [deploymentId], references: [id])
   uploadedBy   User?       @relation("BatchUploadedBy", fields: [uploadedById], references: [id])
   assignedBy   User?       @relation("BatchAssignedBy", fields: [assignedById], references: [id])
   project      Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   media        Media[]
   inboxFiles   InboxFile[]
+  events       Event[]
 
   @@index([projectId, status])
   @@index([status, heartbeatAt])
@@ -326,6 +343,9 @@ model MediaThumbnail {
 model Event {
   id             String        @id @default(uuid(7)) @db.Uuid
   deploymentId   String        @db.Uuid
+  // Events are grouped inside one batch only (changing an SD card takes far longer than the grouping gap).
+  // Null only for media that never had a batch (the migration gives existing ones a "(未分批)" batch).
+  batchId        String?       @db.Uuid
   startAt        DateTime
   endAt          DateTime
   // "Key video": a person decided the originals of this event are worth a second copy (see docs/backup.md).
@@ -333,10 +353,12 @@ model Event {
   keepBackupAt   DateTime?
   keepBackupById String?       @db.Uuid
   deployment     Deployment    @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  batch          ImportBatch?  @relation(fields: [batchId], references: [id])
   media          Media[]
   observations   Observation[]
 
   @@index([deploymentId, startAt])
+  @@index([batchId, startAt])
 }
 
 // One user-applied clock fix for a set of media (usually a whole deployment or batch).

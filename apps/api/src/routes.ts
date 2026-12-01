@@ -6,7 +6,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authorize } from "./auth/authz.ts";
 import { toLocal } from "./routes-manage.ts";
 import { applyBody } from "./schemas.ts";
-import { applyCorrection, revertCorrection } from "@ctm/services";
+import { BatchArchivedError, applyCorrection, revertCorrection } from "@ctm/services";
+import { z } from "zod";
 
 function parseRange(header: string, size: number): { start: number; end: number } | null {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
@@ -86,8 +87,11 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
       include: { camera: { select: { overlayName: true } } },
     });
     if (!(await authorize(prisma, req, reply, dep?.projectId, "VIEWER"))) return reply;
+    const q = z.object({ batchId: z.uuid().optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "invalid_query", message: "批次編號不正確" });
     const rows = await prisma.media.findMany({
-      where: { deploymentId: dep!.id, deletedAt: null },
+      // a batch id from another deployment simply matches nothing
+      where: { deploymentId: dep!.id, deletedAt: null, ...(q.data.batchId ? { batchId: q.data.batchId } : {}) },
       orderBy: { takenAt: "asc" },
       select: {
         id: true,
@@ -104,6 +108,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         fps: true,
         sizeBytes: true,
         eventId: true,
+        batchId: true,
         sequenceNumber: true,
         status: true,
         thumbnail: { select: { mediaId: true } }, // only whether it exists: never the bytes
@@ -177,6 +182,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
       });
       return reply.code(201).send(result);
     } catch (e) {
+      if (e instanceof BatchArchivedError) return reply.code(409).send({ error: "batch_archived", message: e.message });
       return reply.code(422).send({ error: "cannot_apply", message: (e as Error).message });
     }
   });
@@ -189,7 +195,12 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
     const who = await authorize(prisma, req, reply, row?.deployment.projectId, "EDITOR");
     if (!who) return reply;
     if (row!.revertedAt) return reply.code(409).send({ error: "already_reverted" });
-    await revertCorrection(prisma, { correctionId: row!.id, userId: who.userId });
+    try {
+      await revertCorrection(prisma, { correctionId: row!.id, userId: who.userId });
+    } catch (e) {
+      if (e instanceof BatchArchivedError) return reply.code(409).send({ error: "batch_archived", message: e.message });
+      throw e;
+    }
     return { ok: true };
   });
 
