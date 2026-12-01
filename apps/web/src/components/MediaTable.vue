@@ -13,6 +13,10 @@ import {
 
 defineProps<{
   rows: MediaRow[];
+  /** Batch names by id: given when several batches are listed together, which adds a "批次" column. */
+  batchNames?: ReadonlyMap<string, string> | null;
+  /** Files of these (archived) batches cannot be corrected. */
+  lockedBatchIds?: ReadonlySet<string>;
   tz: string;
   activeAnchorId: string | null;
   canEdit: boolean;
@@ -33,6 +37,7 @@ defineEmits<{
       <thead>
         <tr>
           <th class="thumbcol"><span class="sr">縮圖</span></th>
+          <th v-if="batchNames">批次</th>
           <th>檔名</th>
           <th title="相機內建時鐘記錄的時間（尚未校正）">相機記錄時間</th>
           <th :title="`校正後的真實時間，以 ${tz} 顯示`">實際時間（{{ tz }}）</th>
@@ -54,6 +59,7 @@ defineEmits<{
               </span>
             </button>
           </td>
+          <td v-if="batchNames" class="nw">{{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}</td>
           <td class="name">
             {{ r.originalFilename }}
             <div v-if="isProcessing(r.status)" class="proc muted">瀏覽版處理中</div>
@@ -95,11 +101,12 @@ defineEmits<{
           </td>
           <td class="actions">
             <button class="link" @click="$emit('play', r)">播放</button>
-            <button v-if="canEdit" class="link" @click="$emit('correct', r)">校正時間</button>
+            <span v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" class="muted" title="此批次已歸檔，需先解鎖才能校正時間">🔒 已歸檔</span>
+            <button v-else-if="canEdit" class="link" @click="$emit('correct', r)">校正時間</button>
           </td>
         </tr>
         <tr v-if="rows.length === 0">
-          <td colspan="10" class="empty muted">沒有符合的檔案</td>
+          <td :colspan="batchNames ? 11 : 10" class="empty muted">沒有符合的檔案</td>
         </tr>
       </tbody>
     </table>

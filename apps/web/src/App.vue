@@ -96,6 +96,10 @@ const deploymentBatches = computed(() => batchesOf(batches.value, deploymentId.v
 const currentBatch = computed(() => deploymentBatches.value.find((b) => b.id === batchId.value) ?? null);
 // Archived batches are locked: their events and files cannot be tagged or corrected until unlocked.
 const lockedIds = computed(() => lockedBatchIds(deploymentBatches.value));
+// With several batches listed together the files table says which card each file is from.
+const batchNames = computed(() =>
+  !batchId.value && deploymentBatches.value.length > 1 ? new Map(deploymentBatches.value.map((b) => [b.id, batchTitle(b)])) : null,
+);
 const currentLocked = computed(() => currentBatch.value?.curation === "ARCHIVED");
 const taggingLocked = computed(() => !!tagging.value?.batchId && lockedIds.value.has(tagging.value.batchId));
 const projectId = computed(() => activeProjectId.value);
@@ -911,6 +915,8 @@ function openDeployment(id: string) {
 
           <MediaTable
             :rows="rows"
+            :batch-names="batchNames"
+            :locked-batch-ids="lockedIds"
             :tz="tz"
             :can-edit="canEdit && !currentLocked"
             :active-anchor-id="correcting?.id ?? null"
