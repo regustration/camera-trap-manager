@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ApiError, api, type CorrectionInput, type MediaRow, type PreviewResult } from "../api";
+import { ApiError, api, type CorrectionInput, type MediaRow, type PreviewResult, type ProjectBatch } from "../api";
+import { batchTitle } from "../batches";
 import { formatInstant, formatOffset, formatWall, wallFromInput } from "../format";
 
-const props = defineProps<{ anchor: MediaRow; allMedia: MediaRow[]; tz: string; deploymentId: string }>();
+const props = defineProps<{
+  anchor: MediaRow;
+  allMedia: MediaRow[];
+  tz: string;
+  deploymentId: string;
+  /** The deployment's batches: a correction can be limited to the one the file belongs to. */
+  batches: ProjectBatch[];
+}>();
 const emit = defineEmits<{ close: []; applied: [] }>();
 
 const PREVIEW_ROWS = 8;
@@ -14,6 +22,13 @@ const preview = ref<PreviewResult | null>(null);
 const error = ref<string | null>(null);
 const loadingPreview = ref(false);
 const applying = ref(false);
+
+// Limiting to one batch only makes sense when the file has one and the deployment has others to leave alone.
+const ownBatch = computed(() => (props.anchor.batchId && props.batches.length > 1 ? (props.batches.find((b) => b.id === props.anchor.batchId) ?? null) : null));
+const scope = ref<"batch" | "deployment">("batch");
+const batchId = computed(() => (ownBatch.value && scope.value === "batch" ? ownBatch.value.id : undefined));
+/** The files the correction can reach: the whole deployment, or just this card. */
+const candidates = computed(() => (batchId.value ? props.allMedia.filter((m) => m.batchId === batchId.value) : props.allMedia));
 
 const names = computed(() => new Map(props.allMedia.map((m) => [m.id, m])));
 const trueWall = computed(() => wallFromInput(trueInput.value));
@@ -31,8 +46,8 @@ const alreadyFine = computed(
 let timer: ReturnType<typeof setTimeout> | undefined;
 let seq = 0;
 watch(
-  input,
-  (val) => {
+  [input, batchId],
+  ([val]) => {
     clearTimeout(timer);
     preview.value = null;
     error.value = null;
@@ -43,7 +58,7 @@ watch(
       try {
         const res = await api.preview(
           props.tz,
-          props.allMedia.map((m) => ({ id: m.id, rawWall: m.cameraTimeRaw })),
+          candidates.value.map((m) => ({ id: m.id, rawWall: m.cameraTimeRaw })),
           val,
         );
         if (mine === seq) preview.value = res;
@@ -63,7 +78,7 @@ async function apply() {
   applying.value = true;
   error.value = null;
   try {
-    await api.applyCorrection(props.deploymentId, input.value, reason.value.trim());
+    await api.applyCorrection(props.deploymentId, input.value, reason.value.trim(), batchId.value);
     emit("applied");
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : String(e);
@@ -90,6 +105,18 @@ async function apply() {
       <dt>相機記錄的時間</dt>
       <dd class="mono">{{ formatWall(anchor.cameraTimeRaw) }}</dd>
     </dl>
+
+    <fieldset v-if="ownBatch" class="scope">
+      <legend>套用到</legend>
+      <label class="radio">
+        <input v-model="scope" type="radio" value="batch" />
+        僅這個批次（{{ batchTitle(ownBatch) }}）
+      </label>
+      <label class="radio">
+        <input v-model="scope" type="radio" value="deployment" />
+        整個布設（所有批次，範圍內的檔案都會動）
+      </label>
+    </fieldset>
 
     <div class="fields">
       <label>
@@ -183,6 +210,24 @@ dt {
 }
 dd {
   margin: 0;
+}
+.scope {
+  border: 0;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.scope legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+}
+label.radio {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
 }
 .fields {
   display: flex;

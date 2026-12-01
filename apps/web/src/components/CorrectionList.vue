@@ -18,6 +18,7 @@ const confirming = ref<string | null>(null);
         <div>
           <strong class="mono">{{ formatOffset(c.offsetSec) }}</strong>
           <span class="muted"> · 影響 {{ c.affectedCount }} 個檔案</span>
+          <span v-if="c.scope.batchId" class="muted">· 僅一個批次</span>
           <span v-if="c.scope.rawFrom" class="muted">
             · 範圍 {{ formatWall(c.scope.rawFrom) }} ～ {{ c.scope.rawTo ? formatWall(c.scope.rawTo) : "—" }}
           </span>

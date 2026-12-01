@@ -274,6 +274,88 @@ describe.skipIf(!up)("batch curation: states and the archive lock", () => {
       expect((await prisma.media.findUniqueOrThrow({ where: { id: fresh.id } })).appliedOffsetSec).toBe(3600);
     });
 
+    describe("limited to one batch", () => {
+      // two cards of the same camera whose raw clocks overlap in time: a range alone could not tell them apart
+      async function twoBatches() {
+        const a = await batch({ name: "A" });
+        const b = await batch({ name: "B" });
+        const ma = await media(a.id, "2026-08-01T02:00:00", "2026-08-01T10:00:00");
+        const mb = await media(b.id, "2026-08-01T02:30:00", "2026-08-01T10:30:00");
+        return { a, b, ma, mb };
+      }
+      const offsetOf = async (id: string) => (await prisma.media.findUniqueOrThrow({ where: { id } })).appliedOffsetSec;
+      const body = (batchId: string | undefined, over: object = {}) => ({
+        input: { method: "SHIFT", offsetSec: 3600, ...over },
+        ...(batchId ? { batchId } : {}),
+      });
+      const post = (payload: object) => call("POST", `/api/deployments/${w.depA.id}/corrections`, payload);
+
+      it("moves only that batch's files, though the other's raw times fall in the same range", async () => {
+        const { a, ma, mb } = await twoBatches();
+        const r = await post(body(a.id));
+        expect(r.statusCode).toBe(201);
+        expect(r.json().affected).toBe(1);
+        expect(await offsetOf(ma.id)).toBe(3600);
+        expect(await offsetOf(mb.id)).toBe(0);
+      });
+
+      it("without a batch it still moves both", async () => {
+        const { ma, mb } = await twoBatches();
+        expect((await post(body(undefined))).json().affected).toBe(2);
+        expect([await offsetOf(ma.id), await offsetOf(mb.id)]).toEqual([3600, 3600]);
+      });
+
+      it("keeps the batch in the stored scope, so a later recompute and the list agree", async () => {
+        const { a, mb } = await twoBatches();
+        const id = (await post(body(a.id))).json().correctionId as string;
+        const row = await prisma.timeCorrection.findUniqueOrThrow({ where: { id } });
+        expect((row.scope as { batchId?: string }).batchId).toBe(a.id);
+        const list = (await call("GET", `/api/deployments/${w.depA.id}/corrections`, undefined, viewer)).json();
+        expect(list[0].scope.batchId).toBe(a.id);
+        // a new file imported into the other batch later is not picked up by a's correction
+        const later = await media((await batch({ name: "C" })).id, "2026-08-01T03:00:00", "2026-08-01T11:00:00");
+        const { recomputeDeploymentTimes } = await import("@ctm/services");
+        await recomputeDeploymentTimes(prisma, w.depA.id);
+        expect(await offsetOf(later.id)).toBe(0);
+        expect(await offsetOf(mb.id)).toBe(0);
+      });
+
+      it("reverting a batch-scoped correction puts only that batch back", async () => {
+        const { a, ma, mb } = await twoBatches();
+        await post(body(undefined, { offsetSec: 60 })); // both +60
+        const id = (await post(body(a.id))).json().correctionId as string; // the newer one wins for a
+        expect(await offsetOf(ma.id)).toBe(3600);
+        expect(await offsetOf(mb.id)).toBe(60);
+        expect((await call("POST", `/api/corrections/${id}/revert`)).statusCode).toBe(200);
+        expect([await offsetOf(ma.id), await offsetOf(mb.id)]).toEqual([60, 60]);
+      });
+
+      it("refuses a batch of another deployment or a made-up id, saving nothing", async () => {
+        const { ma } = await twoBatches();
+        const other = await prisma.importBatch.create({ data: { deploymentId: w.depB.id, status: "DONE", source: "LOCAL_INBOX" } });
+        expect((await post(body(other.id))).statusCode).toBe(422);
+        expect((await post(body("00000000-0000-4000-8000-000000000000"))).statusCode).toBe(422);
+        expect((await post(body("not-a-uuid"))).statusCode).toBe(400);
+        expect(await prisma.timeCorrection.count()).toBe(0);
+        expect(await offsetOf(ma.id)).toBe(0);
+      });
+
+      it("an anchor from another batch cannot be used", async () => {
+        const { a, mb } = await twoBatches();
+        const r = await post({ input: { method: "ANCHOR", anchorId: mb.id, trueWall: "2026-08-01T10:00:00.000Z" }, batchId: a.id });
+        expect(r.statusCode).toBe(422);
+      });
+
+      it("an archived batch refuses its own correction, while a sibling batch can still be corrected", async () => {
+        const { a, b, ma, mb } = await twoBatches();
+        await archive(a.id);
+        expect((await post(body(a.id))).statusCode).toBe(409);
+        expect((await post(body(b.id))).statusCode).toBe(201); // no range check against a: it is limited to b
+        expect(await offsetOf(mb.id)).toBe(3600);
+        expect(await offsetOf(ma.id)).toBe(0);
+      });
+    });
+
     it("reverting a correction that covers an archived file is refused until the batch is reopened", async () => {
       const locked = await withEvent({ name: "L" });
       const applied = await apply({ method: "SHIFT", offsetSec: 3600 });

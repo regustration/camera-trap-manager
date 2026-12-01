@@ -9,7 +9,8 @@ import type { PrismaClient } from "@ctm/db";
 import { archivedBatchIds, archivedMediaInScope } from "./batch.ts";
 import { rebuildEvents } from "./events.ts";
 
-type Scope = { rawFrom?: string | null; rawTo?: string | null };
+/** A correction reaches the files whose raw time is in [rawFrom, rawTo]; with a batchId, only that batch's files. */
+type Scope = { rawFrom?: string | null; rawTo?: string | null; batchId?: string | null };
 
 export function toCoreCorrection(row: {
   id: string;
@@ -36,7 +37,7 @@ export function toCoreCorrection(row: {
 export async function recomputeDeploymentTimes(prisma: PrismaClient, deploymentId: string, now = new Date()) {
   const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: deploymentId } });
   const rows = await prisma.timeCorrection.findMany({ where: { deploymentId } });
-  const corrections = rows.map(toCoreCorrection);
+  const corrections = rows.map((r) => ({ core: toCoreCorrection(r), batchId: ((r.scope ?? {}) as Scope).batchId ?? null }));
   // Files of an archived batch keep the times they were archived with.
   const frozen = await archivedBatchIds(prisma, deploymentId);
   const media = await prisma.media.findMany({
@@ -52,7 +53,8 @@ export async function recomputeDeploymentTimes(prisma: PrismaClient, deploymentI
         exifWall: m.cameraTimeSource === "EXIF" ? m.cameraTimeRaw : null,
         mtimeWall: m.fileMtime,
         deployment: dep,
-        corrections,
+        // a batch-scoped correction applies to that batch's files only
+        corrections: corrections.filter((c) => c.batchId === null || c.batchId === m.batchId).map((c) => c.core),
         batchOutlier: outliers[i],
         // The filename month/day check needs the parsed name; recompute it from the stored sequence name.
         filenameMonthDay: monthDayFromName(m.originalFilename),
@@ -90,11 +92,16 @@ export class BatchArchivedError extends Error {
   }
 }
 
+/** The correction touches a batch that cannot change: its own one when batch-scoped, otherwise any archived file in range. */
 async function assertNoArchivedInScope(
   prisma: PrismaClient,
   deploymentId: string,
-  scope: { rawFrom: Date | null; rawTo: Date | null },
+  scope: { rawFrom: Date | null; rawTo: Date | null; batchId?: string | null },
 ) {
+  if (scope.batchId) {
+    if ((await archivedBatchIds(prisma, deploymentId)).includes(scope.batchId)) throw new BatchArchivedError(1);
+    return;
+  }
   const n = await archivedMediaInScope(prisma, deploymentId, scope);
   if (n) throw new BatchArchivedError(n);
 }
@@ -102,11 +109,15 @@ async function assertNoArchivedInScope(
 /** Persist a correction the user confirmed from a preview, then recompute the deployment. */
 export async function applyCorrection(
   prisma: PrismaClient,
-  args: { deploymentId: string; userId: string; input: CorrectionInput; reason?: string },
+  args: { deploymentId: string; userId: string; input: CorrectionInput; reason?: string; batchId?: string | null },
 ) {
   const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: args.deploymentId } });
+  if (args.batchId) {
+    const mine = await prisma.importBatch.count({ where: { id: args.batchId, deploymentId: args.deploymentId } });
+    if (!mine) throw new Error("找不到這個批次");
+  }
   const media = await prisma.media.findMany({
-    where: { deploymentId: args.deploymentId, deletedAt: null },
+    where: { deploymentId: args.deploymentId, deletedAt: null, ...(args.batchId ? { batchId: args.batchId } : {}) },
     select: { id: true, cameraTimeRaw: true },
   });
   const plan = planCorrection(
@@ -114,7 +125,7 @@ export async function applyCorrection(
     args.input,
     deployment.timezone,
   );
-  await assertNoArchivedInScope(prisma, args.deploymentId, plan);
+  await assertNoArchivedInScope(prisma, args.deploymentId, { rawFrom: plan.rawFrom, rawTo: plan.rawTo, batchId: args.batchId });
   const row = await prisma.timeCorrection.create({
     data: {
       deploymentId: args.deploymentId,
@@ -123,7 +134,11 @@ export async function applyCorrection(
       method: plan.method,
       anchorMediaId: args.input.method === "ANCHOR" ? args.input.anchorId : null,
       anchorTrueTime: args.input.method === "ANCHOR" ? args.input.trueWall : null,
-      scope: { rawFrom: plan.rawFrom?.toISOString() ?? null, rawTo: plan.rawTo?.toISOString() ?? null },
+      scope: {
+        rawFrom: plan.rawFrom?.toISOString() ?? null,
+        rawTo: plan.rawTo?.toISOString() ?? null,
+        ...(args.batchId ? { batchId: args.batchId } : {}),
+      },
       affectedCount: plan.affected.length,
       reason: args.reason,
     },
@@ -134,7 +149,7 @@ export async function applyCorrection(
       action: "time_correction.apply",
       entity: "TimeCorrection",
       entityId: row.id,
-      detail: { offsetSec: plan.offsetSec, affected: plan.affected.length },
+      detail: { offsetSec: plan.offsetSec, affected: plan.affected.length, batchId: args.batchId ?? undefined },
     },
   });
   await recomputeDeploymentTimes(prisma, args.deploymentId);
@@ -144,7 +159,11 @@ export async function applyCorrection(
 export async function revertCorrection(prisma: PrismaClient, args: { correctionId: string; userId: string }) {
   const before = await prisma.timeCorrection.findUniqueOrThrow({ where: { id: args.correctionId } });
   const scope = toCoreCorrection(before);
-  await assertNoArchivedInScope(prisma, before.deploymentId, { rawFrom: scope.rawFrom ?? null, rawTo: scope.rawTo ?? null });
+  await assertNoArchivedInScope(prisma, before.deploymentId, {
+    rawFrom: scope.rawFrom ?? null,
+    rawTo: scope.rawTo ?? null,
+    batchId: ((before.scope ?? {}) as Scope).batchId,
+  });
   const row = await prisma.timeCorrection.update({
     where: { id: args.correctionId },
     data: { revertedAt: new Date() },

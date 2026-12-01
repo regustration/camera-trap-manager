@@ -890,6 +890,7 @@ function openDeployment(id: string) {
             :key="correcting.id"
             :anchor="correcting"
             :all-media="correctionMedia"
+            :batches="deploymentBatches"
             :tz="tz"
             :deployment-id="deploymentId"
             @close="correcting = null"

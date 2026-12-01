@@ -28,4 +28,6 @@ export const previewBody = z.object({
 export const applyBody = z.object({
   input: correctionInput,
   reason: z.string().max(500).optional(),
+  /** Limit the correction to one batch (one SD card) of the deployment. */
+  batchId: z.uuid().optional(),
 });

@@ -179,6 +179,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         userId: who.userId,
         input: parsed.data.input,
         reason: parsed.data.reason,
+        batchId: parsed.data.batchId,
       });
       return reply.code(201).send(result);
     } catch (e) {
