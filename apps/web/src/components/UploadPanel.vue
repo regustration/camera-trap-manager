@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { ApiError, api } from "../api";
 import { formatBytes } from "../format";
+import { today } from "../inbox";
 import { type Picked, byShotOrder, formatEta, pickFiles } from "../upload";
 
 const props = defineProps<{ deploymentId: string; deploymentLabel: string }>();
@@ -23,6 +24,8 @@ const phase = ref<"pick" | "uploading" | "done">("pick");
 const error = ref<string | null>(null);
 const summary = ref<{ imported: number; suspect: number } | null>(null);
 const dragging = ref(false);
+// The day this card was collected: part of the batch's name (start day–collection day).
+const retrievedOn = ref(today());
 const startedAt = ref(0);
 const now = ref(Date.now());
 let nextId = 1;
@@ -91,7 +94,7 @@ async function start() {
 
   let batchId = "";
   try {
-    batchId = (await api.startImport(props.deploymentId)).batchId;
+    batchId = (await api.startImport(props.deploymentId, retrievedOn.value || undefined)).batchId;
   } catch (e) {
     error.value = (e as Error).message;
     return stop();
@@ -174,6 +177,12 @@ const STATE_LABEL: Record<State, string> = {
       從 SD 卡或電腦選取 MP4、MOV、AVI、JPG 檔案，會匯入到上面這個布設。檔名與檔案修改時間都會保留（時間檢查要用），
       重複的檔案會自動略過。上傳時請不要關閉這個分頁。
     </p>
+
+    <label v-if="phase === 'pick'" class="when">
+      這張卡的回收日
+      <input v-model="retrievedOn" type="date" required />
+      <span class="muted small">用來替這個批次命名；通常就是今天。</span>
+    </label>
 
     <div
       v-if="phase !== 'uploading'"
@@ -278,6 +287,13 @@ h2 {
 .intro {
   margin: 8px 0 12px;
   max-width: 74ch;
+}
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 .drop {
   border: 2px dashed var(--line);

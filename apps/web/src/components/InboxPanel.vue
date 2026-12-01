@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "../api";
 import { ago } from "../calendar";
 import { formatBytes } from "../format";
-import { INBOX_STATUS_LABEL, deploymentChoices, folderLabel, scannerStale, syncNote } from "../inbox";
+import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "../inbox";
 
 const props = defineProps<{
   projectId: string;
@@ -18,6 +18,7 @@ const POLL_MS = 5000;
 const data = ref<InboxResponse | null>(null);
 const error = ref<string | null>(null);
 const picked = reactive<Record<string, string>>({}); // batch id -> chosen deployment id
+const retrievedOn = reactive<Record<string, string>>({}); // batch id -> the day the card was collected
 const busy = reactive<Record<string, boolean>>({});
 const notes = reactive<Record<string, string>>({}); // per-batch message (e.g. someone else assigned it first)
 const now = ref(Date.now());
@@ -32,7 +33,11 @@ async function load() {
     data.value = await api.inbox(props.projectId);
     error.value = null;
     // An unset v-model shows a blank select; "" selects the disabled placeholder option instead.
-    for (const b of data.value.batches) if (!(b.id in picked)) picked[b.id] = "";
+    // Preselect only when it is unambiguous (see defaultDeploymentId); the person still presses the button.
+    for (const b of data.value.batches) {
+      if (!(b.id in picked)) picked[b.id] = b.status === "PENDING_ASSIGN" ? defaultDeploymentId(props.deployments, b) : "";
+      if (!(b.id in retrievedOn)) retrievedOn[b.id] = today();
+    }
     // Something finished while the page was open: the file list elsewhere is out of date.
     const after = data.value.batches.filter((b) => b.status === "REVIEW" || b.status === "PROCESSING").length;
     if (after !== before) emit("changed");
@@ -53,13 +58,21 @@ onBeforeUnmount(() => clearInterval(timer));
 const choicesFor = (b: InboxBatch) => deploymentChoices(props.deployments, b);
 const fitCount = (b: InboxBatch) => choicesFor(b).filter((c) => c.fits).length;
 
+/** What to say about the chosen deployment: the card's dates, and how they sit after the deployment's previous card. */
+const hintFor = (b: InboxBatch) => {
+  const dep = props.deployments.find((d) => d.id === picked[b.id]);
+  return dep ? assignHint(b, dep, data.value?.previous[dep.id]) : null;
+};
+const mmdd = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+const dayRange = (a: string, z: string) => (a === z ? mmdd(a) : `${mmdd(a)}–${mmdd(z)}`);
+
 async function assign(b: InboxBatch) {
   const dep = picked[b.id];
   if (!dep || busy[b.id]) return;
   busy[b.id] = true;
   delete notes[b.id];
   try {
-    await api.assignInboxBatch(b.id, dep);
+    await api.assignInboxBatch(b.id, dep, retrievedOn[b.id] || undefined);
     await load();
   } catch (e) {
     notes[b.id] = e instanceof ApiError && e.status === 409 ? "這個批次剛剛已經被別人指派了，已重新整理。" : e instanceof Error ? e.message : String(e);
@@ -131,10 +144,28 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
               <option v-for="c in choicesFor(b)" :key="c.id" :value="c.id">{{ c.label }}{{ c.fits ? "（時間吻合）" : "" }}</option>
             </select>
           </label>
-          <button class="primary" :disabled="!picked[b.id] || busy[b.id]" @click="assign(b)">
+          <label>
+            回收日
+            <input v-model="retrievedOn[b.id]" type="date" required />
+          </label>
+          <button class="primary" :disabled="!picked[b.id] || !retrievedOn[b.id] || busy[b.id]" @click="assign(b)">
             {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
           </button>
         </div>
+        <template v-if="hintFor(b)">
+          <p v-if="hintFor(b)!.overlap" class="note warn small" role="status">
+            這張卡的檔案從 {{ hintFor(b)!.firstDay }} 開始，早於這個布設上一批（{{ hintFor(b)!.previous!.name ?? "未命名" }}）的回收日
+            {{ hintFor(b)!.previous!.retrievedOn }}，日期重疊了。可能是 SD 卡放錯布設，或相機時鐘不對，請確認；確定沒問題仍可指派。
+          </p>
+          <p v-else class="muted small">
+            檔案日期 {{ dayRange(hintFor(b)!.firstDay, hintFor(b)!.lastDay) }}。
+            <template v-if="hintFor(b)!.previous">
+              上一批 {{ hintFor(b)!.previous!.name ?? "（未命名）" }} 於 {{ hintFor(b)!.previous!.retrievedOn }} 回收，
+              到這張卡的第一個檔案相隔 {{ hintFor(b)!.gapDays }} 天。
+            </template>
+            <template v-else>這個布設還沒有其他批次。</template>
+          </p>
+        </template>
         <p v-if="!deployments.length" class="muted small">這個專案還沒有布設，請先到「相機與布設」建立。</p>
         <p v-else-if="fitCount(b) === 0" class="muted small">沒有布設的起訖時間涵蓋這批檔案的日期，請確認選對了，或先修正布設的時間。</p>
         <p v-if="notes[b.id]" class="err small" role="alert">{{ notes[b.id] }}</p>

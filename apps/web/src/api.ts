@@ -589,6 +589,8 @@ export interface InboxResponse {
   /** Estimated bytes waiting to upload to the cloud; null when the worker does not measure it. */
   sync: { measuredAt: string; pendingBytes: number; thresholdBytes: number; paused: boolean } | null;
   batches: InboxBatch[];
+  /** Per deployment: when its previous card was collected (YYYY-MM-DD) and what that batch is called. */
+  previous: Record<string, { retrievedOn: string; name: string | null }>;
 }
 
 export const api = {
@@ -634,10 +636,10 @@ export const api = {
   resetUserPassword: (id: string, password: string) =>
     request<{ ok: true }>(`/api/users/${id}/password`, json("POST", { password })),
   inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
-  assignInboxBatch: (batchId: string, deploymentId: string) =>
-    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId })),
-  startImport: (deploymentId: string) =>
-    request<{ batchId: string }>(`/api/deployments/${deploymentId}/import-batches`, json("POST")),
+  assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string) =>
+    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn })),
+  startImport: (deploymentId: string, retrievedOn?: string) =>
+    request<{ batchId: string }>(`/api/deployments/${deploymentId}/import-batches`, json("POST", { retrievedOn })),
   finishImport: (batchId: string) =>
     request<{ imported: number; suspect: number }>(`/api/import-batches/${batchId}/finish`, json("POST")),
   uploadFile,

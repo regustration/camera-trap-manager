@@ -34,6 +34,64 @@ export function deploymentChoices(
     .sort((a, b) => Number(b.fits) - Number(a.fits) || a.label.localeCompare(b.label, "zh-Hant"));
 }
 
+/**
+ * The deployment to preselect for a batch, or "" when it would be a guess. Only deployments whose period fits the
+ * files count; a folder named after a camera narrows it to that camera; with one camera left, its newest deployment.
+ * Only a preselection: the person still presses the button.
+ */
+export function defaultDeploymentId(
+  deps: Array<Span & Pick<DeploymentSummary, "id" | "cameraName">>,
+  batch: Pick<InboxBatch, "folder" | "mtimeFrom" | "mtimeTo">,
+): string {
+  let pool = deps.filter((d) => fitsDeployment(d, batch.mtimeFrom, batch.mtimeTo));
+  const folder = batch.folder?.toLowerCase();
+  const named = folder ? pool.filter((d) => folder.includes(d.cameraName.toLowerCase())) : [];
+  if (named.length) pool = named;
+  if (new Set(pool.map((d) => d.cameraName)).size !== 1) return "";
+  const start = (d: Span) => (d.deploymentStart ? Date.parse(d.deploymentStart) : -Infinity);
+  return [...pool].sort((a, b) => start(b) - start(a))[0]!.id;
+}
+
+/** Today (YYYY-MM-DD) on this computer: the usual collection day, since cards are normally imported the day they come back. */
+export const today = () => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/** Calendar day (YYYY-MM-DD) of an instant in a timezone. */
+export const dayIn = (iso: string, tz: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+export interface AssignHint {
+  /** First and last day of the files (their modification times, in the deployment's timezone). */
+  firstDay: string;
+  lastDay: string;
+  /** The deployment's previous card, or null when this would be its first. */
+  previous: { retrievedOn: string; name: string | null } | null;
+  /** The new files start before the previous card was collected: dates overlap. The only case that warns. */
+  overlap: boolean;
+  /** Days between the previous collection and the first file (shown, never judged); null when overlapping or no previous. */
+  gapDays: number | null;
+}
+
+/** What to tell the person who is about to assign a batch to a deployment. null while the batch has no time range. */
+export function assignHint(
+  batch: Pick<InboxBatch, "mtimeFrom" | "mtimeTo">,
+  dep: Pick<DeploymentSummary, "timezone">,
+  previous: { retrievedOn: string; name: string | null } | undefined,
+): AssignHint | null {
+  if (!batch.mtimeFrom || !batch.mtimeTo) return null;
+  const firstDay = dayIn(batch.mtimeFrom, dep.timezone);
+  const lastDay = dayIn(batch.mtimeTo, dep.timezone);
+  const overlap = !!previous && firstDay < previous.retrievedOn;
+  return {
+    firstDay,
+    lastDay,
+    previous: previous ?? null,
+    overlap,
+    gapDays: previous && !overlap ? daysBetween(previous.retrievedOn, firstDay) : null,
+  };
+}
+
 /** The scanner runs every few seconds; if it has not for this long the worker is probably not running. */
 export const SCANNER_STALE_MS = 2 * 60_000;
 

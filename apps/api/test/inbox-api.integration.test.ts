@@ -112,6 +112,16 @@ describe.skipIf(!up)("inbox API", () => {
       expect(body.batches[0].mtimeTo).toBe("2026-07-10T09:00:00.000Z");
     });
 
+    it("tells when each deployment's previous card was collected (the newest one), for the assign form", async () => {
+      expect((await getInbox()).json().previous).toEqual({});
+      const done = (deploymentId: string, name: string, day: string) =>
+        prisma.importBatch.create({ data: { deploymentId, status: "DONE", source: "LOCAL_INBOX", name, retrievedOn: new Date(`${day}T00:00:00Z`) } });
+      await done(w.depA.id, "old", "2026-07-01");
+      await done(w.depA.id, "new", "2026-09-01");
+      await done(w.depB.id, "other-project", "2026-08-01"); // another project: never shown here
+      expect((await getInbox()).json().previous).toEqual({ [w.depA.id]: { retrievedOn: "2026-09-01", name: "new" } });
+    });
+
     it("only shows batches of this project, and not web uploads or finished batches", async () => {
       await pendingBatch();
       await pendingBatch({ projectId: w.projectB.id });
@@ -160,6 +170,23 @@ describe.skipIf(!up)("inbox API", () => {
       expect(missing.statusCode).toBe(400);
       expect(other.json().error).toBe(missing.json().error);
       expect((await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("PENDING_ASSIGN");
+    });
+
+    it("keeps the collection day it is given, and rejects a bad one", async () => {
+      const b = await pendingBatch();
+      expect((await assign(b.id, { deploymentId: w.depA.id, retrievedOn: "2026-13-40" })).statusCode).toBe(400);
+      expect((await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("PENDING_ASSIGN");
+      expect((await assign(b.id, { deploymentId: w.depA.id, retrievedOn: "2026-09-01" })).statusCode).toBe(200);
+      const row = await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } });
+      expect(row.retrievedOn?.toISOString().slice(0, 10)).toBe("2026-09-01");
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "import.assign" } });
+      expect(log.detail).toEqual({ deploymentId: w.depA.id, retrievedOn: "2026-09-01" });
+    });
+
+    it("leaves the collection day empty when none is given (it is filled in when the batch is named)", async () => {
+      const b = await pendingBatch();
+      await assign(b.id, { deploymentId: w.depA.id });
+      expect((await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } })).retrievedOn).toBeNull();
     });
 
     it("rejects a missing or malformed body", async () => {

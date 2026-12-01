@@ -76,6 +76,16 @@ describe.skipIf(!run)("web upload import", () => {
   const finish = (batchId: string, cookie = c.admin) =>
     app.inject({ method: "POST", url: `/api/import-batches/${batchId}/finish`, headers: { cookie } });
 
+  it("starts a batch with the collection day it is given, and refuses a bad one", async () => {
+    const post = (payload: object) =>
+      app.inject({ method: "POST", url: `/api/deployments/${w.depA.id}/import-batches`, headers: { cookie: c.admin }, payload });
+    expect((await post({ retrievedOn: "nope" })).statusCode).toBe(400);
+    const ok = await post({ retrievedOn: "2026-09-01" });
+    expect(ok.statusCode).toBe(201);
+    const row = await prisma.importBatch.findUniqueOrThrow({ where: { id: ok.json().batchId } });
+    expect(row.retrievedOn?.toISOString().slice(0, 10)).toBe("2026-09-01");
+  });
+
   it("uploads files into one batch, dedupes, and closes it", async () => {
     const { id } = await startBatch();
     expect((await prisma.importBatch.findUniqueOrThrow({ where: { id } })).status).toBe("UPLOADING");

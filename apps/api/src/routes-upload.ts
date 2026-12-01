@@ -46,10 +46,14 @@ export function registerUploadRoutes(
     const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
     const who = await authorize(prisma, req, reply, dep?.projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
+    // Optional collection day (YYYY-MM-DD); left out, the batch is dated when it is named.
+    const body = z.object({ retrievedOn: z.iso.date().optional() }).safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "invalid_body", message: "回收日期格式為 YYYY-MM-DD" });
+    const retrievedOn = body.data.retrievedOn ? new Date(`${body.data.retrievedOn}T00:00:00Z`) : undefined;
     const batch = await prisma.importBatch.create({
-      data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB" },
+      data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn },
     });
-    await audit(who.userId, "import.start", batch.id, { deploymentId: dep!.id });
+    await audit(who.userId, "import.start", batch.id, { deploymentId: dep!.id, retrievedOn: body.data.retrievedOn });
     return reply.code(201).send({ batchId: batch.id });
   });
 

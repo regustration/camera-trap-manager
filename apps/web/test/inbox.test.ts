@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deploymentChoices, fitsDeployment, folderLabel, scannerStale } from "../src/inbox";
+import { assignHint, defaultDeploymentId, deploymentChoices, fitsDeployment, folderLabel, scannerStale } from "../src/inbox";
 
 const dep = (id: string, cameraName: string, start: string | null, end: string | null, locationName: string | null = null) => ({
   id,
@@ -57,5 +57,53 @@ describe("scannerStale / folderLabel", () => {
   it("names loose files", () => {
     expect(folderLabel(null)).toBe("（散檔）");
     expect(folderLabel("SD-01")).toBe("SD-01");
+  });
+});
+
+describe("defaultDeploymentId", () => {
+  const d = (id: string, cameraName: string, start: string, end: string | null = null) => dep(id, cameraName, start, end);
+  const batch = (folder: string | null = "SD1") => ({ folder, mtimeFrom: "2026-08-01T00:00:00Z", mtimeTo: "2026-08-20T00:00:00Z" });
+
+  it("preselects the only deployment that fits", () => {
+    const deps = [d("old", "cam-a", "2026-01-01T00:00:00Z", "2026-05-01T00:00:00Z"), d("now", "cam-a", "2026-06-01T00:00:00Z")];
+    expect(defaultDeploymentId(deps, batch())).toBe("now");
+  });
+  it("takes the newest deployment when one camera has several that fit", () => {
+    const deps = [d("a1", "cam-a", "2026-01-01T00:00:00Z"), d("a2", "cam-a", "2026-06-01T00:00:00Z")];
+    expect(defaultDeploymentId(deps, batch())).toBe("a2");
+  });
+  it("does not guess between cameras, unless the folder is named after one", () => {
+    const deps = [d("a", "cam-a", "2026-06-01T00:00:00Z"), d("b", "cam-b", "2026-06-01T00:00:00Z")];
+    expect(defaultDeploymentId(deps, batch("SD1"))).toBe("");
+    expect(defaultDeploymentId(deps, batch("CAM-B 8月"))).toBe("b");
+  });
+  it("preselects nothing when no deployment fits or the files have no dates yet", () => {
+    expect(defaultDeploymentId([d("x", "cam-a", "2026-09-01T00:00:00Z")], batch())).toBe("");
+    expect(defaultDeploymentId([d("x", "cam-a", "2026-06-01T00:00:00Z")], { folder: null, mtimeFrom: null, mtimeTo: null })).toBe("");
+  });
+});
+
+describe("assignHint", () => {
+  const taipei = { timezone: "Asia/Taipei" };
+  // 2026-08-31T17:00Z is already 9/1 in Taipei
+  const files = { mtimeFrom: "2026-08-31T17:00:00Z", mtimeTo: "2026-09-20T10:00:00Z" };
+
+  it("reads the file days in the deployment's timezone", () => {
+    expect(assignHint(files, taipei, undefined)).toMatchObject({ firstDay: "2026-09-01", lastDay: "2026-09-20" });
+  });
+  it("shows the gap since the previous collection, without judging it", () => {
+    const h = assignHint(files, taipei, { retrievedOn: "2026-08-25", name: "n" })!;
+    expect(h).toMatchObject({ overlap: false, gapDays: 7 });
+    expect(assignHint(files, taipei, { retrievedOn: "2025-01-01", name: null })).toMatchObject({ overlap: false, gapDays: 608 });
+  });
+  it("collected on the very day the new files start is not an overlap", () => {
+    expect(assignHint(files, taipei, { retrievedOn: "2026-09-01", name: null })).toMatchObject({ overlap: false, gapDays: 0 });
+  });
+  it("warns only when the new files start before the previous collection", () => {
+    expect(assignHint(files, taipei, { retrievedOn: "2026-09-05", name: null })).toMatchObject({ overlap: true, gapDays: null });
+  });
+  it("has nothing to say before the files have dates, and no gap for a first card", () => {
+    expect(assignHint({ mtimeFrom: null, mtimeTo: null }, taipei, undefined)).toBeNull();
+    expect(assignHint(files, taipei, undefined)).toMatchObject({ previous: null, overlap: false, gapDays: null });
   });
 });

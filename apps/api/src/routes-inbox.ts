@@ -11,7 +11,8 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
 
-const assignBody = z.object({ deploymentId: z.uuid() });
+// retrievedOn: the day the card was collected (YYYY-MM-DD); left out, the batch gets today's date when it is named.
+const assignBody = z.object({ deploymentId: z.uuid(), retrievedOn: z.iso.date().optional() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Batches the inbox page shows: not finished (waiting, queued, running) or finished but needing a look. */
@@ -50,7 +51,20 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
     ]);
 
     const spanOf = new Map(span.map((s) => [s.batchId, s]));
+
+    // For the assign form: when each deployment's previous card was collected, so a new card that starts before that
+    // (its dates overlap) can be flagged, and the days in between shown.
+    const earlier = await prisma.importBatch.findMany({
+      where: { deployment: { projectId }, retrievedOn: { not: null } },
+      orderBy: [{ retrievedOn: "desc" }, { createdAt: "desc" }],
+      select: { deploymentId: true, name: true, retrievedOn: true },
+    });
+    const previous: Record<string, { retrievedOn: string; name: string | null }> = {};
+    for (const e of earlier) {
+      if (e.deploymentId && !previous[e.deploymentId]) previous[e.deploymentId] = { retrievedOn: e.retrievedOn!.toISOString().slice(0, 10), name: e.name };
+    }
     return {
+      previous,
       scan: scan ? { scannedAt: scan.scannedAt, warnings: scan.warnings as string[] } : null,
       // Estimated amount still waiting to upload to pCloud, and whether new files are on hold because of it.
       sync: sync ? { measuredAt: sync.measuredAt, pendingBytes: Number(sync.pendingBytes), thresholdBytes: Number(sync.thresholdBytes), paused: sync.paused } : null,
@@ -101,11 +115,23 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
     const won = await prisma.$transaction(async (tx) => {
       const r = await tx.importBatch.updateMany({
         where: { id: batch!.id, status: "PENDING_ASSIGN" },
-        data: { status: "ASSIGNED", deploymentId: dep.id, assignedById: who.userId, assignedAt: new Date() },
+        data: {
+          status: "ASSIGNED",
+          deploymentId: dep.id,
+          assignedById: who.userId,
+          assignedAt: new Date(),
+          ...(parsed.data.retrievedOn ? { retrievedOn: new Date(`${parsed.data.retrievedOn}T00:00:00Z`) } : {}),
+        },
       });
       if (r.count !== 1) return false;
       await tx.auditLog.create({
-        data: { userId: who.userId, action: "import.assign", entity: "ImportBatch", entityId: batch!.id, detail: { deploymentId: dep.id } },
+        data: {
+          userId: who.userId,
+          action: "import.assign",
+          entity: "ImportBatch",
+          entityId: batch!.id,
+          detail: { deploymentId: dep.id, retrievedOn: parsed.data.retrievedOn },
+        },
       });
       return true;
     });
