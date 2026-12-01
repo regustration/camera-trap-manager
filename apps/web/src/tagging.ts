@@ -75,7 +75,8 @@ export type KeyCommand =
   | { kind: "fullscreen" }
   | { kind: "original" }
   | { kind: "mute" }
-  | { kind: "snapshot" } // save the frame on screen as a PNG
+  | { kind: "snapshot" } // enter / leave screenshot mode
+  | { kind: "snapshotSave" } // Enter: save the frame on screen as a PNG (only inside screenshot mode)
   | { kind: "clip"; direction: -1 | 1 }; // another file of the same event
 
 export interface KeyInput {
@@ -130,6 +131,8 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
     case "s":
     case "S":
       return { kind: "snapshot" };
+    case "Enter":
+      return tag && HANDLES_SPACE.has(tag) ? null : { kind: "snapshotSave" }; // a focused button handles Enter itself
     case "c":
     case "C":
     case ">":

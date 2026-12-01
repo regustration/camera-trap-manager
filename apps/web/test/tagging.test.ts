@@ -116,7 +116,7 @@ describe("keyCommand", () => {
     expect(keyCommand({ key: "1", altKey: true })).toBeNull();
   });
   it("ignores everything else", () => {
-    for (const key of ["a", "Enter", "Tab", "F5", "ArrowUp", "q", "-"]) expect(keyCommand({ key })).toBeNull();
+    for (const key of ["a", "Tab", "F5", "ArrowUp", "q", "-"]) expect(keyCommand({ key })).toBeNull();
   });
 });
 
@@ -133,6 +133,9 @@ describe("keyCommand: playback keys", () => {
     expect(keyCommand({ key: "m" })).toEqual({ kind: "mute" });
     expect(keyCommand({ key: "s" })).toEqual({ kind: "snapshot" });
     expect(keyCommand({ key: "S" })).toEqual({ kind: "snapshot" });
+    expect(keyCommand({ key: "Enter" })).toEqual({ kind: "snapshotSave" });
+    expect(keyCommand({ key: "Enter", targetTag: "BUTTON" })).toBeNull();
+    expect(keyCommand({ key: "Enter", targetTag: "INPUT" })).toBeNull();
     expect(keyCommand({ key: "c" })).toEqual({ kind: "clip", direction: 1 });
     expect(keyCommand({ key: ">" })).toEqual({ kind: "clip", direction: 1 });
     expect(keyCommand({ key: "<" })).toEqual({ kind: "clip", direction: -1 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RATES, chooseSource, clipLabel, formatClock, frameSeconds, nextClip, snapshotName, stepRate } from "../src/player";
+import { RATES, chooseSource, clipLabel, estimateFps, formatClock, formatClockMs, nextClip, snapshotName, stepRate, stepTime } from "../src/player";
 
 describe("stepRate", () => {
   it("moves through the presets and stops at the ends", () => {
@@ -24,17 +24,12 @@ describe("chooseSource", () => {
   });
 });
 
-describe("nextClip, frameSeconds, clipLabel", () => {
+describe("nextClip, clipLabel", () => {
   it("cycles through the clips of an event", () => {
     expect(nextClip(0, 3)).toBe(1);
     expect(nextClip(2, 3)).toBe(0);
     expect(nextClip(0, 1)).toBe(0);
     expect(nextClip(0, 0)).toBe(0);
-  });
-  it("a frame is 1/fps, 25 fps when unknown", () => {
-    expect(frameSeconds(30)).toBeCloseTo(1 / 30);
-    expect(frameSeconds(null)).toBe(0.04);
-    expect(frameSeconds(0)).toBe(0.04);
   });
   it("labels the clip", () => {
     expect(clipLabel(1, 3)).toBe("第 2 / 3 支");
@@ -63,5 +58,37 @@ describe("snapshotName", () => {
   it("cleans characters a file name cannot hold", () => {
     expect(snapshotName("a:b?.mp4", 0)).toBe("a_b__00m00s000.png");
     expect(snapshotName("", 1)).toBe("snapshot_00m01s000.png");
+  });
+});
+
+describe("estimateFps", () => {
+  it("snaps the median frame gap to a standard rate", () => {
+    expect(estimateFps([0.0334, 0.0333, 0.0334, 0.0333])).toBe(29.97);
+    expect(estimateFps([0.04, 0.04, 0.0401, 0.04])).toBe(25);
+    expect(estimateFps([0.01666, 0.01667, 0.01667])).toBe(60);
+  });
+  it("needs a few usable gaps", () => {
+    expect(estimateFps([0.04, 0.04])).toBeNull();
+    expect(estimateFps([0, -1, NaN, 5])).toBeNull();
+  });
+});
+
+describe("stepTime", () => {
+  it("lands in the middle of the next / previous frame, never on a boundary", () => {
+    expect(stepTime(0.02, 1, 25)).toBeCloseTo(0.06); // frame 0 -> frame 1 (0.04..0.08)
+    expect(stepTime(0.06, -1, 25)).toBeCloseTo(0.02);
+    expect(stepTime(1.0, 1, 25)).toBeCloseTo(1.06); // exactly on a frame boundary still moves one frame
+  });
+  it("stays inside the clip", () => {
+    expect(stepTime(0.01, -1, 25)).toBe(0);
+    expect(stepTime(9.99, 1, 25, 10)).toBeCloseTo(9.98);
+  });
+});
+
+describe("formatClockMs", () => {
+  it("adds milliseconds", () => {
+    expect(formatClockMs(17.04)).toBe("0:17.040");
+    expect(formatClockMs(0)).toBe("0:00.000");
+    expect(formatClockMs(61.5)).toBe("1:01.500");
   });
 });

@@ -5,7 +5,7 @@ import SpeciesCombobox from "./SpeciesCombobox.vue";
 import StarRating from "./StarRating.vue";
 import PlayerControls from "./PlayerControls.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
-import { chooseSource, clipLabel, frameSeconds, nextClip, prevClip, snapshotName, stepRate } from "../player";
+import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "../player";
 import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
 
 const props = defineProps<{
@@ -100,6 +100,10 @@ async function run(fn: () => Promise<void>) {
 // ---------------------------------------------------------------- inline player
 const MUTE_KEY = "ctm.playerMuted";
 const clip = ref(0);
+/** Screenshot mode: the video is paused and the control bar offers frame stepping and saving instead of playback. */
+const snapMode = ref(false);
+/** Measured frame rate of the clip on screen (null until measured: 25 fps is assumed meanwhile). */
+const fps = ref<number | null>(null);
 const wantOriginal = ref(false);
 const muted = ref(localStorage.getItem(MUTE_KEY) !== "false"); // silent unless the person turned sound on
 const rate = ref(1);
@@ -202,14 +206,16 @@ watch(
     wantOriginal.value = false;
     resumeAt = null;
     playerError.value = null;
+    snapMode.value = false;
   },
 );
+watch(src, () => (fps.value = null)); // a different file may have another frame rate
 watch([clip, wantOriginal], () => (playerError.value = null));
 watch(clip, () => (resumeAt = null)); // another clip starts from its beginning
 
 function togglePlay() {
   const v = videoEl.value;
-  if (!v) return;
+  if (!v || snapMode.value) return; // paused on purpose while taking screenshots
   if (v.paused) void v.play().catch(() => {});
   else v.pause();
 }
@@ -217,7 +223,38 @@ function stepFrame(direction: -1 | 1) {
   const v = videoEl.value;
   if (!v) return;
   v.pause();
-  v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + direction * frameSeconds()));
+  v.currentTime = stepTime(v.currentTime, direction, fps.value ?? 25, v.duration || Infinity);
+}
+/** Frame rate from the gaps between presented frames while the clip plays (needs requestVideoFrameCallback). */
+function probeFps(v: HTMLVideoElement) {
+  if (typeof v.requestVideoFrameCallback !== "function") return;
+  const gaps: number[] = [];
+  let last: number | null = null;
+  const onFrame = (_now: number, meta: VideoFrameCallbackMetadata) => {
+    if (videoEl.value !== v) return; // another clip replaced this element
+    if (last !== null) gaps.push(meta.mediaTime - last);
+    last = meta.mediaTime;
+    if (gaps.length < 12) v.requestVideoFrameCallback(onFrame);
+    else fps.value = estimateFps(gaps) ?? fps.value;
+  };
+  v.requestVideoFrameCallback(onFrame);
+}
+function onMeta() {
+  applyRate();
+  const v = videoEl.value;
+  if (!v) return;
+  if (snapMode.value) v.pause();
+  else probeFps(v);
+}
+function onVideoClick() {
+  if (!snapMode.value) togglePlay();
+}
+function setSnapMode(on: boolean) {
+  if (on && !videoEl.value) return;
+  snapMode.value = on;
+  if (on) {
+    videoEl.value?.pause();
+  }
 }
 function changeRate(direction: -1 | 1) {
   rate.value = stepRate(rate.value, direction);
@@ -228,7 +265,7 @@ function setRate(r: number) {
   applyRate();
 }
 /** Save the frame on screen as a PNG (the video is same-origin, so the canvas stays readable). */
-function snapshot() {
+function saveSnapshot() {
   const v = videoEl.value;
   const m = current.value;
   if (!v || !m || !v.videoWidth) {
@@ -251,18 +288,7 @@ function snapshot() {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    flash.value = `已截圖：${name}`;
   }, "image/png");
-}
-/** A clicked button keeps focus, and then Space would press it again instead of pausing the video. */
-const release = () => (document.activeElement as HTMLElement | null)?.blur?.();
-function stepKey(direction: -1 | 1) {
-  stepFrame(direction);
-  release();
-}
-function clipKey(direction: -1 | 1) {
-  moveClip(direction);
-  release();
 }
 const clipsEl = ref<HTMLDivElement | null>(null);
 /** Keep the playing clip's thumbnail visible in the sideways strip. */
@@ -402,7 +428,8 @@ function onKey(e: KeyboardEvent) {
       void toggleKeep();
       return;
     case "close":
-      if (!document.fullscreenElement) emit("close"); // Esc leaves fullscreen first
+      if (snapMode.value) setSnapMode(false); // Esc leaves screenshot mode first
+      else if (!document.fullscreenElement) emit("close"); // Esc leaves fullscreen first
       return;
     case "play":
       e.preventDefault(); // otherwise Space scrolls the page
@@ -428,7 +455,12 @@ function onKey(e: KeyboardEvent) {
       return;
     case "snapshot":
       e.preventDefault();
-      snapshot();
+      setSnapMode(!snapMode.value);
+      return;
+    case "snapshotSave":
+      if (!snapMode.value) return;
+      e.preventDefault();
+      saveSnapshot();
       return;
     case "clip":
       moveClip(cmd.direction);
@@ -520,14 +552,14 @@ const remove = (o: Observation) =>
               :src="src"
               :muted="muted"
               :loop="clips.length === 1"
-              autoplay
+              :autoplay="!snapMode"
               playsinline
               preload="auto"
-              @click="togglePlay"
+              @click="onVideoClick"
               @dblclick="toggleFullscreen"
               @ended="onEnded"
               @error="onVideoError"
-              @loadedmetadata="applyRate"
+              @loadedmetadata="onMeta"
             />
             <img v-else-if="kind === 'image'" :key="src" :src="src" :alt="current?.filename" />
             <p v-else class="none">這個事件沒有檔案可以播放。</p>
@@ -541,10 +573,15 @@ const remove = (o: Observation) =>
             :can-toggle-source="!!canToggleSource"
             :want-original="wantOriginal"
             :source-label="sourceLabel"
+            :snap-mode="snapMode"
+            :can-clip="clips.length > 1"
             @rate="setRate"
             @original="setOriginal"
             @fullscreen="toggleFullscreen"
-            @snapshot="snapshot"
+            @snap-mode="setSnapMode"
+            @save="saveSnapshot"
+            @step="stepFrame"
+            @clip="moveClip"
           />
 
           <div class="caption" aria-live="off">
@@ -561,29 +598,6 @@ const remove = (o: Observation) =>
             <span><kbd>N</kbd>下一個</span>
           </div>
         </div>
-        <div v-if="kind && kind !== 'image'" class="framehint muted small">
-          <div>
-            <button type="button" class="keycap punct" title="上一格（,）" @click="stepKey(-1)"><span>,</span></button>
-            <span>上一格</span>
-          </div>
-          <div>
-            <button type="button" class="keycap punct" title="下一格（.）" @click="stepKey(1)"><span>.</span></button>
-            <span>下一格</span>
-          </div>
-          <span class="grow" />
-          <template v-if="clips.length > 1">
-            <div>
-              <button type="button" class="keycap" title="上一支影片（<）" @click="clipKey(-1)">&lt;</button>
-              <span>上一支</span>
-            </div>
-            <div>
-              <button type="button" class="keycap" title="下一支影片（>、C）" @click="clipKey(1)">&gt;</button>
-              <span>下一支</span>
-            </div>
-          </template>
-        </div>
-
-
         <div v-if="clips.length > 1" ref="clipsEl" class="clips" role="group" aria-label="這個事件的檔案">
           <button
             v-for="(m, i) in clips"
@@ -794,16 +808,17 @@ const remove = (o: Observation) =>
             <li><span class="caps"><kbd>K</kbd></span><span>標為需備份</span></li>
             <li class="group">事件</li>
             <li><span class="caps"><kbd>←</kbd><kbd>→</kbd><kbd>P</kbd><kbd>N</kbd></span><span>上一個／下一個未標記</span></li>
-            <li><span class="caps"><kbd class="wide">Esc</kbd></span><span>關閉</span></li>
+            <li><span class="caps"><kbd class="wide">Esc</kbd></span><span>離開截圖模式／關閉面板</span></li>
             <li class="group">影片</li>
             <li><span class="caps"><kbd class="wide">Space</kbd></span><span>播放／暫停</span></li>
-            <li><span class="caps"><kbd>,</kbd><kbd>.</kbd></span><span>上一格／下一格（截圖前對準畫面）</span></li>
+            <li><span class="caps"><kbd>,</kbd><kbd>.</kbd></span><span>上一格／下一格（可在截圖模式微調）</span></li>
             <li><span class="caps"><kbd>[</kbd><kbd>]</kbd></span><span>播放速度</span></li>
             <li><span class="caps"><kbd><</kbd><kbd>></kbd><kbd>C</kbd></span><span>上一支／下一支影片</span></li>
             <li><span class="caps"><kbd>M</kbd></span><span>靜音</span></li>
             <li><span class="caps"><kbd>O</kbd></span><span>瀏覽版／原始檔</span></li>
             <li><span class="caps"><kbd>F</kbd></span><span>全螢幕</span></li>
-            <li><span class="caps"><kbd>S</kbd></span><span>截圖（存成 PNG）</span></li>
+            <li><span class="caps"><kbd>S</kbd></span><span>進入／離開截圖模式（影片暫停）</span></li>
+            <li><span class="caps"><kbd class="wide">Enter</kbd></span><span>截圖模式中：儲存目前畫面（PNG）</span></li>
           </ul>
           <p class="muted small">在輸入框打字時快捷鍵不會作用。</p>
         </details>
@@ -915,33 +930,6 @@ h3 {
 .player.full .legend kbd {
   color: #ccc;
   border-color: #666;
-}
-.framehint {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 6px 0 8px;
-
-  > div {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-}
-/* "," and "." are tiny glyphs: give them a bigger, bolder key cap so they can be told apart */
-.framehint .keycap {
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-.framehint .grow {
-  flex: 1;
-}
-/* , and . sit on the baseline: lift the glyph so it looks centred in the cap */
-.framehint .keycap.punct span {
-  display: block;
-  font-size: 1.3em;
-  transform: translateY(-0.28em);
 }
 .stage {
   position: relative;
@@ -1220,8 +1208,7 @@ kbd.wide {
 }
 /* Key caps after helplogger.blogspot.com: a 1px border plus two stacked shadow rings that read as the thickness of a
    key (the original greys are mixed from the theme colours so it also works in dark mode). Kept square, glyph centred. */
-kbd,
-.keycap {
+kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1241,17 +1228,5 @@ kbd,
     1px 0 1px 0 color-mix(in srgb, var(--text) 35%, transparent),
     0 2px 0 2px color-mix(in srgb, var(--text) 22%, var(--surface)),
     0 2px 0 3px color-mix(in srgb, var(--text) 50%, var(--surface));
-}
-/* the clickable key caps (buttons) look like kbd and sink a little when pressed */
-button.keycap {
-  cursor: pointer;
-  font-family: inherit;
-}
-button.keycap:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-button.keycap:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 2px color-mix(in srgb, var(--text) 22%, var(--surface)), 0 1px 0 3px color-mix(in srgb, var(--text) 50%, var(--surface));
 }
 </style>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// A YouTube-style control bar laid over the player: progress bar, play/pause, volume, clock, a "⋯" menu (speed and
-// which copy to play) and fullscreen. It only drives the <video> it is given; the keyboard shortcuts stay in the panel.
+// A YouTube-style control bar under the video: progress bar, play/pause, volume, clock, previous/next file, a "⋯" menu
+// (speed and which copy to play), fullscreen, and a screenshot mode (frame stepping + save). It only drives the <video>
+// it is given; the keyboard shortcuts stay in the panel.
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { RATES, formatClock } from "../player";
+import { RATES, formatClock, formatClockMs } from "../player";
 
 const props = defineProps<{
   video: HTMLVideoElement | null;
@@ -13,13 +14,20 @@ const props = defineProps<{
   canToggleSource: boolean;
   wantOriginal: boolean;
   sourceLabel: string;
+  /** Screenshot mode: playback is off, the bar offers frame stepping and saving. */
+  snapMode: boolean;
+  /** The event has more than one file. */
+  canClip: boolean;
 }>();
 const emit = defineEmits<{
   "update:muted": [value: boolean];
   rate: [value: number];
   original: [value: boolean];
   fullscreen: [];
-  snapshot: [];
+  snapMode: [on: boolean];
+  save: [];
+  step: [direction: -1 | 1];
+  clip: [direction: -1 | 1];
 }>();
 
 const VOL_KEY = "ctm.playerVolume";
@@ -195,25 +203,60 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="row">
-      <button type="button" class="ic" :aria-label="paused ? '播放' : '暫停'" :title="paused ? '播放（空白鍵）' : '暫停（空白鍵）'" @click="togglePlay">
-        <svg v-if="paused" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
-      </button>
+      <!-- play + volume: fade out and fold away in screenshot mode (the clock slides to the left), fade back in after it slides back -->
+      <div class="lead" :class="{ hide: snapMode }" :inert="snapMode" :aria-hidden="snapMode">
+        <div class="lead-inner">
+          <button type="button" class="ic" :disabled="snapMode" :aria-label="paused ? '播放' : '暫停'" :title="paused ? '播放（空白鍵）' : '暫停（空白鍵）'" @click="togglePlay">
+            <svg v-if="paused" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
+          </button>
 
-      <div class="vol">
-        <button type="button" class="ic" :aria-label="muted ? '取消靜音' : '靜音'" :title="muted ? '取消靜音（M）' : '靜音（M）'" @click="toggleMute">
-          <svg v-if="muted || volume === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm16.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z" /></svg>
-          <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
-        </button>
-        <input class="slider" type="range" min="0" max="1" step="0.05" :value="volumeShown" aria-label="音量" :style="{ '--p': volumeShown * 100 + '%' }" @input="setVolume" @change="release" />
+          <div class="vol">
+            <button type="button" class="ic" :disabled="snapMode" :aria-label="muted ? '取消靜音' : '靜音'" :title="muted ? '取消靜音（M）' : '靜音（M）'" @click="toggleMute">
+              <svg v-if="muted || volume === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm16.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z" /></svg>
+              <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
+            </button>
+            <input class="slider" type="range" min="0" max="1" step="0.05" :value="volumeShown" aria-label="音量" :disabled="snapMode" :style="{ '--p': volumeShown * 100 + '%' }" @input="setVolume" @change="release" />
+          </div>
+        </div>
       </div>
 
-      <span class="clock mono">{{ formatClock(time) }} / {{ formatClock(duration) }}</span>
+      <span class="clock mono">{{ snapMode ? formatClockMs(time) : formatClock(time) }} / {{ formatClock(duration) }}</span>
 
       <span class="grow" />
       <span v-if="rate !== 1" class="ratebadge mono" title="播放速度">{{ rate }}×</span>
 
-      <button type="button" class="ic" aria-label="截圖" title="把目前這一格存成 PNG（S）" @click="emit('snapshot'); release()">
+      <template v-if="!snapMode">
+        <button type="button" class="ic" :disabled="!canClip" aria-label="上一支影片" title="上一支影片（<）" @click="emit('clip', -1); release()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
+        </button>
+        <button type="button" class="ic" :disabled="!canClip" aria-label="下一支影片" title="下一支影片（>、C）" @click="emit('clip', 1); release()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" /></svg>
+        </button>
+      </template>
+      <template v-else>
+        <button type="button" class="ic" aria-label="上一格" title="上一格（,）" @click="emit('step', -1); release()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 5.3 8 12l6.7 6.7 1.4-1.4L10.8 12l5.3-5.3z" /></svg>
+        </button>
+        <button type="button" class="ic" aria-label="下一格" title="下一格（.）" @click="emit('step', 1); release()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.3 5.3 16 12l-6.7 6.7-1.4-1.4 5.3-5.3-5.3-5.3z" /></svg>
+        </button>
+        <button type="button" class="ic save" aria-label="儲存截圖" title="儲存截圖（Enter）" @click="emit('save'); release()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z" /></svg>
+        </button>
+      </template>
+
+      <span class="sep" aria-hidden="true" />
+
+      <button
+        type="button"
+        class="ic"
+        :class="{ on: snapMode }"
+        :aria-pressed="snapMode"
+        :aria-label="snapMode ? '回到影片模式' : '截圖模式'"
+        :title="snapMode ? '回到影片模式（S）' : '截圖模式（S）：暫停影片，逐格對準後儲存'"
+        @click="emit('snapMode', !snapMode); release()"
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9zm3 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
       </button>
 
@@ -351,10 +394,63 @@ onBeforeUnmount(() => {
 .ic:hover:not(:disabled) {
   background: rgb(255 255 255 / 0.18);
 }
+.slider:disabled {
+  pointer-events: none;
+}
+.ic:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.ic.on {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.ic.on:hover {
+  background: var(--accent);
+}
+.sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: rgb(255 255 255 / 0.28);
+}
+/* the main action in screenshot mode: a round, theme-coloured icon button */
+.controls .ic.save {
+  margin: 0 2px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.controls .ic.save:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.12);
+}
 .ic svg {
   width: 22px;
   height: 22px;
   fill: currentColor;
+}
+/* grid 1fr -> 0fr animates the group's width without knowing it */
+.lead {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition: grid-template-columns 0.25s ease;
+}
+.lead.hide {
+  grid-template-columns: 0fr;
+}
+.lead-inner {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  opacity: 1;
+  transition: opacity 0.2s ease 0.25s; /* back in the video mode: wait for the clock to slide back, then fade in */
+}
+.lead.hide .lead-inner {
+  opacity: 0;
+  transition: opacity 0.12s ease; /* into the screenshot mode: fade out at once */
 }
 .vol {
   display: flex;
@@ -380,8 +476,12 @@ onBeforeUnmount(() => {
 }
 .clock {
   margin-left: 8px;
+  transition: margin-left 0.25s ease;
   font-size: 0.78rem;
   white-space: nowrap;
+}
+.lead.hide + .clock {
+  margin-left: 4px;
 }
 .ratebadge {
   margin-right: 4px;
