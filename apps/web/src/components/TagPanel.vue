@@ -432,7 +432,14 @@ const remove = (o: Observation) =>
 <template>
   <section class="panel" aria-label="標記事件">
     <header>
-      <h2>標記事件</h2>
+      <div class="nav">
+        <button type="button" @click="emit('go', 'prev')">← 上一個</button>
+        <button type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')">下一個未標記 →</button>
+        <label v-if="!readonly" class="auto" title="標完第一個標記後，自動跳到下一個未標記的事件">
+          <input v-model="autoAdvance" type="checkbox" />
+          標完自動跳下一個
+        </label>
+      </div>
       <button class="link" @click="emit('close')">關閉</button>
     </header>
     <p class="muted when">
@@ -507,21 +514,38 @@ const remove = (o: Observation) =>
           </button>
           <span class="muted small">按 <kbd>C</kbd> 換下一支</span>
         </div>
+
+        <section class="done" aria-label="已有的標記">
+          <h3>已標記 <span class="muted small">{{ event.observations.length }} 筆</span></h3>
+          <ul v-if="event.observations.length" class="list">
+            <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
+              <div>
+                <strong>{{ describeObservation(o) }}</strong>
+                <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
+                <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
+                <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
+              </div>
+              <div v-if="!readonly" class="end">
+                <template v-if="confirmDelete === o.id">
+                  <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
+                  <button class="link" @click="confirmDelete = null">取消</button>
+                </template>
+                <template v-else>
+                  <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
+                  <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
+                </template>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="muted small">還沒有標記。</p>
+          <p v-if="readonly" class="muted small">{{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}</p>
+        </section>
       </div>
 
       <!-- ============================================== right: tag -->
       <!-- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
            never moves. Whatever grows (quick buttons, the list of tags) is below it. -->
       <div class="tagging">
-        <div class="nav">
-          <button type="button" @click="emit('go', 'prev')">← 上一個</button>
-          <button type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')">下一個未標記 →</button>
-          <label v-if="!readonly" class="auto" title="標完第一個標記後，自動跳到下一個未標記的事件">
-            <input v-model="autoAdvance" type="checkbox" />
-            標完自動跳下一個
-          </label>
-        </div>
-
         <form v-if="!readonly" ref="formEl" class="card" aria-label="新增標記" @submit.prevent="save">
           <h3>{{ editingId ? "編輯標記" : "標記" }}</h3>
           <div class="top">
@@ -671,32 +695,6 @@ const remove = (o: Observation) =>
               {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
             </span>
           </div>
-        </section>
-
-        <section class="done" aria-label="已有的標記">
-          <h3>已標記 <span class="muted small">{{ event.observations.length }} 筆</span></h3>
-          <ul v-if="event.observations.length" class="list">
-            <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
-              <div>
-                <strong>{{ describeObservation(o) }}</strong>
-                <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
-                <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
-                <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
-              </div>
-              <div v-if="!readonly" class="end">
-                <template v-if="confirmDelete === o.id">
-                  <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
-                  <button class="link" @click="confirmDelete = null">取消</button>
-                </template>
-                <template v-else>
-                  <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
-                  <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
-                </template>
-              </div>
-            </li>
-          </ul>
-          <p v-else class="muted small">還沒有標記。</p>
-          <p v-if="readonly" class="muted small">{{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}</p>
         </section>
 
         <details class="keys-help">
@@ -866,13 +864,13 @@ h3 {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin-bottom: 10px;
 }
 .auto {
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
+  margin-left: 8px;
+  white-space: nowrap;
 }
 .card {
   border-top: 1px solid var(--line);
@@ -991,7 +989,8 @@ label select {
 }
 .done {
   border-top: 1px solid var(--line);
-  padding: 10px 0;
+  margin-top: 16px; /* breathing room under the player / thumbnail strip */
+  padding: 14px 0 10px;
 }
 .list {
   list-style: none;
