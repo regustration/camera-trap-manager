@@ -94,7 +94,11 @@ export interface KeyInput {
 }
 
 const TYPING = new Set(["INPUT", "SELECT", "TEXTAREA"]);
-/** Elements that already act on Space (a focused button clicks, the video toggles itself): doing it twice would cancel out. */
+/**
+ * Elements that already act on Space (a focused button clicks): doing it twice would cancel out. VIDEO stays in the list
+ * as a safeguard: the panel's own player has no native controls (so it never takes focus), but a video with controls
+ * elsewhere on the page would toggle itself.
+ */
 const HANDLES_SPACE = new Set(["BUTTON", "A", "SUMMARY", "VIDEO"]);
 
 /**
@@ -152,7 +156,7 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
     case "X":
       return { kind: "type", type: "unknown" };
     case "ArrowRight":
-      return tag === "VIDEO" ? null : { kind: "next" }; // a focused video seeks with the arrows itself
+      return tag === "VIDEO" ? null : { kind: "next" }; // a focused video that has native controls seeks with the arrows itself
     case "n":
     case "N":
       return { kind: "next" };

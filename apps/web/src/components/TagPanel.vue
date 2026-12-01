@@ -212,6 +212,7 @@ watch(
 watch(src, () => (fps.value = null)); // a different file may have another frame rate
 watch([clip, wantOriginal], () => (playerError.value = null));
 watch(clip, () => (resumeAt = null)); // another clip starts from its beginning
+watch(clip, () => (snapMode.value = false)); // moving to another clip leaves screenshot mode: the new one plays
 
 function togglePlay() {
   const v = videoEl.value;
