@@ -266,8 +266,8 @@ function confirmBlank() {
   background: transparent; /* tagged: no background */
 }
 .events > li.untagged {
-  background: var(--suspect-bg); /* still to do: the warning colour */
-  border-color: transparent;
+  background: var(--untagged-bg); /* still to do: a stronger warning tint so it stands out */
+  border-color: var(--suspect);
 }
 .events > li.picked {
   box-shadow: 0 0 0 2px var(--accent);

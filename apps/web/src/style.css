@@ -20,6 +20,7 @@
   --warn: #8a6d12;
   --danger: #b3261e;
   --chart: #2a6e52;
+  --untagged-bg: #f6d98f;
 
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   color: var(--text);
@@ -46,7 +47,33 @@
     --warn: #dcbf5a;
     --danger: #ef7d75;
     --chart: #4fb68a;
+    --untagged-bg: #5a4412;
   }
+}
+
+/* Scrollbars: transparent track, subtle rounded thumb (Claude app style) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  background-clip: content-box;
 }
 
 * {
