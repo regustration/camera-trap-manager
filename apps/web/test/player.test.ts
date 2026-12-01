@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RATES, chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../src/player";
+import { RATES, chooseSource, clipLabel, formatClock, frameSeconds, nextClip, snapshotName, stepRate } from "../src/player";
 
 describe("stepRate", () => {
   it("moves through the presets and stops at the ends", () => {
@@ -38,5 +38,30 @@ describe("nextClip, frameSeconds, clipLabel", () => {
   });
   it("labels the clip", () => {
     expect(clipLabel(1, 3)).toBe("第 2 / 3 支");
+  });
+});
+
+describe("formatClock", () => {
+  it("shows m:ss, and h:mm:ss past an hour", () => {
+    expect(formatClock(0)).toBe("0:00");
+    expect(formatClock(7.9)).toBe("0:07");
+    expect(formatClock(65)).toBe("1:05");
+    expect(formatClock(3723)).toBe("1:02:03");
+  });
+  it("treats bad input as zero", () => {
+    expect(formatClock(NaN)).toBe("0:00");
+    expect(formatClock(-3)).toBe("0:00");
+    expect(formatClock(Infinity)).toBe("0:00");
+  });
+});
+
+describe("snapshotName", () => {
+  it("adds the moment to the clip name", () => {
+    expect(snapshotName("IMG_0001.MP4", 12.34)).toBe("IMG_0001_00m12s340.png");
+    expect(snapshotName("a.b.mp4", 75.5)).toBe("a.b_01m15s500.png");
+  });
+  it("cleans characters a file name cannot hold", () => {
+    expect(snapshotName("a:b?.mp4", 0)).toBe("a_b__00m00s000.png");
+    expect(snapshotName("", 1)).toBe("snapshot_00m01s000.png");
   });
 });

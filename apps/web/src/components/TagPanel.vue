@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "../api";
 import SpeciesCombobox from "./SpeciesCombobox.vue";
 import StarRating from "./StarRating.vue";
+import PlayerControls from "./PlayerControls.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
-import { chooseSource, clipLabel, frameSeconds, nextClip, stepRate } from "../player";
+import { chooseSource, clipLabel, frameSeconds, nextClip, prevClip, snapshotName, stepRate } from "../player";
 import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
 
 const props = defineProps<{
@@ -183,7 +184,7 @@ function onVideoError() {
   if (kind.value === "proxy") {
     setOriginal(true); // the small copy would not load: try the original before giving up
     playerError.value = "瀏覽版載入失敗，改播原始檔。";
-  } else playerError.value = "這支影片無法播放（可能還在上傳或檔案損毀）。可以按 C 換下一支。";
+  } else playerError.value = "這支影片無法播放（可能還在上傳或檔案損毀）。可以按 > 換下一支。";
 }
 
 watch([clip, kind], () => {
@@ -221,6 +222,62 @@ function stepFrame(direction: -1 | 1) {
 function changeRate(direction: -1 | 1) {
   rate.value = stepRate(rate.value, direction);
   applyRate();
+}
+function setRate(r: number) {
+  rate.value = r;
+  applyRate();
+}
+/** Save the frame on screen as a PNG (the video is same-origin, so the canvas stays readable). */
+function snapshot() {
+  const v = videoEl.value;
+  const m = current.value;
+  if (!v || !m || !v.videoWidth) {
+    flash.value = "這個畫面無法截圖";
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  canvas.getContext("2d")?.drawImage(v, 0, 0);
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      flash.value = "截圖失敗";
+      return;
+    }
+    const name = snapshotName(m.filename, v.currentTime);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash.value = `已截圖：${name}`;
+  }, "image/png");
+}
+/** A clicked button keeps focus, and then Space would press it again instead of pausing the video. */
+const release = () => (document.activeElement as HTMLElement | null)?.blur?.();
+function stepKey(direction: -1 | 1) {
+  stepFrame(direction);
+  release();
+}
+function clipKey(direction: -1 | 1) {
+  moveClip(direction);
+  release();
+}
+const clipsEl = ref<HTMLDivElement | null>(null);
+/** Keep the playing clip's thumbnail visible in the sideways strip. */
+watch(clip, () =>
+  nextTick(() => {
+    const box = clipsEl.value;
+    const el = box?.children[clip.value] as HTMLElement | undefined;
+    if (!box || !el) return;
+    const left = el.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 2, behavior: "smooth" });
+  }),
+);
+function moveClip(direction: -1 | 1) {
+  const n = clips.value.length;
+  if (n > 1) clip.value = direction === 1 ? nextClip(clip.value, n) : prevClip(clip.value, n);
 }
 function toggleFullscreen() {
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -369,8 +426,12 @@ function onKey(e: KeyboardEvent) {
     case "mute":
       muted.value = !muted.value;
       return;
+    case "snapshot":
+      e.preventDefault();
+      snapshot();
+      return;
     case "clip":
-      clip.value = nextClip(clip.value, clips.value.length);
+      moveClip(cmd.direction);
       return;
   }
 }
@@ -451,23 +512,40 @@ const remove = (o: Observation) =>
       <!-- ============================================== left: watch -->
       <div class="watch">
         <div ref="wrapEl" class="player" :class="{ full: isFull }">
-          <video
+          <div class="stage">
+            <video
+              v-if="kind && kind !== 'image'"
+              :key="src"
+              ref="videoEl"
+              :src="src"
+              :muted="muted"
+              :loop="clips.length === 1"
+              autoplay
+              playsinline
+              preload="auto"
+              @click="togglePlay"
+              @dblclick="toggleFullscreen"
+              @ended="onEnded"
+              @error="onVideoError"
+              @loadedmetadata="applyRate"
+            />
+            <img v-else-if="kind === 'image'" :key="src" :src="src" :alt="current?.filename" />
+            <p v-else class="none">這個事件沒有檔案可以播放。</p>
+          </div>
+          <PlayerControls
             v-if="kind && kind !== 'image'"
-            :key="src"
-            ref="videoEl"
-            :src="src"
-            :muted="muted"
-            :loop="clips.length === 1"
-            autoplay
-            playsinline
-            controls
-            preload="auto"
-            @ended="onEnded"
-            @error="onVideoError"
-            @loadedmetadata="applyRate"
+            v-model:muted="muted"
+            :video="videoEl"
+            :rate="rate"
+            :is-full="isFull"
+            :can-toggle-source="!!canToggleSource"
+            :want-original="wantOriginal"
+            :source-label="sourceLabel"
+            @rate="setRate"
+            @original="setOriginal"
+            @fullscreen="toggleFullscreen"
+            @snapshot="snapshot"
           />
-          <img v-else-if="kind === 'image'" :key="src" :src="src" :alt="current?.filename" />
-          <p v-else class="none">這個事件沒有檔案可以播放。</p>
 
           <div class="caption" aria-live="off">
             <span v-if="current">{{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}</span>
@@ -483,22 +561,30 @@ const remove = (o: Observation) =>
             <span><kbd>N</kbd>下一個</span>
           </div>
         </div>
-
-        <div class="controls" role="toolbar" aria-label="播放控制">
-          <button type="button" title="播放／暫停（空白鍵）" :disabled="kind === 'image'" @click="togglePlay"><kbd>␣</kbd> 播放／暫停</button>
-          <button type="button" title="上一格（,）" :disabled="kind === 'image'" @click="stepFrame(-1)"><kbd>,</kbd></button>
-          <button type="button" title="下一格（.）" :disabled="kind === 'image'" @click="stepFrame(1)"><kbd>.</kbd></button>
-          <button type="button" title="慢一點（[）／快一點（]）" :disabled="kind === 'image'" @click="changeRate(1)">
-            <kbd>[ ]</kbd> {{ rate }}×
-          </button>
-          <button type="button" :aria-pressed="muted" title="靜音（M）" @click="muted = !muted"><kbd>M</kbd> {{ muted ? "靜音中" : "有聲音" }}</button>
-          <button type="button" :disabled="!canToggleSource" :aria-pressed="wantOriginal" title="切換瀏覽版／原始檔（O）" @click="setOriginal(!wantOriginal)">
-            <kbd>O</kbd> {{ wantOriginal ? "看原始檔" : "看瀏覽版" }}
-          </button>
-          <button type="button" title="全螢幕（F）：標記快捷鍵在全螢幕也能用" @click="toggleFullscreen"><kbd>F</kbd> 全螢幕</button>
+        <div v-if="kind && kind !== 'image'" class="framehint muted small">
+          <div>
+            <button type="button" class="keycap punct" title="上一格（,）" @click="stepKey(-1)"><span>,</span></button>
+            <span>上一格</span>
+          </div>
+          <div>
+            <button type="button" class="keycap punct" title="下一格（.）" @click="stepKey(1)"><span>.</span></button>
+            <span>下一格</span>
+          </div>
+          <span class="grow" />
+          <template v-if="clips.length > 1">
+            <div>
+              <button type="button" class="keycap" title="上一支影片（<）" @click="clipKey(-1)">&lt;</button>
+              <span>上一支</span>
+            </div>
+            <div>
+              <button type="button" class="keycap" title="下一支影片（>、C）" @click="clipKey(1)">&gt;</button>
+              <span>下一支</span>
+            </div>
+          </template>
         </div>
 
-        <div v-if="clips.length > 1" class="clips" role="group" aria-label="這個事件的檔案">
+
+        <div v-if="clips.length > 1" ref="clipsEl" class="clips" role="group" aria-label="這個事件的檔案">
           <button
             v-for="(m, i) in clips"
             :key="m.id"
@@ -510,9 +596,9 @@ const remove = (o: Observation) =>
             @click="clip = i"
           >
             <img v-if="m.hasThumb" :src="api.thumbUrl(m.id)" :alt="m.filename" width="112" height="63" />
-            <span v-else class="ph">{{ i + 1 }}</span>
+            <span v-else class="ph" />
+            <span class="num" aria-hidden="true">{{ i + 1 }}</span>
           </button>
-          <span class="muted small">按 <kbd>C</kbd> 換下一支</span>
         </div>
 
         <section class="done" aria-label="已有的標記">
@@ -699,9 +785,27 @@ const remove = (o: Observation) =>
 
         <details class="keys-help">
           <summary>快捷鍵</summary>
-          <p class="muted small">
-            ← / → 或 P / N：上一個／下一個未標記　·　1～9：物種　·　B / H / V / X：空拍／人／車／不明　·　Z：復原　·　K：備份　·　Shift+1～5：星等　·　Esc：關閉　·　在輸入框打字時快捷鍵不會作用
-          </p>
+          <ul class="keylist">
+            <li class="group">標記</li>
+            <li><span class="caps"><kbd class="wide">1~9</kbd></span><span>物種（依按鈕順序）</span></li>
+            <li><span class="caps"><kbd>B</kbd><kbd>H</kbd><kbd>V</kbd><kbd>X</kbd></span><span>空拍／人／車／不明</span></li>
+            <li><span class="caps"><kbd class="wide">Shift+1~5</kbd></span><span>影片星等</span></li>
+            <li><span class="caps"><kbd>Z</kbd></span><span>復原剛剛的快速標記</span></li>
+            <li><span class="caps"><kbd>K</kbd></span><span>標為需備份</span></li>
+            <li class="group">事件</li>
+            <li><span class="caps"><kbd>←</kbd><kbd>→</kbd><kbd>P</kbd><kbd>N</kbd></span><span>上一個／下一個未標記</span></li>
+            <li><span class="caps"><kbd class="wide">Esc</kbd></span><span>關閉</span></li>
+            <li class="group">影片</li>
+            <li><span class="caps"><kbd class="wide">Space</kbd></span><span>播放／暫停</span></li>
+            <li><span class="caps"><kbd>,</kbd><kbd>.</kbd></span><span>上一格／下一格（截圖前對準畫面）</span></li>
+            <li><span class="caps"><kbd>[</kbd><kbd>]</kbd></span><span>播放速度</span></li>
+            <li><span class="caps"><kbd><</kbd><kbd>></kbd><kbd>C</kbd></span><span>上一支／下一支影片</span></li>
+            <li><span class="caps"><kbd>M</kbd></span><span>靜音</span></li>
+            <li><span class="caps"><kbd>O</kbd></span><span>瀏覽版／原始檔</span></li>
+            <li><span class="caps"><kbd>F</kbd></span><span>全螢幕</span></li>
+            <li><span class="caps"><kbd>S</kbd></span><span>截圖（存成 PNG）</span></li>
+          </ul>
+          <p class="muted small">在輸入框打字時快捷鍵不會作用。</p>
         </details>
       </div>
     </div>
@@ -758,7 +862,6 @@ h3 {
   background: #000;
   border-radius: 6px;
   overflow: hidden;
-  aspect-ratio: 16 / 9;
   display: flex;
   flex-direction: column;
 }
@@ -813,19 +916,62 @@ h3 {
   color: #ccc;
   border-color: #666;
 }
-.controls {
+.framehint {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0;
+  gap: 8px 12px;
+  margin: 6px 0 8px;
+
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
 }
+/* "," and "." are tiny glyphs: give them a bigger, bolder key cap so they can be told apart */
+.framehint .keycap {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.framehint .grow {
+  flex: 1;
+}
+/* , and . sit on the baseline: lift the glyph so it looks centred in the cap */
+.framehint .keycap.punct span {
+  display: block;
+  font-size: 1.3em;
+  transform: translateY(-0.28em);
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  display: flex;
+}
+.player.full .stage {
+  aspect-ratio: auto;
+}
+.stage video {
+  cursor: pointer;
+}
+/* one row of thumbnails that scrolls sideways and snaps to each thumbnail */
 .clips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 2px;
+  padding: 2px 2px 6px;
 }
 .clipbtn {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
   padding: 0;
   border: 2px solid var(--line);
   border-radius: 4px;
@@ -837,6 +983,27 @@ h3 {
 }
 .clipbtn.on {
   border-color: var(--accent);
+}
+/* the clip number: a small dark square with light text in the bottom-left corner */
+.clipbtn .num {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.78);
+  color: #eee;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  border-top-right-radius: 4px;
+}
+.clipbtn.on .num {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 .clipbtn img {
   width: 112px;
@@ -1022,17 +1189,69 @@ label select {
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
-kbd {
-  display: inline-block;
-  min-width: 1.3em;
-  text-align: center;
-  padding: 0 4px;
-  margin-right: 4px;
-  border: 1px solid var(--line);
-  border-bottom-width: 2px;
-  border-radius: 4px;
+/* shortcut list (the collapsed help at the bottom) */
+.keylist {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.keylist li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+.keylist .group {
+  margin-top: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+.keylist .caps {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  width: 9.5em;
+}
+kbd.wide {
+  width: auto;
+  padding: 0 0.6em;
+}
+/* Key caps after helplogger.blogspot.com: a 1px border plus two stacked shadow rings that read as the thickness of a
+   key (the original greys are mixed from the theme colours so it also works in dark mode). Kept square, glyph centred. */
+kbd,
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  margin: 1px 5px 4px 2px;
+  vertical-align: middle;
   font: inherit;
   font-size: 0.8em;
-  color: var(--muted);
+  line-height: 1;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid gray;
+  border-radius: 3px;
+  box-shadow:
+    1px 0 1px 0 color-mix(in srgb, var(--text) 35%, transparent),
+    0 2px 0 2px color-mix(in srgb, var(--text) 22%, var(--surface)),
+    0 2px 0 3px color-mix(in srgb, var(--text) 50%, var(--surface));
+}
+/* the clickable key caps (buttons) look like kbd and sink a little when pressed */
+button.keycap {
+  cursor: pointer;
+  font-family: inherit;
+}
+button.keycap:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button.keycap:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 2px color-mix(in srgb, var(--text) 22%, var(--surface)), 0 1px 0 3px color-mix(in srgb, var(--text) 50%, var(--surface));
 }
 </style>

@@ -131,7 +131,11 @@ describe("keyCommand: playback keys", () => {
     expect(keyCommand({ key: "F" })).toEqual({ kind: "fullscreen" });
     expect(keyCommand({ key: "o" })).toEqual({ kind: "original" });
     expect(keyCommand({ key: "m" })).toEqual({ kind: "mute" });
-    expect(keyCommand({ key: "c" })).toEqual({ kind: "clip" });
+    expect(keyCommand({ key: "s" })).toEqual({ kind: "snapshot" });
+    expect(keyCommand({ key: "S" })).toEqual({ kind: "snapshot" });
+    expect(keyCommand({ key: "c" })).toEqual({ kind: "clip", direction: 1 });
+    expect(keyCommand({ key: ">" })).toEqual({ kind: "clip", direction: 1 });
+    expect(keyCommand({ key: "<" })).toEqual({ kind: "clip", direction: -1 });
   });
 
   it("Space is left alone where the element already handles it, so it never toggles twice", () => {

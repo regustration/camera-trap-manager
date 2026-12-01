@@ -75,7 +75,8 @@ export type KeyCommand =
   | { kind: "fullscreen" }
   | { kind: "original" }
   | { kind: "mute" }
-  | { kind: "clip" };
+  | { kind: "snapshot" } // save the frame on screen as a PNG
+  | { kind: "clip"; direction: -1 | 1 }; // another file of the same event
 
 export interface KeyInput {
   key: string;
@@ -126,9 +127,15 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
     case "m":
     case "M":
       return { kind: "mute" };
+    case "s":
+    case "S":
+      return { kind: "snapshot" };
     case "c":
     case "C":
-      return { kind: "clip" };
+    case ">":
+      return { kind: "clip", direction: 1 };
+    case "<":
+      return { kind: "clip", direction: -1 };
     case "b":
     case "B":
       return { kind: "type", type: "blank" };
