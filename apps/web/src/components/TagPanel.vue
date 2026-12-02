@@ -533,7 +533,7 @@ const remove = (o: Observation) =>
           <div class="stage">
             <video
               v-if="kind && kind !== 'image'"
-              :key="src"
+              :key="`video-${src}`"
               ref="videoEl"
               :src="src"
               :muted="muted"
@@ -547,7 +547,7 @@ const remove = (o: Observation) =>
               @error="onVideoError"
               @loadedmetadata="onMeta"
             />
-            <img v-else-if="kind === 'image'" :key="src" :src="src" :alt="current?.filename" />
+            <img v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename" />
             <p v-else class="none">這個事件沒有檔案可以播放。</p>
           </div>
           <PlayerControls
