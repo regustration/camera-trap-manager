@@ -704,7 +704,12 @@ function openDeployment(id: string) {
         </template>
         <span class="sep" aria-hidden="true">›</span>
         </template>
-        <h1>{{ pageTitle }}</h1>
+        <span
+          v-if="currentBatch && DEPLOYMENT_PAGES.includes(page)"
+          class="batch-chip"
+          :title="`${currentBatch.cameraName} 的這一張 SD 卡`"
+        >批次 {{ batchTitle(currentBatch) }}</span>
+        <h1 v-else>{{ pageTitle }}</h1>
       </nav>
       <span v-if="activeProject" class="role">{{ ROLE_LABEL[activeProject.role] }}</span>
     </header>
@@ -832,13 +837,15 @@ function openDeployment(id: string) {
         </div>
 
         <template v-else-if="current">
-        <section class="summary" aria-label="摘要">
-          <span v-if="currentBatch" class="batch-chip" :title="`${currentBatch.cameraName} 的這一張 SD 卡`">批次 {{ batchTitle(currentBatch) }}</span>
-          <span v-else-if="deploymentBatches.length > 1" class="muted">全部批次</span>
-          <span class="muted">時區 {{ tz }}</span>
-          <span>共 {{ counts.ALL }} 個檔案</span>
-          <span>{{ events.length }} 個事件</span>
-          <span v-if="untaggedEvents" class="s-suspect">{{ untaggedEvents }} 個未標記</span>
+        <!-- on the events tab the batch card already shows files, timezone and progress: only warnings are left here -->
+        <section v-if="page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount" class="summary" aria-label="摘要">
+          <template v-if="page !== 'events'">
+            <span v-if="!currentBatch && deploymentBatches.length > 1" class="muted">全部批次</span>
+            <span class="muted">時區 {{ tz }}</span>
+            <span>共 {{ counts.ALL }} 個檔案</span>
+            <span>{{ events.length }} 個事件</span>
+            <span v-if="untaggedEvents" class="s-suspect">{{ untaggedEvents }} 個未標記</span>
+          </template>
           <span v-if="counts.SUSPECT" class="s-suspect">{{ counts.SUSPECT }} 個時間可疑</span>
           <span v-if="counts.CORRECTED" class="s-corrected">{{ counts.CORRECTED }} 個已校正</span>
           <span v-if="processingCount" class="muted">{{ processingCount }} 個縮圖/瀏覽版處理中…</span>

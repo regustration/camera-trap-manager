@@ -4,7 +4,7 @@
 // one place that decides the scope.
 import { computed, ref, watch } from "vue";
 import type { EventRow, ProjectBatch } from "../api";
-import { CURATION_LABEL, batchTitle, progressOf, rangeLabel } from "../batches";
+import { CURATION_LABEL, progressOf, rangeLabel } from "../batches";
 
 export type BatchAction = "complete" | "archive" | "reopen";
 
@@ -19,10 +19,13 @@ const props = defineProps<{
   canEdit?: boolean;
   /** A change is being saved. */
   busy?: boolean;
+  /** The deployment's timezone, shown beside the file count. */
+  tz: string;
 }>();
 const emit = defineEmits<{ act: [action: BatchAction] }>();
 
 const progress = computed(() => progressOf(props.events));
+const fileCount = computed(() => props.events.reduce((n, e) => n + e.media.length, 0));
 const percent = computed(() => (progress.value.total ? Math.round((progress.value.tagged / progress.value.total) * 100) : 0));
 const allDone = computed(() => props.batch?.curation === "IN_PROGRESS" && progress.value.total > 0 && progress.value.untagged === 0);
 
@@ -46,15 +49,17 @@ function confirm() {
 
 <template>
   <section class="bar" :class="{ locked: batch?.curation === 'ARCHIVED' }" aria-label="批次">
+    <!-- the batch name and camera are already in the page header: this card says state, dates, size -->
     <div class="top">
-      <strong class="name">{{ batch ? batchTitle(batch) : "全部批次" }}</strong>
-      <span v-if="batch" class="state" :class="batch.curation">{{ CURATION_LABEL[batch.curation] }}</span>
-      <span v-else class="muted small">{{ batchCount }} 張 SD 卡</span>
+      <template v-if="batch">
+        <span class="state" :class="batch.curation">{{ CURATION_LABEL[batch.curation] }}</span>
+        <span class="muted small dates">
+          {{ rangeLabel(batch) }}<template v-if="batch.retrievedOn"><template v-if="rangeLabel(batch)"> · </template>{{ batch.retrievedOn }} 回收</template>
+        </span>
+      </template>
+      <strong v-else class="name">全部批次 <span class="muted small">{{ batchCount }} 張 SD 卡</span></strong>
     </div>
-    <div v-if="batch" class="muted small">
-      {{ batch.cameraName }}<template v-if="rangeLabel(batch)"> · {{ rangeLabel(batch) }}</template
-      ><template v-if="batch.retrievedOn"> · {{ batch.retrievedOn }} 回收</template>
-    </div>
+    <div class="muted small">{{ fileCount }} 個檔案 · 時區 {{ tz }}</div>
     <div class="prog">
       <div
         class="track"
@@ -66,7 +71,7 @@ function confirm() {
       >
         <span class="fill" :style="{ width: `${percent}%` }" />
       </div>
-      <span class="small">已標記 {{ progress.tagged }}/{{ progress.total }}</span>
+      <span class="small">{{ progress.tagged }}/{{ progress.total }} 已標記</span>
     </div>
 
     <template v-if="batch">

@@ -117,6 +117,8 @@ function confirmBlank() {
 
 <template>
   <div class="col">
+    <!-- stays at the top of the scrolling column: progress and filters remain in view while the list moves -->
+    <div class="head">
     <BatchBar
       v-if="batches.length"
       :batch="batch"
@@ -124,6 +126,7 @@ function confirmBlank() {
       :batch-count="batches.length"
       :can-edit="canEdit"
       :busy="batchBusy"
+      :tz="tz"
       @act="emit('batch-action', $event)"
     />
 
@@ -139,10 +142,10 @@ function confirmBlank() {
       </button>
     </nav>
 
-    <div v-if="canEdit && pickable.length" class="bulk" role="toolbar" aria-label="批次標記">
+    <div v-if="canEdit && pickable.length && (pickedCount || filter === 'UNTAGGED')" class="bulk" role="toolbar" aria-label="批次標記">
       <template v-if="!pickedCount">
-        <button type="button" @click="pickAll">選取全部未標記（{{ pickable.length }}）</button>
-        <span class="muted small">或勾選事件（Shift 連選），再一次標為空拍；已標記的不會被動到。</span>
+        <button type="button" @click="pickAll">全選 {{ pickable.length }} 個</button>
+        <span class="muted small">Shift 連選；已標記的不會被覆蓋</span>
       </template>
       <template v-else-if="!confirming">
         <strong>已選 {{ pickedCount }} 個</strong>
@@ -156,6 +159,7 @@ function confirmBlank() {
         <button type="button" @click="confirming = false">取消</button>
         <span class="muted small">標錯可在各事件裡刪除標記。</span>
       </template>
+    </div>
     </div>
 
     <ul ref="listEl" class="events" aria-label="事件清單">
@@ -206,6 +210,13 @@ function confirmBlank() {
 <style scoped>
 .col {
   min-width: 0;
+}
+.head {
+  position: sticky;
+  top: -3px; /* the column has 3px of padding above it; stick flush to the edge */
+  z-index: 3;
+  padding-top: 3px;
+  background: var(--bg);
 }
 .filters {
   display: flex;
