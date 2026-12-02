@@ -134,24 +134,23 @@ const note = ref("");
 watch(() => current.value?.id, () => (note.value = current.value?.note ?? ""), { immediate: true });
 
 /** Not through run(): a note saved on blur must not set busy and swallow the click that caused the blur. */
-async function annotate(patch: { rating?: number | null; note?: string | null }, done: string) {
+async function annotate(patch: { rating?: number | null; note?: string | null }) {
   const m = current.value;
   if (!m || props.readonly) return;
   error.value = null;
   try {
     await api.annotateMedia(m.id, patch);
-    flash.value = done;
     emit("changed");
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
-const setRating = (n: number | null) => annotate({ rating: n }, n ? `已評 ${n} 星` : "已取消星等");
+const setRating = (n: number | null) => annotate({ rating: n });
 function saveNote() {
   const text = note.value.trim();
   note.value = text;
   if (text === (current.value?.note ?? "")) return;
-  void annotate({ note: text || null }, "已儲存備註");
+  void annotate({ note: text || null });
 }
 
 // The next event's first clip, fetched in the background so that moving on starts playing at once. The server
@@ -270,7 +269,7 @@ function saveSnapshot() {
   const v = videoEl.value;
   const m = current.value;
   if (!v || !m || !v.videoWidth) {
-    flash.value = "這個畫面無法截圖";
+    playerError.value = "這個畫面無法截圖";
     return;
   }
   const canvas = document.createElement("canvas");
@@ -279,7 +278,7 @@ function saveSnapshot() {
   canvas.getContext("2d")?.drawImage(v, 0, 0);
   canvas.toBlob((blob) => {
     if (!blob) {
-      flash.value = "截圖失敗";
+      playerError.value = "截圖失敗";
       return;
     }
     const name = snapshotName(m.filename, v.currentTime);
@@ -321,7 +320,6 @@ watch(autoAdvance, (v) => localStorage.setItem(AUTO_KEY, String(v)));
 const QUICK_TYPE_LABEL: Partial<Record<ObservationType, string>> = { blank: "空拍" }; // short: the button is narrow
 const tagged = computed(() => isTagged(props.event));
 const hasBlank = computed(() => props.event.observations.some((o) => o.type === "blank"));
-const flash = ref<string | null>(null);
 let lastQuick: { observationId: string; eventId: string; label: string } | null = null;
 
 const QUICK_TYPES = [
@@ -343,7 +341,6 @@ function quickTag(type: ObservationType, speciesId: string | null, label: string
   return run(async () => {
     const o = await api.addObservation(eventId, type === "animal" ? { type, speciesId, count: 1 } : { type });
     lastQuick = { observationId: o.id, eventId, label };
-    flash.value = `已標記：${label}（按 Z 復原）`;
     emit("changed", { advance });
   });
 }
@@ -362,7 +359,6 @@ function toggleKeep(): Promise<void> {
   const keep = !props.event.keepBackup;
   return run(async () => {
     await api.setKeepBackup(eventId, keep);
-    flash.value = keep ? "已標記為需備份" : "已取消備份標記";
     emit("changed");
   });
 }
@@ -373,7 +369,6 @@ function undo(): Promise<void> {
   lastQuick = null;
   return run(async () => {
     await api.deleteObservation(last.observationId);
-    flash.value = `已復原：${last.label}`;
     emit("changed", { goto: last.eventId });
   });
 }
@@ -495,7 +490,6 @@ function save() {
     };
     if (editingId.value) await api.updateObservation(editingId.value, body);
     else await api.addObservation(props.event.id, body);
-    flash.value = null;
     startAdd();
     emit("changed", { advance });
   });
@@ -574,7 +568,6 @@ const remove = (o: Observation) =>
           <div class="caption" aria-live="off">
             <span v-if="current">{{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}</span>
             <span v-if="playerError" class="warn">{{ playerError }}</span>
-            <span v-else-if="flash" class="done">{{ flash }}</span>
           </div>
           <!-- only visible in fullscreen, where the buttons beside the player are out of sight -->
           <div class="legend" aria-hidden="true">
@@ -598,6 +591,11 @@ const remove = (o: Observation) =>
             <img v-if="m.hasThumb" :src="api.thumbUrl(m.id)" :alt="m.filename" width="112" height="63" />
             <span v-else class="ph" />
             <span class="num" aria-hidden="true">{{ i + 1 }}</span>
+            <!-- rating: a star with the number on top, bottom-right; nothing when the clip is unrated -->
+            <span v-if="m.rating" class="stars-badge" :title="`${m.rating} 星`" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.2L12 17.9l-6.4 3.6L7 14.3 1.7 9.3l7.2-.9z" /></svg>
+              <span>{{ m.rating }}</span>
+            </span>
           </button>
         </div>
 
@@ -881,9 +879,6 @@ h3 {
 .caption .warn {
   color: #ffd27a;
 }
-.caption .done {
-  color: #9be3b4;
-}
 .legend {
   display: none;
 }
@@ -964,6 +959,31 @@ h3 {
 .clipbtn.on .num {
   background: var(--accent);
   color: var(--accent-text);
+}
+.stars-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+.stars-badge svg {
+  position: absolute;
+  inset: 0;
+  fill: #f5b301;
+  stroke: rgb(0 0 0 / 0.6);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.stars-badge span {
+  position: relative;
+  margin-top: 2px; /* the star's visual centre sits a little below the box centre */
+  color: #1a1200;
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 .clipbtn img {
   width: 112px;
