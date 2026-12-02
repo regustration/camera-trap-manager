@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Species } from "../src/api";
-import { isTagged, keyCommand, neighbour, nextUntagged, quickSpecies, rareSpeciesOn } from "../src/tagging";
+import { isTagged, keyCommand, neighbour, nextUntagged, rareSpeciesOn } from "../src/tagging";
 
 const ev = (id: string, ...types: string[]) => ({ id, observations: types.map((type) => ({ type })) }) as never as Parameters<typeof isTagged>[0] & { id: string };
 
@@ -51,33 +50,10 @@ describe("neighbour", () => {
   });
 });
 
-describe("quickSpecies", () => {
-  const sp = (id: string, commonName: string, usageCount: number): Species => ({ id, commonName, scientificName: null, rare: false, usageCount });
-  it("most used first, ties by name, at most nine", () => {
-    const list = [sp("a", "野豬", 5), sp("b", "山羌", 50), sp("c", "白鼻心", 5), sp("d", "獼猴", 0)];
-    const top = quickSpecies(list);
-    expect(top[0]!.id).toBe("b");
-    expect(top.map((s) => s.id).slice(1, 3).sort()).toEqual(["a", "c"]);
-    expect(top.at(-1)!.id).toBe("d");
-    const many = Array.from({ length: 20 }, (_, i) => sp(String(i), `種${i}`, i));
-    expect(quickSpecies(many)).toHaveLength(9);
-    expect(quickSpecies(many)[0]!.usageCount).toBe(19);
-    expect(quickSpecies(many, 3)).toHaveLength(3);
-  });
-  it("does not reorder the caller's array", () => {
-    const list = [sp("a", "a", 1), sp("b", "b", 9)];
-    quickSpecies(list);
-    expect(list.map((s) => s.id)).toEqual(["a", "b"]);
-  });
-  it("copes with no species", () => {
-    expect(quickSpecies([])).toEqual([]);
-  });
-});
-
 describe("keyCommand", () => {
-  it("digits pick a quick species, zero-based", () => {
-    expect(keyCommand({ key: "1" })).toEqual({ kind: "species", index: 0 });
-    expect(keyCommand({ key: "9" })).toEqual({ kind: "species", index: 8 });
+  it("plain digits do nothing; Shift+1..5 rate the clip", () => {
+    expect(keyCommand({ key: "1" })).toBeNull();
+    expect(keyCommand({ key: "9" })).toBeNull();
     expect(keyCommand({ key: "0" })).toBeNull();
     expect(keyCommand({ key: "#", code: "Digit3", shiftKey: true })).toEqual({ kind: "stars", stars: 3 });
     expect(keyCommand({ key: "^", code: "Digit6", shiftKey: true })).toBeNull();

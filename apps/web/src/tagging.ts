@@ -1,4 +1,4 @@
-// Pure helpers for fast tagging: which event comes next, which species get a quick button, what a key press means.
+// Pure helpers for fast tagging: which event comes next, what a key press means.
 import type { EventRow, ObservationType, Species } from "./api";
 
 /** "Tagged" = something other than the "unclassified" placeholder was recorded (same rule as the events tab and the API). */
@@ -36,16 +36,6 @@ export function neighbour<E extends { id: string }>(events: readonly E[], fromId
 }
 
 /**
- * Species that get a one-key shortcut: the most used first (stable, so a key keeps meaning the same species from
- * one day to the next), then by name. At most `n`, because keys 1-9 are all there are.
- */
-export function quickSpecies(species: readonly Species[], n = 9): Species[] {
-  return [...species]
-    .sort((a, b) => b.usageCount - a.usageCount || a.commonName.localeCompare(b.commonName))
-    .slice(0, Math.min(9, n));
-}
-
-/**
  * Names of rare species recorded on this event (once each, in order). Only drives a suggestion to keep a backup of
  * the video: nothing is flagged because of it.
  */
@@ -60,7 +50,6 @@ export function rareSpeciesOn(event: Pick<EventRow, "observations">, species: re
 }
 
 export type KeyCommand =
-  | { kind: "species"; index: number }
   | { kind: "type"; type: Extract<ObservationType, "blank" | "human" | "vehicle" | "unknown"> }
   | { kind: "next" }
   | { kind: "prev" }
@@ -110,7 +99,6 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
   if (e.editable || (e.targetTag && TYPING.has(e.targetTag.toUpperCase()))) return null;
   const star = e.shiftKey ? /^Digit([1-5])$/.exec(e.code ?? "") : null;
   if (star) return { kind: "stars", stars: Number(star[1]) as 1 | 2 | 3 | 4 | 5 };
-  if (/^[1-9]$/.test(e.key)) return { kind: "species", index: Number(e.key) - 1 };
   const tag = e.targetTag?.toUpperCase();
   switch (e.key) {
     case " ":

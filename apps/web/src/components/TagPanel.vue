@@ -6,7 +6,7 @@ import StarRating from "./StarRating.vue";
 import PlayerControls from "./PlayerControls.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
 import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "../player";
-import { isTagged, keyCommand, quickSpecies, rareSpeciesOn } from "../tagging";
+import { isTagged, keyCommand, rareSpeciesOn } from "../tagging";
 
 const props = defineProps<{
   event: EventRow;
@@ -317,15 +317,8 @@ const AUTO_KEY = "ctm.autoAdvance";
 const autoAdvance = ref(localStorage.getItem(AUTO_KEY) !== "false"); // on unless the person turned it off
 watch(autoAdvance, (v) => localStorage.setItem(AUTO_KEY, String(v)));
 
-// The key order is fixed when the panel opens. Ranking by live usage would reshuffle after every tag, and "2"
-// would silently start meaning a different species mid-session. A species created meanwhile joins at the end.
-const keyOrder = quickSpecies(props.species).map((s) => s.id);
-const quick = computed(() => {
-  const byId = new Map(props.species.map((s) => [s.id, s]));
-  const ordered = keyOrder.map((id) => byId.get(id)).filter((s): s is Species => s !== undefined);
-  const extra = props.species.filter((s) => !keyOrder.includes(s.id));
-  return [...ordered, ...extra].slice(0, 9);
-});
+// Species are picked from the dropdown in the form above; the quick buttons below cover only the non-animal types.
+const QUICK_TYPE_LABEL: Partial<Record<ObservationType, string>> = { blank: "空拍" }; // short: the button is narrow
 const tagged = computed(() => isTagged(props.event));
 const hasBlank = computed(() => props.event.observations.some((o) => o.type === "blank"));
 const flash = ref<string | null>(null);
@@ -354,7 +347,6 @@ function quickTag(type: ObservationType, speciesId: string | null, label: string
     emit("changed", { advance });
   });
 }
-const quickSpeciesTag = (s: Species) => quickTag("animal", s.id, s.commonName);
 const quickTypeTag = (type: ObservationType) => quickTag(type, null, OBS_TYPE_LABEL[type] ?? type);
 
 // ---- key video: a person decides whether the originals get a second copy; a rare species only suggests it
@@ -398,15 +390,8 @@ function onKey(e: KeyboardEvent) {
     editable: t?.isContentEditable,
   });
   if (!cmd) return;
-  if (props.readonly && (cmd.kind === "species" || cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep" || cmd.kind === "stars")) return;
+  if (props.readonly && (cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep" || cmd.kind === "stars")) return;
   switch (cmd.kind) {
-    case "species": {
-      const s = quick.value[cmd.index];
-      if (!s) return;
-      e.preventDefault();
-      void quickSpeciesTag(s);
-      return;
-    }
     case "type":
       e.preventDefault();
       void quickTypeTag(cmd.type);
@@ -592,7 +577,6 @@ const remove = (o: Observation) =>
           </div>
           <!-- only visible in fullscreen, where the buttons beside the player are out of sight -->
           <div class="legend" aria-hidden="true">
-            <span v-for="(s, i) in quick" :key="s.id"><kbd>{{ i + 1 }}</kbd>{{ s.commonName }}</span>
             <span v-for="t in QUICK_TYPES" :key="t.type"><kbd>{{ t.key }}</kbd>{{ OBS_TYPE_LABEL[t.type] }}</span>
             <span><kbd>Z</kbd>復原</span>
             <span><kbd>K</kbd>{{ event.keepBackup ? "取消備份" : "標為需備份" }}</span>
@@ -725,20 +709,7 @@ const remove = (o: Observation) =>
         </form>
 
         <section v-if="!readonly" class="card quick" aria-label="快速標記">
-          <h3 title="按一下，或按鍵盤上的鍵。數量記 1；要改年齡、性別、數量請用上方表單。">快速標記</h3>
-          <div class="grid">
-            <button
-              v-for="(s, i) in quick"
-              :key="s.id"
-              type="button"
-              :disabled="busy || hasBlank"
-              :title="hasBlank ? '這個事件已標為空拍' : s.commonName"
-              @click="quickSpeciesTag(s)"
-            >
-              <kbd>{{ i + 1 }}</kbd><span class="lbl">{{ s.commonName }}</span>
-            </button>
-          </div>
-          <p v-if="!quick.length" class="muted small">還沒有物種，用上方表單新增第一個後這裡就會出現按鈕。</p>
+          <h3 title="按一下，或按鍵盤上的鍵。物種請用上方表單選。">快速標記</h3>
           <div class="grid types">
             <button
               v-for="t in QUICK_TYPES"
@@ -748,7 +719,7 @@ const remove = (o: Observation) =>
               :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
               @click="quickTypeTag(t.type)"
             >
-              <kbd>{{ t.key }}</kbd><span class="lbl">{{ OBS_TYPE_LABEL[t.type] }}</span>
+              <kbd>{{ t.key }}</kbd><span class="lbl">{{ QUICK_TYPE_LABEL[t.type] ?? OBS_TYPE_LABEL[t.type] }}</span>
             </button>
             <button type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()"><kbd>Z</kbd><span class="lbl">復原</span></button>
           </div>
@@ -802,7 +773,6 @@ const remove = (o: Observation) =>
           <summary>快捷鍵</summary>
           <ul class="keylist">
             <li class="group">標記</li>
-            <li><span class="caps"><kbd class="wide">1~9</kbd></span><span>物種（依按鈕順序）</span></li>
             <li><span class="caps"><kbd>B</kbd><kbd>H</kbd><kbd>V</kbd><kbd>X</kbd></span><span>空拍／人／車／不明</span></li>
             <li><span class="caps"><kbd class="wide">Shift+1~5</kbd></span><span>影片星等</span></li>
             <li><span class="caps"><kbd>Z</kbd></span><span>復原剛剛的快速標記</span></li>
@@ -1099,16 +1069,18 @@ label select {
   margin-bottom: 6px;
 }
 .grid.types {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); /* wraps instead of squeezing labels like 無法辨識 */
 }
 .grid button {
   display: flex;
   align-items: center;
+  gap: 5px;
   min-width: 0;
   padding-left: 6px;
   padding-right: 6px;
 }
 .grid .lbl {
+  font-size: 0.85rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
