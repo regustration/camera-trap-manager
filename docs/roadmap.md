@@ -1,9 +1,11 @@
 # 計畫與進度
 
-最後更新：2026-11-30　·　版本庫：`app/`，分支 `main`
+最後更新：2026-12-02　·　版本庫：`app/`，分支 `main`
 
 這份文件記錄**整個計畫**與**目前做到哪**。功能的使用方式看 [README](../README.md)；
 樣本影片的分析看 [sample-analysis.md](sample-analysis.md)；pCloud 的申請與驗證看 [pcloud-setup.md](pcloud-setup.md)。
+
+> **2026-12-02 新增規劃（只有規劃，沒有改程式）**：公開平台的影片改由 Cloudflare R2 提供、API／資料庫上雲、加入「分析報告分享」。完整內容與決策記錄見 [deployment-plan.md](deployment-plan.md)；§5、§10 已同步。使用者決定**先不排工**。
 
 ---
 
@@ -23,7 +25,7 @@
 
 ### 範圍外（目前沒打算做）
 
-多租戶 SaaS、公開分享頁、手機 App、相機韌體／遠端控制、影像增強。
+多租戶 SaaS、手機 App、相機韌體／遠端控制、影像增強。（原本列在這裡的「公開分享頁」，2026-12-02 改為規劃中的「分析報告」分享連結，見 §5 與 [deployment-plan.md](deployment-plan.md)；仍然不是公開的搜尋或瀏覽頁。）
 
 ---
 
@@ -44,6 +46,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - **時間**：相機時間是無時區的「牆上時鐘」，原樣存在 `cameraTimeRaw`；真實時間 `takenAt` 由布設時區加校正偏移推算。原始時間永遠不被改動。
 - **縮圖在資料庫**（2026-11-30）：縮圖位元組存在資料表 `MediaThumbnail`，不放儲存區；API 回傳時帶 ETag。原因：搜尋頁一次要 48 張，逐張從遠端儲存讀會突然變慢。縮圖可由原檔重建，`db:backup` 預設不含它的內容。是否有縮圖就看那一列在不在。
 - **背景作業**：用 PostgreSQL 的 `FOR UPDATE SKIP LOCKED` 當佇列，可多個 worker 並行；失敗重試 3 次、當機的作業 30 分鐘後自動重排。
+- **規劃中（未實作，2026-12-02）**：控制面（API、資料庫）與資料面（影片）分開。720p 瀏覽版由 worker 上傳到 Cloudflare R2，API 驗證權限後簽發短效預簽網址並 302 轉址；原始檔留在 pCloud，只在匯入機台看；報告由 app 產生 HTML，影片同樣經簽章轉址。**目前程式仍是上面描述的單機架構，一切照舊。**
 
 ---
 
@@ -72,6 +75,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - 資料庫備份：備份、sha256 驗證、還原演練、還原到新資料庫（`pnpm db:backup` 等）
 - 物種參考名錄（完成）：TaiCOL 現存台灣的哺乳類、鳥類、爬蟲類與兩棲類 1,596 筆（含亞種，石虎是亞種）加 GBIF key。`pnpm cli import-taxa` 匯入、`GET /api/taxa/search` 搜尋；標記面板與物種清單可輸入搜尋並從名錄加入專案；舊的手動物種可自動（學名相同）或手動對應名錄，沒有 GBIF key 的可從 GBIF 候選挑選或貼上識別碼；Camtrap DP 匯出的 taxonomic 區段帶 taxonID（GBIF，沒有則 TaiCOL）、階層與中文名。快照與說明見 `data/taxa/`
 - 關鍵影片備份：人工在事件上標「需備份」（K 鍵），稀有物種只提示；`backup-videos` 複製原始檔並校驗
+- **部署與報告的先期規劃**（2026-12-02，只有文件，細節在 [deployment-plan.md](deployment-plan.md)）：R2 資料面、分析報告分享、容量與費用推估（依 `proxies/` 實測平均 2.6 MB，單一專案三個月 4,500 筆時約每月 $0.6–3.3，視年數而定）、Cloudflare 官方資料查證。YouTube 與 pCloud 公開連結已評估並排除。
 - **拆開部署的驗證與準備**（2026-11-30，細節在 [split-architecture.md](split-architecture.md)）：E0–E4 實驗、Drive 重啟續傳測試；匯入功能只給專案管理員、公開機台後端不提供（`PUBLIC_MODE`）；縮圖改存資料庫；匯入反壓；資料庫只綁 `127.0.0.1`；worker 在資料庫斷線時不再整個結束
 
 ---
@@ -120,7 +124,8 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 |---|---|
 | **pCloud 儲存 API 版（P0）** | **優先順序已降低**：目前檔案已透過 pCloud Drive 存在 pCloud（見下列「pCloud Drive 當儲存」）。API 版只有在 API／worker 要跑在**沒有 pCloud Drive 的機器**（例如一般 Linux 伺服器）時才需要。阻塞於 App 審核（已申請，一直 pending；帳號密碼備案因兩步驟驗證行不通，細節見 [pcloud-setup.md](pcloud-setup.md)）。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再實作 `PCloudStorage`。實作時要注意：ffmpeg／ffprobe 目前靠 `Storage.localPath` 就地讀檔（`runner.ts`），API 版沒有本機路徑，worker 必須先下載到暫存目錄再處理 |
 | **備份的最後一哩** | 功能都做好了，但**從來沒有真的跑過排程**：目前沒有任何備份檔（`backups/` 不存在）。資料庫在本機 Docker，標記與校正只在那裡，所以**資料庫備份最急**（體積很小，`pnpm db:backup --dir` 可直接指到 P: 或另一顆硬碟）。要做的是指定另一顆硬碟／NAS、用工作排程器定期執行 `pnpm db:backup` 與 `pnpm cli backup-videos`，並每月跑一次 `verify`。在這之前，資料實際上仍然只有一份。另外：網頁上沒有「還有多少檔案待備份」的總覽，影片還原沒有專用指令（手動放回 `originals/`） |
-| **拆開部署（公開機台＋匯入機台）** | **決定延後**，先走單機。已驗證：E0（條款）、E1（rclone 唯讀掛載）、E2（播放與縮圖，縮圖因而改存資料庫）、E4（Drive 上傳行為）。**未做**：資料庫連線方式（E6 評估完、實測延後）、第二帳號唯讀分享（E7 實測延後）、`STORAGE_DIR` 啟動檢查、公開平台讀不到未同步檔案時回「同步中」、scanner 交易改批次更新。清單見 [split-architecture.md §11](split-architecture.md) |
+| **R2 瀏覽版與分析報告（規劃中）** | **2026-12-02 規劃完成，使用者決定先不排工。** 階段：S0 驗證（R2 預簽網址能否 Range 拖曳、唯讀 token、長影片期間網址到期；需要你建立 Cloudflare 帳號）→ S1 瀏覽版進 R2（單機階段也能做）→ S2 報告（快照、HTML、分享 token 與撤銷）→ S3 上雲 → S4 選配。已決定：公開平台只給瀏覽版；資料庫放雲端、匯入機台走 Tailscale、先做 scanner 批次更新；報告可給外部讀者、不做遮罩版；縮圖先留資料庫。未決定：AWS 或 GCP。細節見 [deployment-plan.md](deployment-plan.md) |
+| **拆開部署（公開機台＋匯入機台）** | **2026-12-02 方向修訂**：公開平台不再直接讀 pCloud，改走 R2（見上一列與 [deployment-plan.md](deployment-plan.md)）；下面關於 rclone 掛載與第二帳號唯讀分享的內容降為備案。**決定延後**，先走單機。已驗證：E0（條款）、E1（rclone 唯讀掛載）、E2（播放與縮圖，縮圖因而改存資料庫）、E4（Drive 上傳行為）。**未做**：資料庫連線方式（E6 評估完、實測延後）、第二帳號唯讀分享（E7 實測延後）、`STORAGE_DIR` 啟動檢查、公開平台讀不到未同步檔案時回「同步中」、scanner 交易改批次更新。清單見 [split-architecture.md §11](split-architecture.md) |
 | **監控與告警** | 沒有健康檢查端點以外的監控；worker 當機、磁碟快滿、作業失敗堆積都沒有通知（`pnpm cli jobs` 可手動看） |
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
 | **桌面匯入工具** | 未開始（插 SD 卡就讀取、去重、上傳；需決定 Electron 還是命令列）。網頁上傳已能處理數百個檔案，需求是否仍存在待確認 |
@@ -169,7 +174,8 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - **pCloud Drive 當儲存**只用少量檔案試過：冷檔案（不在本機快取）的讀取速度、數百個檔案的批量匯入、檔案還在上傳時資料夾裡看起來是否完整，都**沒驗證**。Drive 沒開或沒掛載時，API 讀不到影片、worker 掃描會報錯（不會清掉資料）。
 - **縮圖改存資料庫**：整合測試與實際切換通過（使用者在網頁看過顯示正常，舊的 `thumbs/` 檔案已刪），但沒有量過一年後資料庫的大小（估計每年 0.4–0.7 GB）。
 - **Drive 重啟續傳**只測一次、6 GiB；上傳中整機重開機、斷網後恢復、更大批量都沒測。
-- 資料庫備份只在 Docker 的 `db` 服務上驗證過；腳本靠 `docker compose exec`，資料庫改放別處時要調整。
+- 資料庫備份只在 Docker 的 `db` 服務上驗證過；腳本靠 `docker compose exec`，資料庫改放別處時要調整（資料庫上雲時尤其要注意）。
+- **R2 方案（規劃中）的未驗證處**：預簽網址是否支援 Range 拖曳（官方文件沒寫）、播放期間網址到期的行為、開通是否要信用卡、真實的每月播放與瀏覽版大小混合（目前只有 60 支樣本，平均 2.6 MB，兩極分布）。價格與條款已對照官方頁（deployment-plan §6.0），但條款對「自訂網域快取算不算 CDN」沒有明說（本規劃用預簽網址，不經 zone）。
 
 **已知限制**
 
@@ -241,9 +247,9 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 | # | 事項 | 誰 |
 |---|---|---|
 | 11 | 反向代理、HTTPS（`COOKIE_SECURE=true`）、登入保護，並實際部署一次 | 你決定放哪，我做 |
-| 12 | **建立第二個 pCloud 帳號**（密碼與驗證碼由你處理），再實測「第二帳號 + 唯讀分享」：唯一能真正限制權限的做法（split-architecture E7） | 你建帳號，我測 |
-| 13 | 問 pCloud 支援：公開網站經 API／rclone 串流是否允許、多帳號是否符合條款；並到帳號頁確認 Family 方案的連結流量額度（官方頁沒列，第三方說 2 或 4 TB／月） | 你 |
-| 14 | 在真正的公開伺服器重量播放速度（split-architecture E2；目前數據是這台電腦到 pCloud） | 我 |
+| 12 | ~~建立第二個 pCloud 帳號並實測「第二帳號＋唯讀分享」（split-architecture E7）~~ **降為備案（2026-12-02）**：公開平台改走 R2、不讀 pCloud，不需要在公開伺服器放 pCloud token。R2 的 token 可設成 Object 唯讀並限定 bucket | — |
+| 13 | ~~問 pCloud 支援：公開網站經 API／rclone 串流是否允許~~ **多半不需要了**（公開平台不讀 pCloud）。仍可順手確認 Family 方案的連結流量額度，但已不影響設計 | 你（選做） |
+| 14 | ~~在真正的公開伺服器重量播放速度（E2）~~ **改為 R2 的 S0 驗證**（見下方「規劃中」） | — |
 | 15 | 撤銷測試用的 rclone 授權（帳號端只能你做；本機 token 已刪），順手刪掉空的 `P:\_restarttest` 資料夾 | 你 |
 | 16 | 備份並實際演練一次還原（做完第 1 項後） | 我 |
 
@@ -254,11 +260,25 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - **你決定**：是否還需要「桌面匯入工具」（網頁上傳與收件匣已能處理數百個檔案）；AI 預辨識（你決定先不做；要做的話可先只分「空拍／有動物」，需要先同意安裝 Python 與模型）。
 - pCloud API 版 `PCloudStorage` 與 pCloud 版收件匣來源：優先度低，只有 worker／API 要跑在沒有 Drive 的機器時才需要（見 §5 與 [pcloud-setup.md](pcloud-setup.md)）。
 
+### 規劃中（2026-12-02，使用者決定先不排工）
+
+完整階段、判定標準、風險與決策記錄見 [deployment-plan.md](deployment-plan.md)。
+
+| 階段 | 事項 | 誰 |
+|---|---|---|
+| S0 | 驗證 R2：建立 bucket，手動上傳一支瀏覽版，用預簽網址在瀏覽器**播放與拖曳（Range）**；確認唯讀 token 寫入被拒、長影片期間網址到期的行為；確認開通是否要信用卡。**先讀一次官方價格與條款頁**（已查證過，見 deployment-plan §6.0，上線前再看） | 你建立 Cloudflare 帳號與付款方式，我測 |
+| S1 | 瀏覽版進 R2：`ObjectStore`、worker 上傳、`Media.proxyStoredAt`、串流路由 302、回填既有瀏覽版、`PUBLIC_MODE` 檢查。單機階段也能做 | 我 |
+| S2 | 分析報告：`Report`／`ReportItem`／`ShareToken`、統計快照、HTML 渲染、`/s/:token` 與影片簽章轉址、撤銷（選配：Claude 產生分析文字，只送聚合統計） | 我 |
+| S3 | 上雲：API 與資料庫搬上去、匯入機台以 Tailscale 連資料庫、**scanner 改批次更新（要先做）**、E6 三項實測、HTTPS、換資料庫密碼、備份還原演練。雲端供應商（AWS 或 GCP）**未決定** | 你決定供應商，我做 |
+| S4 | 選配：縮圖移到 R2 或 CDN（上線後先量縮圖出口流量再決定） | 視用量 |
+
 ### 只有「公開機台與匯入機台分開」才需要
 
-資料庫連線方式（VPN 或通道，資料庫使用者只給需要的權限）、E6 三項實測、scanner 交易改批次更新、公開平台讀不到未同步檔案時回「同步中」。單機階段不做；清單與理由見 [split-architecture.md §11](split-architecture.md)。
+資料庫連線方式（已決定：雲端資料庫＋Tailscale，資料庫使用者只給需要的權限）、E6 三項實測、scanner 交易改批次更新（現在是**必做**）。「公開平台讀不到未同步檔案時回同步中」的範圍縮小（瀏覽版改看 `proxyStoredAt`）。單機階段不做；清單與理由見 [split-architecture.md §11](split-architecture.md) 與 [deployment-plan.md](deployment-plan.md)。
 
 ---
+
+**（2026-12-02 方向修訂：公開平台不再直接讀 pCloud，改走 R2，見 [deployment-plan.md](deployment-plan.md)；以下是修訂前的驗證記錄摘要，E4、縮圖存資料庫、匯入功能權限仍然適用。）**
 
 **拆開部署（公開平台直接讀 pCloud、只有特定機台匯入）**：驗證計畫與結果見 [split-architecture.md](split-architecture.md)（2026-11-30：E0–E4 已做、E6 評估後延後、E5 略過、E7 實測延後）。結論：**先走單機**（資料庫、API、worker 同一台，儲存區在 pCloud Drive），開發穩定後才放公開機台。**2026-11-30 已完成**：縮圖改存資料庫、匯入反壓（軟性門檻，用快取資料夾大小估計待上傳量，`PCLOUD_CACHE_DIR`）、Drive 重啟續傳測試（通過）、匯入功能只給專案管理員、快取搬到 D:。
 
@@ -269,6 +289,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - [ ] **備份的目的地**（另一顆硬碟／NAS）：§10-1。
 - [ ] 確認 GitHub 庫是私有還是公開：§10-2。
 - [ ] 登入看一下新的畫面（側欄、收件匣提示、備份介面）並把稀有物種勾成「稀有」：§10-5、6。
-- [ ] 撤銷 rclone 授權、建立第二個 pCloud 帳號、問 pCloud 支援並確認流量額度：§10-12、13、15。
+- [ ] 撤銷 rclone 授權（帳號端只能你做）：§10-15。第二個 pCloud 帳號與問 pCloud 支援已降為備案或選做（§10-12、13）。
+- [ ] **R2 的 S0 驗證要用的 Cloudflare 帳號與付款方式**（我不會替你開通）；以及雲端供應商（AWS 或 GCP）最後要選哪個：§10「規劃中」。**目前使用者決定先不做。**
 - [ ] 是否還需要「桌面匯入工具」：§10-產品功能缺口。
 - [ ] pCloud OAuth App 申請一直是 pending（已申請，無進度）：只有要做 API 版時才需要，可問 pCloud 支援進度；核准後把 App key／secret 填進 `.env`（**不要貼到對話裡**）。兩步驟驗證帳號用帳號密碼登入 API 行不通，細節與下一步見 [pcloud-setup.md §2b](pcloud-setup.md)。

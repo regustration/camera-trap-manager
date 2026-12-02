@@ -12,7 +12,7 @@ packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、�
 packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
 packages/db     Prisma schema 與 migration
 packages/pcloud pCloud API client + P0 驗證腳本（待 OAuth App 核准；目前沒有被使用，檔案走 pCloud Drive）
-docs/           計畫與進度、架構圖、拆開部署的驗證記錄、收件匣設計、備份、樣本分析、pCloud API 申請（見文末「文件」）
+docs/           計畫與進度、架構圖、部署與報告規劃（R2）、拆開部署的驗證記錄、收件匣設計、備份、樣本分析、pCloud API 申請（見文末「文件」）
 ```
 
 ```powershell
@@ -44,6 +44,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 ```
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
+- **規劃中（尚未實作，2026-12-02）**：之後要把 API 與資料庫放到雲端時，**影片不會經過雲端主機**：720p 瀏覽版改放 Cloudflare R2，由 API 簽發短效網址讓瀏覽器直接播放；原始檔留在 pCloud，只在匯入機台（worker 與 pCloud Drive 所在的電腦）觀看。同一套機制也會用在「分析報告」的分享連結（統計加精選影片，用有到期日、可撤銷的 token 分享）。**目前程式仍是上面的單機架構，不需要任何新設定。** 完整規劃與費用推估見 [docs/deployment-plan.md](docs/deployment-plan.md)。
 - **本機快取**：pCloud Drive 讀寫會經過本機快取，預設放在系統碟。本專案已把它搬到 `D:\.pcloud`（在 pCloud Drive 的設定裡改），並在 `.env` 設 `PCLOUD_CACHE_DIR` 讓匯入反壓知道要看哪個資料夾。
 - **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）Drive 的「快取上限」**不限制還沒上傳完的檔案**：8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、**64 GB 批量沒實測過**（只測到 8 GiB），所以**每批仍不要超過一張 SD 卡（約 64 GB）**，並確認快取所在磁碟夠用。
 - **Drive 要自己重新啟動**：實測強制結束 Drive 後，重啟會把未傳完的檔案續傳完（內容一致），但 Drive 不會自己回來；長期使用要設開機自動啟動。
@@ -175,7 +176,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 | `UPLOAD_ENABLED=false`（也接受 `0`、`off`、`no`） | 網頁上傳不存在；沒設或其他值＝開 |
 | `PUBLIC_MODE=true` | 保險：只要 `INBOX_DIR` 有設，或 API 的 `UPLOAD_ENABLED` 沒關，**API 與 worker 拒絕啟動**並印出原因 |
 
-**單機（個人使用）**：不用設任何東西，行為和以前一樣，只是只有專案管理員看得到。**公開機台**：不設 `INBOX_DIR`、設 `UPLOAD_ENABLED=false`、設 `PUBLIC_MODE=true`，這樣就算誤把匯入機台的 `.env` 複製過去，也會在啟動時被擋下來，而不是悄悄開著。資料庫是兩台共用的，所以必須在後端關掉，只靠前端隱藏擋不住直接呼叫 API。設計與理由見 [docs/split-architecture.md §7.2](docs/split-architecture.md)。
+**單機（個人使用）**：不用設任何東西，行為和以前一樣，只是只有專案管理員看得到。**公開機台**：不設 `INBOX_DIR`、設 `UPLOAD_ENABLED=false`、設 `PUBLIC_MODE=true`，這樣就算誤把匯入機台的 `.env` 複製過去，也會在啟動時被擋下來，而不是悄悄開著。資料庫是兩台共用的，所以必須在後端關掉，只靠前端隱藏擋不住直接呼叫 API。設計與理由見 [docs/split-architecture.md §7.2](docs/split-architecture.md)（2026-12-02 的新規劃沿用這套開關，公開平台另外還要有 R2 設定，見 [docs/deployment-plan.md](docs/deployment-plan.md)；尚未實作）。
 
 ## 專案與成員
 
@@ -316,8 +317,9 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 | 文件 | 內容 |
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | 整個計畫與目前進度、還沒做的事、已知限制 |
-| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開） |
-| [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計、待辦清單 |
+| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開）：程式分工、匯入流程、現在與規劃中的部署（R2）、規劃中的播放與報告流程 |
+| [docs/deployment-plan.md](docs/deployment-plan.md) | **部署與報告規劃（2026-12-02，尚未實作）**：API／資料庫上雲、影片走 Cloudflare R2、分析報告分享、R2 容量與費用推估、Cloudflare 官方資料查證、決策記錄 |
+| [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計、待辦清單（2026-12-02 方向已修訂：公開平台改走 R2，rclone 掛載降為備案） |
 | [docs/inbox-design.md](docs/inbox-design.md) | 收件匣匯入的設計與實作時的調整 |
 | [docs/backup.md](docs/backup.md) | 資料庫與關鍵影片備份 |
 | [docs/sample-analysis.md](docs/sample-analysis.md) | 樣本影片分析（為什麼時間要當牆上時鐘、為什麼要做瀏覽版） |

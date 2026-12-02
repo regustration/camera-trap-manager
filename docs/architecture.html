@@ -88,7 +88,7 @@
 <main>
   <header>
     <h1>Camera Trap Manager 架構與流程</h1>
-    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面三張圖依序是程式怎麼分工、一批檔案怎麼走完、以及目前與之後的部署。</p>
+    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面四張圖依序是程式怎麼分工、一批檔案怎麼走完、現在與規劃中的部署，以及規劃中的播放與報告流程；前兩張是現況，後兩張含尚未實作的規劃。</p>
   </header>
 
   <section>
@@ -287,23 +287,23 @@
           <text class="d" x="4" y="524">程式從不刪除收件匣裡的檔案。指派之後才放進來的檔案會成為新的批次。</text>
         </svg>
       </div>
-      <figcaption>底部那一列是資料庫裡的批次狀態。①②③ 是收件匣流程；網頁上傳跳過 ②③，直接在上傳時選好布設。④ 搬進儲存區之前先在原地算雜湊並讀影片資訊，所以檔案的修改時間不會被改掉。⑤ 產生的縮圖與瀏覽版是 Media 變成「可用」的條件，OCR 失敗不會讓影片變成失敗。</figcaption>
+      <figcaption>底部那一列是資料庫裡的批次狀態。①②③ 是收件匣流程；網頁上傳跳過 ②③，直接在上傳時選好布設。④ 搬進儲存區之前先在原地算雜湊並讀影片資訊，所以檔案的修改時間不會被改掉。⑤ 產生的縮圖與瀏覽版是 Media 變成「可用」的條件，OCR 失敗不會讓影片變成失敗。 規劃中（尚未實作）：⑤ 之後 worker 還會把瀏覽版上傳到 Cloudflare R2，上傳成功才記下 <code>proxyStoredAt</code>，見第 3、4 節。</figcaption>
     </figure>
   </section>
 
   <section>
     <h2>3. 現在與之後的部署</h2>
-    <p class="claim">現在所有東西都在同一台電腦上；之後要給少數人使用時，公開機台只留網站與 API，匯入功能在那台機器上根本不存在，由啟動時的檢查保證。</p>
+    <p class="claim">現在所有東西都在同一台電腦上。規劃中的做法是：API 與資料庫上雲、影片位元組由 Cloudflare R2 提供、原始檔留在 pCloud 並只有匯入機台碰得到，這樣雲端帳單不會隨觀看量上升。</p>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 510" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦；右邊是計畫中的公開機台與匯入機台，兩者共用資料庫並都連到 pCloud，其中資料庫連線尚未實測，rclone 唯讀掛載已實驗驗證，第二帳號唯讀分享尚未實測。">
+        <svg viewBox="0 0 940 590" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦。右邊是規劃中的做法：瀏覽器連到雲端的網站與 API，資料庫也在雲端；影片由 Cloudflare R2 提供，瀏覽器用 API 簽發的短效網址直接向 R2 取影片；匯入機台的 worker 把瀏覽版上傳到 R2，並以 Tailscale 連雲端資料庫；原始影片留在 pCloud，只在匯入機台。右半全部尚未實作。">
           <defs>
             <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
             <marker id="a3m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
 
           <text class="t" x="10" y="22">現在：單機（個人使用）</text>
-          <text class="t" x="490" y="22">計畫：公開機台 ＋ 匯入機台</text>
+          <text class="t" x="490" y="22">計畫：雲端控制面 ＋ R2 資料面 ＋ 匯入機台</text>
 
           <!-- left: one machine -->
           <rect class="machine" x="10" y="36" width="440" height="330" rx="8"/>
@@ -341,45 +341,145 @@
           <line class="e" x1="335" y1="240" x2="335" y2="410" marker-end="url(#a3)"/>
           <text class="lb" x="345" y="392">Drive 非同步上傳</text>
 
-          <!-- right: two machines -->
-          <rect class="n-app" x="500" y="40" width="400" height="120" rx="6"/>
-          <text class="t" x="514" y="62">公開機台（給少數特定人員）</text>
-          <text class="s" x="514" y="82">網站 + API，不跑收件匣的 worker</text>
-          <text class="m" x="514" y="100">PUBLIC_MODE=true · 不設 INBOX_DIR</text>
-          <text class="m" x="514" y="118">UPLOAD_ENABLED=false</text>
-          <text class="s" x="514" y="140" style="font-weight:600">→ 匯入與收件匣的路由不存在（404）</text>
+          <!-- right: planned (R2 data plane); everything here is dashed = not built yet -->
+          <rect class="chip n-plan" x="724" y="44" width="190" height="50" rx="6"/>
+          <text class="t" x="738" y="66">瀏覽器</text>
+          <text class="s" x="738" y="84">標記 · 報告讀者</text>
 
-          <rect class="n-data n-plan" x="580" y="210" width="260" height="50" rx="6"/>
-          <text class="t" x="594" y="232">PostgreSQL（放哪、怎麼連：待定）</text>
-          <text class="d" x="594" y="250">VPN 或通道，5432 不對外開放</text>
+          <rect class="machine n-plan" x="500" y="116" width="430" height="120" rx="8"/>
+          <text class="lb" x="514" y="134">雲端（AWS 或 GCP，尚未決定）</text>
 
-          <rect class="n-app" x="500" y="300" width="400" height="90" rx="6"/>
-          <text class="t" x="514" y="322">匯入機台（特定一台）</text>
-          <text class="s" x="514" y="342">worker ＋ 收件匣，裝了 pCloud Drive（P:）</text>
-          <text class="s" x="514" y="362">INBOX_DIR 有設 · 匯入只有專案管理員</text>
+          <rect class="n-data n-plan" x="516" y="150" width="168" height="66" rx="6"/>
+          <text class="t" x="530" y="172">PostgreSQL</text>
+          <text class="s" x="530" y="190">託管或自架</text>
+          <text class="d" x="530" y="207">標記 · 報告 · 縮圖</text>
 
-          <rect class="n-store" x="580" y="430" width="260" height="50" rx="6"/>
-          <text class="t" x="594" y="452">pCloud 雲端</text>
-          <text class="s" x="594" y="470">第二個帳號唯讀分享（待測）</text>
+          <rect class="n-app n-plan" x="724" y="150" width="190" height="66" rx="6"/>
+          <text class="t" x="738" y="172">網站 + API</text>
+          <text class="m" x="738" y="189">PUBLIC_MODE=true</text>
+          <text class="s" x="738" y="207">驗權限 → 簽 R2 網址</text>
 
-          <line class="e plan" x1="700" y1="160" x2="700" y2="210" marker-end="url(#a3m)"/>
-          <text class="lb" x="710" y="190">讀寫</text>
-          <line class="e plan" x1="700" y1="300" x2="700" y2="260" marker-end="url(#a3m)"/>
-          <text class="lb" x="710" y="284">讀寫</text>
-          <line class="e" x1="700" y1="390" x2="700" y2="430" marker-end="url(#a3)"/>
-          <text class="lb" x="710" y="414">P: 寫入</text>
-          <polyline class="e plan" points="900,100 922,100 922,455 842,455" marker-end="url(#a3m)"/>
-          <text class="lb" x="916" y="236" text-anchor="end">唯讀掛載</text>
-          <text class="lb" x="916" y="252" text-anchor="end">（rclone，已實驗）</text>
+          <rect class="n-store n-plan" x="724" y="268" width="172" height="62" rx="6"/>
+          <text class="t" x="738" y="290">Cloudflare R2</text>
+          <text class="s" x="738" y="308">瀏覽版 · 報告素材</text>
+          <text class="d" x="738" y="323">對外流量免費</text>
+
+          <rect class="machine n-plan" x="500" y="358" width="430" height="126" rx="8"/>
+          <text class="lb" x="790" y="376">匯入機台（特定一台）</text>
+
+          <rect class="n-app n-plan" x="724" y="392" width="172" height="60" rx="6"/>
+          <text class="t" x="738" y="414">worker</text>
+          <text class="s" x="738" y="430">轉檔 · OCR · 收件匣</text>
+          <text class="m" x="738" y="446">PUT 瀏覽版到 R2</text>
+
+          <rect class="n-store" x="516" y="420" width="180" height="56" rx="6"/>
+          <text class="t" x="530" y="442">P: pCloud Drive</text>
+          <text class="s" x="530" y="462">原始檔 + 收件匣</text>
+
+          <rect class="n-store" x="516" y="514" width="180" height="50" rx="6"/>
+          <text class="t" x="530" y="536">pCloud 雲端</text>
+          <text class="s" x="530" y="554">原始影片（冷資料）</text>
+
+          <line class="e plan" x1="819" y1="94" x2="819" y2="150" marker-end="url(#a3m)"/>
+          <text class="lb" x="829" y="112">頁面 · API · 302</text>
+
+          <line class="e plan" x1="722" y1="183" x2="686" y2="183" marker-end="url(#a3m)"/>
+          <text class="lb" x="704" y="176" text-anchor="middle">讀寫</text>
+
+          <polyline class="e plan" points="914,69 924,69 924,299 898,299" marker-end="url(#a3m)"/>
+          <text class="lb" x="916" y="256" text-anchor="end">影片 Range，不經 API</text>
+
+          <line class="e plan" x1="770" y1="392" x2="770" y2="330" marker-end="url(#a3m)"/>
+          <text class="lb" x="762" y="348" text-anchor="end">PUT 瀏覽版</text>
+
+          <polyline class="e plan" points="724,400 606,400 606,218" marker-end="url(#a3m)"/>
+          <text class="lb" x="614" y="320">Tailscale</text>
+          <text class="lb" x="614" y="338">先改批次更新</text>
+
+          <line class="e" x1="722" y1="440" x2="698" y2="440" marker-end="url(#a3)"/>
+
+          <line class="e" x1="606" y1="476" x2="606" y2="514" marker-end="url(#a3)"/>
+          <text class="lb" x="616" y="500">Drive 非同步上傳</text>
 
           <!-- legend -->
-          <line class="e" x1="10" y1="496" x2="44" y2="496" marker-end="url(#a3)"/>
-          <text class="d" x="52" y="500">已做並測過</text>
-          <line class="e plan" x1="170" y1="496" x2="204" y2="496" marker-end="url(#a3m)"/>
-          <text class="d" x="212" y="500">規劃，還沒部署</text>
+          <line class="e" x1="10" y1="570" x2="44" y2="570" marker-end="url(#a3)"/>
+          <text class="d" x="52" y="574">已做並測過</text>
+          <line class="e plan" x1="170" y1="570" x2="204" y2="570" marker-end="url(#a3m)"/>
+          <text class="d" x="212" y="574">規劃，還沒部署</text>
         </svg>
       </div>
-      <figcaption>兩台機器共用同一個資料庫，所以匯入功能必須在後端關掉：只在網頁隱藏，擋不住直接呼叫 API。<code>PUBLIC_MODE=true</code> 時，只要設了 <code>INBOX_DIR</code>，或網頁上傳沒關，API 與 worker 都會拒絕啟動。虛線都還沒部署，而且拆開部署已決定延後，先走單機。資料庫怎麼讓兩台都連得到（VPN 或通道）已評估，實測延後；公開機台用 rclone 唯讀掛載讀 pCloud 已實驗驗證（E1）；真正能限制權限的「第二帳號唯讀分享」還沒實測（E7）。</figcaption>
+      <figcaption>左邊是現況；右邊是規劃（虛線，尚未實作，使用者決定先不排工）。API 與資料庫放雲端（AWS 或 GCP，尚未決定）。影片位元組不經過雲端主機：worker 把 720p 瀏覽版上傳到 R2，瀏覽器用 API 簽發的短效網址直接播放；原始檔留在 pCloud，只在匯入機台看。匯入機台以 Tailscale 連雲端資料庫，上雲前要先把 scanner 改成批次更新並實測斷線。<code>PUBLIC_MODE=true</code> 與「匯入只給專案管理員」的規則沿用。原本的「公開機台用 rclone 掛載 pCloud」與「第二帳號唯讀分享」降為備案。細節見 docs/deployment-plan.md。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>4. 播放與報告怎麼走（規劃）</h2>
+    <p class="claim">影片位元組永遠不經過 API：API 只驗權限、簽一個短效網址，瀏覽器再直接向 R2 拿影片。標記與報告用同一套機制，差別只在「憑什麼被放行」：登入身分，或分享 token。</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 940 560" role="img" aria-label="播放與報告流程（規劃）：標記時，瀏覽器向 API 要影片，API 驗專案權限並確認瀏覽版已上傳，簽出短效的 R2 網址並用 302 轉址，瀏覽器再帶 Range 標頭直接向 R2 取得影片。報告時，外部讀者用分享 token 向 API 取得報告 HTML，HTML 裡的影片只有媒體編號，播放時 API 驗 token 是否有效再簽 R2 網址轉址，瀏覽器直接向 R2 取影片。">
+          <defs>
+            <marker id="a4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
+          </defs>
+
+          <!-- participants -->
+          <rect class="chip n-plan" x="70" y="14" width="160" height="38" rx="6"/>
+          <text class="t" x="150" y="38" text-anchor="middle">瀏覽器</text>
+          <rect class="n-app n-plan" x="390" y="14" width="160" height="38" rx="6"/>
+          <text class="t" x="470" y="38" text-anchor="middle">API（雲端）</text>
+          <rect class="n-store n-plan" x="710" y="14" width="160" height="38" rx="6"/>
+          <text class="t" x="790" y="38" text-anchor="middle">Cloudflare R2</text>
+          <line class="n-note" x1="150" y1="52" x2="150" y2="548"/>
+          <line class="n-note" x1="470" y1="52" x2="470" y2="548"/>
+          <line class="n-note" x1="790" y1="52" x2="790" y2="548"/>
+
+          <!-- A: tagging playback -->
+          <text class="lane-name" x="10" y="78">A　標記時播放（已登入的專案成員）</text>
+
+          <line class="e plan" x1="152" y1="104" x2="468" y2="104" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="98" text-anchor="middle">GET /api/media/:id/stream</text>
+
+          <rect class="n-note" style="fill:var(--surface)" x="350" y="114" width="240" height="40" rx="5"/>
+          <text class="s" x="470" y="130" text-anchor="middle">驗專案權限、確認瀏覽版已上傳</text>
+          <text class="s" x="470" y="146" text-anchor="middle">簽 R2 網址（到期時間取整點）</text>
+
+          <line class="e plan" x1="468" y1="180" x2="152" y2="180" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="174" text-anchor="middle">302 → R2 簽章網址</text>
+
+          <line class="e plan" x1="152" y1="214" x2="788" y2="214" marker-end="url(#a4m)"/>
+          <text class="lb" x="630" y="208" text-anchor="middle">GET，帶 Range 標頭（影片不經過 API）</text>
+
+          <line class="e plan" x1="788" y1="248" x2="152" y2="248" marker-end="url(#a4m)"/>
+          <text class="lb" x="630" y="242" text-anchor="middle">206 影片位元組</text>
+
+          <line class="n-note" x1="10" y1="272" x2="930" y2="272"/>
+
+          <!-- B: report -->
+          <text class="lane-name" x="10" y="294">B　報告（外部讀者，持有分享連結）</text>
+
+          <line class="e plan" x1="152" y1="322" x2="468" y2="322" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="316" text-anchor="middle">GET /s/&lt;token&gt;</text>
+
+          <line class="e plan" x1="468" y1="354" x2="152" y2="354" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="348" text-anchor="middle">報告 HTML（影片只放 mediaId）</text>
+
+          <line class="e plan" x1="152" y1="388" x2="468" y2="388" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="382" text-anchor="middle">GET /s/&lt;token&gt;/v/&lt;mediaId&gt;</text>
+
+          <rect class="n-note" style="fill:var(--surface)" x="350" y="398" width="240" height="40" rx="5"/>
+          <text class="s" x="470" y="414" text-anchor="middle">token 失效或過期 → 404</text>
+          <text class="s" x="470" y="430" text-anchor="middle">有效 → 簽 R2 網址（1–2 小時）</text>
+
+          <line class="e plan" x1="468" y1="466" x2="152" y2="466" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="460" text-anchor="middle">302 → R2 簽章網址</text>
+
+          <line class="e plan" x1="152" y1="500" x2="788" y2="500" marker-end="url(#a4m)"/>
+          <text class="lb" x="630" y="494" text-anchor="middle">GET，帶 Range 標頭</text>
+
+          <text class="d" x="10" y="544">撤銷報告＝讓 token 失效，之後簽不出新網址；已簽出的網址最多再活一個簽章週期。</text>
+        </svg>
+      </div>
+      <figcaption>全部虛線＝規劃，尚未實作。API 簽網址用的是 R2 的「Object 唯讀」憑證（可限定單一 bucket），寫入憑證只在匯入機台的 worker 上。預簽網址只能走 R2 的 S3 網域，沒有 Cloudflare 快取；R2 對外流量免費，所以不影響費用。<strong>官方文件沒寫預簽網址是否支援 Range，必須在 S0 實測</strong>，拖曳不能用就無法標記。報告頁裡不寫死網址，因為網址會過期、撤銷也要立即生效。</figcaption>
     </figure>
   </section>
 
@@ -389,11 +489,12 @@
       <li><strong>1. 資料安全</strong><span>備份排程：腳本與資料庫還原演練都做過，但從沒排程執行，資料庫（標記與校正只在這裡）目前只有一份；先決定備份目的地。另外換掉資料庫預設密碼、確認 GitHub 庫是私有還是公開。</span></li>
       <li><strong>2. 驗證已做的功能</strong><span>匯入反壓已實作（Drive 快取超過 64 GB 暫停領取新檔案），還沒用 64 GB 級批量實測；在瀏覽器實際看一次新介面；用真實資料試用一輪；冷檔案讀取速度。</span></li>
       <li><strong>3. 能長期放著跑</strong><span>Drive 被結束後不會自己回來：Drive 與 worker 要開機自動啟動、異常結束後重啟；<code>STORAGE_DIR</code> 啟動檢查（Drive 沒掛載時不能默默建空資料夾）；監控與告警。</span></li>
-      <li><strong>4. 對外開放前</strong><span>反向代理、HTTPS 與登入保護；第二個 pCloud 帳號唯讀分享實測；向 pCloud 確認條款與流量；撤銷測試用的 rclone 授權；排程上線後再演練一次還原。</span></li>
+      <li><strong>4. 對外開放前</strong><span>反向代理、HTTPS 與登入保護；換掉資料庫預設密碼；資料庫上雲前先把 scanner 改成批次更新，並實測斷網與閒置後的重連；排程上線後再演練一次還原。公開平台改走 R2 後，不再需要第二個 pCloud 帳號與 rclone 授權（降為備案）；撤銷測試用的 rclone 授權仍要你自己做。</span></li>
+      <li><strong>5. 規劃中（先不做）</strong><span>R2 瀏覽版與分析報告：S0 先驗證預簽網址能否拖曳（Range）與唯讀憑證，需要你建立 Cloudflare 帳號；S1 瀏覽版進 R2；S2 報告與分享連結；S3 上雲。雲端用 AWS 或 GCP 尚未決定。見 docs/deployment-plan.md。</span></li>
     </ul>
   </section>
 
-  <footer>依 README、docs/roadmap.md、docs/split-architecture.md 與目前的程式整理（2026-12-01）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
+  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖是規劃，尚未實作，使用者決定先不排工。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
 </main>
 </body>
 </html>
