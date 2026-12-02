@@ -319,8 +319,7 @@ watch(autoAdvance, (v) => localStorage.setItem(AUTO_KEY, String(v)));
 // Species are picked from the dropdown in the form above; the quick buttons below cover only the non-animal types.
 const QUICK_TYPE_LABEL: Partial<Record<ObservationType, string>> = { blank: "空拍" }; // short: the button is narrow
 const tagged = computed(() => isTagged(props.event));
-const hasBlank = computed(() => props.event.observations.some((o) => o.type === "blank"));
-let lastQuick: { observationId: string; eventId: string; label: string } | null = null;
+let lastQuick: { observationId: string; eventId: string } | null = null;
 
 const QUICK_TYPES = [
   { type: "blank", key: "B" },
@@ -329,22 +328,21 @@ const QUICK_TYPES = [
   { type: "unknown", key: "X" },
 ] as const;
 
-/** A blank shot next to a recorded animal (or the reverse) contradicts itself, so the shortcut refuses. */
-const quickBlocked = (type: ObservationType) => (type === "blank" ? tagged.value : type === "animal" ? hasBlank.value : false);
+/** A blank shot next to anything already recorded contradicts itself, so the shortcut refuses. */
+const quickBlocked = (type: ObservationType) => type === "blank" && tagged.value;
 
-function quickTag(type: ObservationType, speciesId: string | null, label: string): Promise<void> {
+function quickTag(type: ObservationType): Promise<void> {
   if (busy.value || quickBlocked(type)) return Promise.resolve();
   // A clicked button keeps the keyboard focus, and then Space would press it again instead of pausing the video.
   (document.activeElement as HTMLElement | null)?.blur?.();
-  const advance = !tagged.value && autoAdvance.value; // only the FIRST tag of an event moves on; a second species stays
+  const advance = !tagged.value && autoAdvance.value; // only the FIRST tag of an event moves on; a second one stays
   const eventId = props.event.id;
   return run(async () => {
-    const o = await api.addObservation(eventId, type === "animal" ? { type, speciesId, count: 1 } : { type });
-    lastQuick = { observationId: o.id, eventId, label };
+    const o = await api.addObservation(eventId, { type });
+    lastQuick = { observationId: o.id, eventId };
     emit("changed", { advance });
   });
 }
-const quickTypeTag = (type: ObservationType) => quickTag(type, null, OBS_TYPE_LABEL[type] ?? type);
 
 // ---- key video: a person decides whether the originals get a second copy; a rare species only suggests it
 const rareHere = computed(() => rareSpeciesOn(props.event, props.species));
@@ -391,7 +389,7 @@ function onKey(e: KeyboardEvent) {
   switch (cmd.kind) {
     case "type":
       e.preventDefault();
-      void quickTypeTag(cmd.type);
+      void quickTag(cmd.type);
       return;
     case "next":
     case "prev":
@@ -716,7 +714,7 @@ const remove = (o: Observation) =>
               type="button"
               :disabled="busy || quickBlocked(t.type)"
               :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
-              @click="quickTypeTag(t.type)"
+              @click="quickTag(t.type)"
             >
               <kbd>{{ t.key }}</kbd><span class="lbl">{{ QUICK_TYPE_LABEL[t.type] ?? OBS_TYPE_LABEL[t.type] }}</span>
             </button>
