@@ -213,20 +213,22 @@ function confirmBlank() {
 }
 .head {
   position: sticky;
-  top: -3px; /* the column has 3px of padding above it; stick flush to the edge */
+  top: 0;
   z-index: 3;
-  padding-top: 3px;
+  padding-block: 4px 8px;
+  padding-inline: 2px;
+  margin-inline: -3px;
   background: var(--bg);
 }
 .filters {
   display: flex;
   gap: 6px;
-  margin-bottom: 8px;
 }
 .filters button {
   flex: 1;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding: 4px 6px;
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 .filters button.on {
   background: var(--accent);

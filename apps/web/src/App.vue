@@ -1126,7 +1126,7 @@ h1 {
   height: var(--list-h, calc(100vh - 16px));
   overflow-y: auto; /* the list scrolls by itself, so the open event stays in view */
   /* the scroll container clips anything outside it: leave room for the 2px active/picked ring on the left and top */
-  padding: 3px 4px 0 3px;
+  padding: 0 4px 0 3px;
 }
 .detail-col {
   min-width: 0;
