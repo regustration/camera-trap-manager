@@ -24,6 +24,17 @@ export function formatInstant(iso: string, tz: string): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
+/**
+ * "2026/09/20 19:29:34 ～ 19:30:21": slashes in the date, and the end repeats its date only when it is a different day.
+ * Both ends are read in `tz`.
+ */
+export function formatInstantRange(startIso: string, endIso: string, tz: string): string {
+  const [sd = "", st = ""] = formatInstant(startIso, tz).split(" ");
+  const [ed = "", et = ""] = formatInstant(endIso, tz).split(" ");
+  const slash = (d: string) => d.replaceAll("-", "/");
+  return `${slash(sd)} ${st} ～ ${ed === sd ? "" : `${slash(ed)} `}${et}`;
+}
+
 /** <input type="datetime-local" step="1"> value -> floating wall ISO ("2026-07-15T08:00:00Z"). */
 export function wallFromInput(value: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return null;

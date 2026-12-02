@@ -11,6 +11,7 @@ import {
   formatBytes,
   formatDuration,
   formatInstant,
+  formatInstantRange,
   formatOffset,
   formatWall,
   parseIssues,
@@ -22,6 +23,11 @@ describe("format", () => {
     expect(formatWall("2022-01-22T19:32:02.000Z")).toBe("2022-01-22 19:32:02");
   });
 
+  it("formatInstantRange uses slashes and drops the end date when it is the same day", () => {
+    expect(formatInstantRange("2026-09-20T11:29:34Z", "2026-09-20T11:30:21Z", "Asia/Taipei")).toBe("2026/09/20 19:29:34 ～ 19:30:21");
+    // local midnight crossing: 23:59 → 00:01 next day shows the end date
+    expect(formatInstantRange("2026-09-20T15:59:50Z", "2026-09-20T16:01:10Z", "Asia/Taipei")).toBe("2026/09/20 23:59:50 ～ 2026/09/21 00:01:10");
+  });
   it("formatInstant converts to the deployment timezone", () => {
     expect(formatInstant("2026-07-22T02:09:00.000Z", "Asia/Taipei")).toBe("2026-07-22 10:09:00");
     expect(formatInstant("2026-07-22T02:09:00.000Z", "UTC")).toBe("2026-07-22 02:09:00");

@@ -4,7 +4,7 @@ import { api, type EventRow, type Observation, type ObservationType, type Specie
 import SpeciesCombobox from "./SpeciesCombobox.vue";
 import StarRating from "./StarRating.vue";
 import PlayerControls from "./PlayerControls.vue";
-import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstant } from "../format";
+import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstantRange } from "../format";
 import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "../player";
 import { isTagged, keyCommand, rareSpeciesOn } from "../tagging";
 
@@ -351,6 +351,8 @@ const quickTypeTag = (type: ObservationType) => quickTag(type, null, OBS_TYPE_LA
 
 // ---- key video: a person decides whether the originals get a second copy; a rare species only suggests it
 const rareHere = computed(() => rareSpeciesOn(props.event, props.species));
+/** All the event's clips added together (the same figure the event cards show). */
+const totalSec = computed(() => props.event.media.reduce((sum, m) => sum + (m.durationSec ?? 0), 0));
 const backedUpCount = computed(() => props.event.media.filter((m) => m.backedUp).length);
 const suggestBackup = computed(() => rareHere.value.length > 0 && !props.event.keepBackup);
 function toggleKeep(): Promise<void> {
@@ -522,8 +524,7 @@ const remove = (o: Observation) =>
       <button class="link" @click="emit('close')">關閉</button>
     </header>
     <p class="muted when">
-      {{ formatInstant(event.startAt, tz) }} ～ {{ formatInstant(event.endAt, tz) }}（{{ tz }}）· {{ event.media.length }} 個檔案
-      <span v-if="event.media[0]?.durationSec"> · 首支 {{ formatDuration(event.media[0].durationSec) }}</span>
+      {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案<template v-if="totalSec">（{{ formatDuration(totalSec) }}）</template>
     </p>
 
     <div class="layout">
