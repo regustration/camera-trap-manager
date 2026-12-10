@@ -88,7 +88,7 @@
 <main>
   <header>
     <h1>Camera Trap Manager 架構與流程</h1>
-    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面四張圖依序是程式怎麼分工、一批檔案怎麼走完、現在與規劃中的部署，以及規劃中的播放與報告流程；前兩張是現況，後兩張含尚未實作的規劃。</p>
+    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面四張圖依序是程式怎麼分工、一批檔案怎麼走完、現在與規劃中的部署，以及製作報告（已實作）與標記時播放（規劃）；第 4 張的報告流程是現況，播放與第 3 張右半是尚未實作的規劃。</p>
   </header>
 
   <section>
@@ -199,7 +199,7 @@
           <text class="lb" x="557" y="570">Drive 背景上傳</text>
         </svg>
       </div>
-      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；縮圖放在資料庫（約 60–100 KB 一張，備份預設不含），因為搜尋頁一次要 48 張，逐張從遠端讀會突然變慢；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 版本（<code>packages/pcloud</code>）目前沒有被使用。</figcaption>
+      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；縮圖放在資料庫（約 60–100 KB 一張，備份預設不含），因為搜尋頁一次要 48 張，逐張從遠端讀會突然變慢；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 套件（<code>packages/pcloud</code>）只在「製作報告」發佈時用來建立與撤銷公開連結（見第 4 張圖），儲存與匯入不用它。</figcaption>
     </figure>
   </section>
 
@@ -413,73 +413,104 @@
   </section>
 
   <section>
-    <h2>4. 播放與報告怎麼走（規劃）</h2>
-    <p class="claim">影片位元組永遠不經過 API：API 只驗權限、簽一個短效網址，瀏覽器再直接向 R2 拿影片。標記與報告用同一套機制，差別只在「憑什麼被放行」：登入身分，或分享 token。</p>
+    <h2>4. 製作報告與標記播放怎麼走</h2>
+    <p class="claim">報告已實作，只在本機製作：人確認內容後，原始檔走 pCloud 公開連結，頁面存到 Notion。標記時的雲端播放（R2）仍是規劃。</p>
+
+    <h3>4a. 製作報告（已實作，只在本機）</h3>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 560" role="img" aria-label="播放與報告流程（規劃）：標記時，瀏覽器向 API 要影片，API 驗專案權限並確認瀏覽版已上傳，簽出短效的 R2 網址並用 302 轉址，瀏覽器再帶 Range 標頭直接向 R2 取得影片。報告時，外部讀者用分享 token 向 API 取得報告 HTML，HTML 裡的影片只有媒體編號，播放時 API 驗 token 是否有效再簽 R2 網址轉址，瀏覽器直接向 R2 取影片。">
+        <svg viewBox="0 0 940 600" role="img" aria-label="製作報告流程（已實作）：本機瀏覽器向本機 API 建立草稿，API 從資料庫算統計並每物種挑評星最高 3 個檔案，回傳預覽。使用者修改文字與精選後，管理員確認發佈。API 向 pCloud 為每個精選原始檔建立公開連結，把縮圖與圖表上傳 Notion，建立 Notion 頁面並回傳網址。使用者在 Notion 手動按 Share、Publish，讀者開啟 Notion 頁面並用連結從 pCloud 下載原始檔。">
+          <defs>
+            <marker id="a4k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
+          </defs>
+
+          <!-- participants -->
+          <rect class="chip" x="10" y="14" width="150" height="38" rx="6"/>
+          <text class="t" x="85" y="38" text-anchor="middle">瀏覽器（本機）</text>
+          <rect class="n-app" x="260" y="14" width="150" height="38" rx="6"/>
+          <text class="t" x="335" y="38" text-anchor="middle">API（本機）</text>
+          <rect class="n-store" x="510" y="14" width="150" height="38" rx="6"/>
+          <text class="t" x="585" y="38" text-anchor="middle">pCloud</text>
+          <rect class="n-data" x="760" y="14" width="150" height="38" rx="6"/>
+          <text class="t" x="835" y="38" text-anchor="middle">Notion</text>
+          <line class="n-note" x1="85" y1="52" x2="85" y2="588"/>
+          <line class="n-note" x1="335" y1="52" x2="335" y2="588"/>
+          <line class="n-note" x1="585" y1="52" x2="585" y2="588"/>
+          <line class="n-note" x1="835" y1="52" x2="835" y2="588"/>
+
+          <text class="lane-name" x="10" y="78">① 產生與修改草稿（專案編輯者以上）</text>
+          <line class="e" x1="87" y1="104" x2="333" y2="104" marker-end="url(#a4k)"/>
+          <text class="lb" x="210" y="98" text-anchor="middle">產生預覽（期間、每物種精選數）</text>
+          <rect class="n-note" style="fill:var(--surface)" x="215" y="114" width="240" height="40" rx="5"/>
+          <text class="s" x="335" y="130" text-anchor="middle">算統計快照、寫報告文字</text>
+          <text class="s" x="335" y="146" text-anchor="middle">每物種挑評星最高 3 個（未評星不選）</text>
+          <line class="e" x1="333" y1="176" x2="87" y2="176" marker-end="url(#a4k)"/>
+          <text class="lb" x="210" y="170" text-anchor="middle">草稿：圖表、文字、精選縮圖</text>
+          <line class="e" x1="87" y1="206" x2="333" y2="206" marker-end="url(#a4k)"/>
+          <text class="lb" x="210" y="200" text-anchor="middle">改文字、移除或加入精選</text>
+
+          <line class="n-note" x1="10" y1="230" x2="930" y2="230"/>
+          <text class="lane-name" x="10" y="252">② 確認並發佈（只有專案管理員）</text>
+          <line class="e" x1="87" y1="278" x2="333" y2="278" marker-end="url(#a4k)"/>
+          <text class="lb" x="210" y="272" text-anchor="middle">確認清單（檔案數與總大小）後發佈</text>
+          <line class="e" x1="337" y1="310" x2="583" y2="310" marker-end="url(#a4k)"/>
+          <text class="lb" x="460" y="304" text-anchor="middle">每個原始檔建立公開連結</text>
+          <line class="e" x1="583" y1="340" x2="337" y2="340" marker-end="url(#a4k)"/>
+          <text class="lb" x="460" y="334" text-anchor="middle">永久分享連結</text>
+          <line class="e" x1="337" y1="372" x2="833" y2="372" marker-end="url(#a4k)"/>
+          <text class="lb" x="585" y="366" text-anchor="middle">上傳縮圖與圖表（SVG），建立頁面</text>
+          <line class="e" x1="833" y1="402" x2="337" y2="402" marker-end="url(#a4k)"/>
+          <text class="lb" x="585" y="396" text-anchor="middle">Notion 頁面網址</text>
+          <line class="e" x1="333" y1="430" x2="87" y2="430" marker-end="url(#a4k)"/>
+          <text class="lb" x="210" y="424" text-anchor="middle">已發佈</text>
+          <text class="d" x="350" y="452">失敗可重試：已建立的連結與已上傳的縮圖會跳過，不重做。</text>
+
+          <line class="n-note" x1="10" y1="468" x2="930" y2="468"/>
+          <text class="lane-name" x="10" y="490">③ 分享與下載</text>
+          <line class="e" x1="87" y1="516" x2="833" y2="516" marker-end="url(#a4k)"/>
+          <text class="lb" x="460" y="510" text-anchor="middle">在 Notion 手動 Share → Publish（API 做不到）</text>
+          <line class="e" x1="87" y1="548" x2="583" y2="548" marker-end="url(#a4k)"/>
+          <text class="lb" x="335" y="542" text-anchor="middle">讀者點「下載原始檔」</text>
+          <text class="d" x="10" y="580">撤銷：管理員按「撤銷原始檔分享連結」，pCloud 連結立即失效；Notion 頁面上的下載連結會變成死連結。</text>
+        </svg>
+      </div>
+      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。Notion 只存縮圖與圖表這類小檔，不存影片。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>NOTION_TOKEN</code>、<code>NOTION_PARENT_PAGE_ID</code>、<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 都要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-10 已用真實 Notion 與 pCloud 帳號實測發佈。</figcaption>
+    </figure>
+
+    <h3>4b. 標記時播放（規劃）</h3>
+    <p class="claim">影片位元組永遠不經過 API：API 只驗權限、簽一個短效網址，瀏覽器再直接向 R2 拿影片。</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 940 270" role="img" aria-label="標記時播放（規劃）：瀏覽器向 API 要影片，API 驗專案權限並確認瀏覽版已上傳，簽出短效的 R2 網址並用 302 轉址，瀏覽器再帶 Range 標頭直接向 R2 取得影片。">
           <defs>
             <marker id="a4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
 
-          <!-- participants -->
           <rect class="chip n-plan" x="70" y="14" width="160" height="38" rx="6"/>
           <text class="t" x="150" y="38" text-anchor="middle">瀏覽器</text>
           <rect class="n-app n-plan" x="390" y="14" width="160" height="38" rx="6"/>
           <text class="t" x="470" y="38" text-anchor="middle">API（雲端）</text>
           <rect class="n-store n-plan" x="710" y="14" width="160" height="38" rx="6"/>
           <text class="t" x="790" y="38" text-anchor="middle">Cloudflare R2</text>
-          <line class="n-note" x1="150" y1="52" x2="150" y2="548"/>
-          <line class="n-note" x1="470" y1="52" x2="470" y2="548"/>
-          <line class="n-note" x1="790" y1="52" x2="790" y2="548"/>
+          <line class="n-note" x1="150" y1="52" x2="150" y2="262"/>
+          <line class="n-note" x1="470" y1="52" x2="470" y2="262"/>
+          <line class="n-note" x1="790" y1="52" x2="790" y2="262"/>
 
-          <!-- A: tagging playback -->
-          <text class="lane-name" x="10" y="78">A　標記時播放（已登入的專案成員）</text>
-
+          <text class="lane-name" x="10" y="78">標記時播放（已登入的專案成員）</text>
           <line class="e plan" x1="152" y1="104" x2="468" y2="104" marker-end="url(#a4m)"/>
           <text class="lb" x="310" y="98" text-anchor="middle">GET /api/media/:id/stream</text>
-
           <rect class="n-note" style="fill:var(--surface)" x="350" y="114" width="240" height="40" rx="5"/>
           <text class="s" x="470" y="130" text-anchor="middle">驗專案權限、確認瀏覽版已上傳</text>
           <text class="s" x="470" y="146" text-anchor="middle">簽 R2 網址（到期時間取整點）</text>
-
           <line class="e plan" x1="468" y1="180" x2="152" y2="180" marker-end="url(#a4m)"/>
           <text class="lb" x="310" y="174" text-anchor="middle">302 → R2 簽章網址</text>
-
           <line class="e plan" x1="152" y1="214" x2="788" y2="214" marker-end="url(#a4m)"/>
           <text class="lb" x="630" y="208" text-anchor="middle">GET，帶 Range 標頭（影片不經過 API）</text>
-
           <line class="e plan" x1="788" y1="248" x2="152" y2="248" marker-end="url(#a4m)"/>
           <text class="lb" x="630" y="242" text-anchor="middle">206 影片位元組</text>
-
-          <line class="n-note" x1="10" y1="272" x2="930" y2="272"/>
-
-          <!-- B: report -->
-          <text class="lane-name" x="10" y="294">B　報告（外部讀者，持有分享連結）</text>
-
-          <line class="e plan" x1="152" y1="322" x2="468" y2="322" marker-end="url(#a4m)"/>
-          <text class="lb" x="310" y="316" text-anchor="middle">GET /s/&lt;token&gt;</text>
-
-          <line class="e plan" x1="468" y1="354" x2="152" y2="354" marker-end="url(#a4m)"/>
-          <text class="lb" x="310" y="348" text-anchor="middle">報告 HTML（影片只放 mediaId）</text>
-
-          <line class="e plan" x1="152" y1="388" x2="468" y2="388" marker-end="url(#a4m)"/>
-          <text class="lb" x="310" y="382" text-anchor="middle">GET /s/&lt;token&gt;/v/&lt;mediaId&gt;</text>
-
-          <rect class="n-note" style="fill:var(--surface)" x="350" y="398" width="240" height="40" rx="5"/>
-          <text class="s" x="470" y="414" text-anchor="middle">token 失效或過期 → 404</text>
-          <text class="s" x="470" y="430" text-anchor="middle">有效 → 簽 R2 網址（1–2 小時）</text>
-
-          <line class="e plan" x1="468" y1="466" x2="152" y2="466" marker-end="url(#a4m)"/>
-          <text class="lb" x="310" y="460" text-anchor="middle">302 → R2 簽章網址</text>
-
-          <line class="e plan" x1="152" y1="500" x2="788" y2="500" marker-end="url(#a4m)"/>
-          <text class="lb" x="630" y="494" text-anchor="middle">GET，帶 Range 標頭</text>
-
-          <text class="d" x="10" y="544">撤銷報告＝讓 token 失效，之後簽不出新網址；已簽出的網址最多再活一個簽章週期。</text>
         </svg>
       </div>
-      <figcaption>全部虛線＝規劃，尚未實作。API 簽網址用的是 R2 的「Object 唯讀」憑證（可限定單一 bucket），寫入憑證只在匯入機台的 worker 上。預簽網址只能走 R2 的 S3 網域，沒有 Cloudflare 快取；R2 對外流量免費，所以不影響費用。<strong>官方文件沒寫預簽網址是否支援 Range，必須在 S0 實測</strong>，拖曳不能用就無法標記。報告頁裡不寫死網址，因為網址會過期、撤銷也要立即生效。</figcaption>
+      <figcaption>虛線＝規劃，尚未實作。API 簽網址用的是 R2 的「Object 唯讀」憑證（可限定單一 bucket），寫入憑證只在匯入機台的 worker 上。預簽網址只能走 R2 的 S3 網域，沒有 Cloudflare 快取；R2 對外流量免費，所以不影響費用。<strong>官方文件沒寫預簽網址是否支援 Range，必須在 S0 實測</strong>，拖曳不能用就無法標記。原本規劃的「外部讀者用分享 token 看報告、影片經 R2 簽章」已被 4a 的 Notion 做法取代。</figcaption>
     </figure>
   </section>
 
@@ -490,11 +521,11 @@
       <li><strong>2. 驗證已做的功能</strong><span>匯入反壓已實作（Drive 快取超過 64 GB 暫停領取新檔案），還沒用 64 GB 級批量實測；在瀏覽器實際看一次新介面；用真實資料試用一輪；冷檔案讀取速度。</span></li>
       <li><strong>3. 能長期放著跑</strong><span>Drive 被結束後不會自己回來：Drive 與 worker 要開機自動啟動、異常結束後重啟；<code>STORAGE_DIR</code> 啟動檢查（Drive 沒掛載時不能默默建空資料夾）；監控與告警。</span></li>
       <li><strong>4. 對外開放前</strong><span>反向代理、HTTPS 與登入保護；換掉資料庫預設密碼；資料庫上雲前先把 scanner 改成批次更新，並實測斷網與閒置後的重連；排程上線後再演練一次還原。公開平台改走 R2 後，不再需要第二個 pCloud 帳號與 rclone 授權（降為備案）；撤銷測試用的 rclone 授權仍要你自己做。</span></li>
-      <li><strong>5. 規劃中（先不做）</strong><span>R2 瀏覽版與分析報告：S0 先驗證預簽網址能否拖曳（Range）與唯讀憑證，需要你建立 Cloudflare 帳號；S1 瀏覽版進 R2；S2 報告與分享連結；S3 上雲。雲端用 AWS 或 GCP 尚未決定。見 docs/deployment-plan.md。</span></li>
+      <li><strong>5. 規劃中（先不做）</strong><span>R2 瀏覽版：S0 先驗證預簽網址能否拖曳（Range）與唯讀憑證，需要你建立 Cloudflare 帳號；S1 瀏覽版進 R2；S3 上雲。報告（原 S2）已改以 Notion 實作，見第 4 張圖，待填好 Notion 與 pCloud 設定後實測發佈。雲端用 AWS 或 GCP 尚未決定。見 docs/deployment-plan.md。</span></li>
     </ul>
   </section>
 
-  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖是規劃，尚未實作，使用者決定先不排工。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
+  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
 </main>
 </body>
 </html>

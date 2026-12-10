@@ -85,28 +85,41 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
 
 ### 3.3 報告
 
+> **2026-12-10 修訂：「製作報告」改走 Notion，已實作（本機限定）。** 流程：本機產生草稿（統計快照＋自動文字＋每物種評星最高 3 個檔案）→ 人工修改文字與精選 → 管理員確認發佈：精選原始檔建立 **pCloud 公開連結**供下載，縮圖與圖表（SVG）上傳 Notion，建立 Notion 頁面當分享載體。Notion API 無法把頁面發佈到網路，要由人在 Notion 按 Share → Publish。路由只在本機註冊（`PUBLIC_MODE` 下不存在），程式在 `apps/api/src/routes-report.ts`、`packages/core/src/report*.ts`、`packages/services/src/notion.ts`。下面的流程圖是新做法；原本自架 `/s/:token` 與 R2 簽章影片的規劃收在最後的摺疊區。設定見 `.env.example`（`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID`、`PCLOUD_STORAGE_PATH`）。
+
 ```
-編輯者選專案/日期/布設
+編輯者（專案編輯者以上，只在本機）選專案／期間／每物種精選數
    │
-   ▼ 統計快照（獨立偵測、RAI、物種表、活動時段、每月趨勢）寫入 Report.snapshot
-   │
-   ▼ 勾選精選事件/影片 → ReportItem（排序、註解）
-   │
-   ▼（選配）把「聚合統計」送 Claude 產生分析文字 → 人工修改
-   │         只送聚合數字，不送座標、原始檔名、帳號資訊
+   ▼ POST /api/projects/:id/reports → 狀態 DRAFT
+   │   統計快照（獨立偵測、RAI、物種表、活動時段、每月趨勢）寫入 Report.snapshot
+   │   報告文字由統計自動產生（不送任何外部服務）
+   │   每物種挑評星最高 3 個檔案（未評星、已刪除不選）→ ReportItem
    ▼
-渲染成自含 HTML（資料以 JSON 內嵌；影片只放 mediaId，不放網址）→ 存 R2 reports/<rid>/v<n>.html
+預覽頁：圖表（SVG）、可改標題與文字、可移除或從其他已評星檔案加入精選
    │
-   ▼ 管理員發佈 → ShareToken（雜湊存庫、到期日、可撤銷）
+   ▼ 專案管理員按「確認內容並發佈」（會列出將公開的原始檔與總大小）→ 狀態 PUBLISHING
+   │   ① 每個精選原始檔：pCloud getfilepublink → 永久公開連結（存 ReportItem.shareUrl）
+   │   ② 縮圖（取自資料庫）與圖表 SVG 上傳 Notion（file upload）
+   │   ③ 建立 Notion 頁面（每次最多 100 個 block，其餘分批附加）
+   │   任一步失敗 → FAILED，可重試；已完成的連結與上傳會跳過
+   ▼ PUBLISHED（存 notionUrl）
 
-讀者開 /s/<token>
-   │  API 驗 token → 回 HTML
-   ▼  頁面內 <video src="/s/<token>/v/<mediaId>"> → API 驗 token → 302 到 R2 簽章網址
+人在 Notion 按 Share → Publish（API 做不到）
+   │
+   ▼ 讀者開 Notion 頁面 → 看縮圖與圖表 → 點「下載原始檔」從 pCloud 下載
+
+撤銷：POST /api/reports/:id/unshare → 刪除 pCloud 公開連結（Notion 頁面上的連結變成死連結）
 ```
 
-- HTML 內**不寫死 R2 網址**：網址會過期，且撤銷要立即生效；一律經 `/s/:token/…` 重新簽章。
-- 撤銷：token 失效後無法再簽章；已簽出的網址最多再活一個簽章週期，所以簽章有效期要短（建議 1–2 小時，**待實測**瀏覽器長影片播放期間是否需要續簽）。
-- 報告不複製影片：精選影片就是已在 R2 的瀏覽版。
+- 影片**不放進 Notion 頁面播放**，只放縮圖與下載連結；Notion 只存小檔。
+- 路由只在本機註冊：`PUBLIC_MODE=true` 時不存在（404），且每個請求都檢查來自本機位址。發佈需要專案管理員，因為會公開分享原始檔。
+- pCloud 公開連結的流量算在使用者的 pCloud 帳號；pCloud API 審核已通過。**應用程式設成「Specific folder only」，token 只看得到沙盒資料夾 `P:\Applications\camera-trap-manager\`，所以 `STORAGE_DIR` 必須放在它裡面（2026-12-10 已從 `P:\CameraTrapStorage\storage` 搬入），`PCLOUD_STORAGE_PATH=/storage`。** 收件匣不需要搬，留在沙盒外，token 碰不到尚未入庫的檔案。token 用 `pnpm p0:pcloud auth` 取得。2026-12-10 已用真實 Notion／pCloud 帳號實測發佈（使用者確認），連結建立與撤銷也單獨測過。
+
+<details><summary>原規劃（已不採用）：自架 /s/:token 報告頁與 R2 簽章影片</summary>
+
+編輯者選精選 → 把聚合統計送 Claude 產生文字（選配）→ 渲染成自含 HTML 存 R2 → 管理員發佈 `ShareToken`（雜湊存庫、到期日、可撤銷）→ 讀者開 `/s/<token>`，影片經 `/s/<token>/v/<mediaId>` 驗 token 後 302 到 R2 簽章網址。HTML 內不寫死 R2 網址（網址會過期、撤銷要立即生效），簽章有效期建議 1–2 小時（待實測長影片播放是否需續簽）。報告不複製影片，精選影片就是已在 R2 的瀏覽版。若日後要在公開平台提供報告與瀏覽版，可回頭參考。
+
+</details>
 
 ## 4. 與現有程式的對應（概念，未改）
 
@@ -115,7 +128,7 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
 | [routes.ts:221-232](../apps/api/src/routes.ts) | `storage.open(key, range)` 直接串流 | 瀏覽版改 302；原始檔路徑維持（匯入機台）或停用（公開平台） |
 | `packages/core` 儲存介面 | `LocalStorage`（資料夾，可指 P:） | 新增 `ObjectStore`（S3 相容）用於瀏覽版；原始檔仍用 `LocalStorage` |
 | [runner.ts:118](../apps/worker/src/runner.ts) | 瀏覽版寫入 `STORAGE_DIR/proxies/` | 寫暫存 → PUT R2 → 記 `proxyStoredAt` → 刪暫存 |
-| `packages/db` | `MediaThumbnail` 等 | 新增 `Media.proxyStoredAt`；`Report`、`ReportItem`、`ShareToken` |
+| `packages/db` | `MediaThumbnail` 等 | 新增 `Media.proxyStoredAt`（`Report`、`ReportItem` 已於 2026-12-10 加入；`ShareToken` 不再需要） |
 | [features.ts](../packages/services/src/features.ts) | `INBOX_DIR`、`UPLOAD_ENABLED`、`PUBLIC_MODE` | 公開平台額外要求 R2 設定，缺少時拒絕啟動 |
 | 環境變數 | — | `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_READ_KEY/SECRET`（API）、`R2_WRITE_KEY/SECRET`（worker） |
 
@@ -289,7 +302,7 @@ S1 對單機階段本身就有價值：影片不再占用家用網路上行頻�
 
 | 方案 | 不採用的原因 |
 |---|---|
-| pCloud 公開連結 | 讀者流量算在 pCloud 連結流量額度內，擔心的流量問題原封不動；需要完成 pCloud API 審核（目前 pending）；直連網址會過期 |
+| pCloud 公開連結（用於**瀏覽／串流**） | **2026-12-10：僅「報告的原始檔下載」改用，瀏覽與串流仍不採用。**原因不變：讀者流量算在 pCloud 連結流量額度內，擔心的流量問題原封不動；需要完成 pCloud API 審核（目前 pending）；直連網址會過期 |
 | 公開平台用 rclone 掛載 pCloud | 見 split-architecture：需把有完整權限的 token 放在公開伺服器（E7），要靠第二帳號唯讀分享才能收斂，且原始檔串流慢（拖曳最慢約 2.9 秒） |
 | 影片經雲端主機串流 | 出口流量費用隨觀看量線性上升，也無法抵擋爬蟲或連結外流 |
 | 把整個專案放 S3＋CloudFront | 可行（CloudFront 每月有免費出口額度，**待查證**），但設定較複雜；R2 零出口費更簡單。若你已深度使用 AWS，可作為替代，`ObjectStore` 介面不變 |

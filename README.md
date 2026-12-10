@@ -11,7 +11,7 @@ apps/web        Vue 3 + Vite：登入、媒體清單、時間校正、校正紀�
 packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、檔名、ffprobe、儲存介面（`LocalStorage`，指到資料夾；可指到 pCloud Drive）、事件分組
 packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
 packages/db     Prisma schema 與 migration
-packages/pcloud pCloud API client + P0 驗證腳本（待 OAuth App 核准；目前沒有被使用，檔案走 pCloud Drive）
+packages/pcloud pCloud API client + P0 驗證腳本（OAuth App 已核准；只有「製作報告」發佈時用來建立／撤銷公開連結，檔案本身仍走 pCloud Drive）
 docs/           計畫與進度、架構圖、部署與報告規劃（R2）、拆開部署的驗證記錄、收件匣設計、備份、樣本分析、pCloud API 申請（見文末「文件」）
 ```
 
@@ -36,15 +36,15 @@ $env:DATABASE_URL="postgresql://ctm:ctm@localhost:5432/ctm_test"; pnpm --filter 
 
 ## 檔案存放位置（儲存與收件匣）
 
-影片、縮圖、瀏覽版都存在 `STORAGE_DIR` 指的資料夾；沒設就用 `app/.storage/`。**本機磁碟不必放影片**：把它設在 pCloud Drive 的磁碟上，檔案實際就存在 pCloud，程式只當一般資料夾使用，**不呼叫 pCloud API、不需要 token**。
+影片、縮圖、瀏覽版都存在 `STORAGE_DIR` 指的資料夾；沒設就用 `app/.storage/`。**本機磁碟不必放影片**：把它設在 pCloud Drive 的磁碟上，檔案實際就存在 pCloud，程式只當一般資料夾使用，儲存與匯入**不呼叫 pCloud API、不需要 token**（只有「製作報告」發佈時才需要，見下方設定）。
 
 ```
-STORAGE_DIR=P:\CameraTrapStorage\storage    # originals/xx/<id>.ext、proxies/（縮圖在資料庫）
+STORAGE_DIR=P:\Applications\camera-trap-manager\storage    # originals/xx/<id>.ext、proxies/（縮圖在資料庫）
 INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（API 不註冊收件匣路由，worker 不掃描）
 ```
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
-- **規劃中（尚未實作，2026-12-02）**：之後要把 API 與資料庫放到雲端時，**影片不會經過雲端主機**：720p 瀏覽版改放 Cloudflare R2，由 API 簽發短效網址讓瀏覽器直接播放；原始檔留在 pCloud，只在匯入機台（worker 與 pCloud Drive 所在的電腦）觀看。同一套機制也會用在「分析報告」的分享連結（統計加精選影片，用有到期日、可撤銷的 token 分享）。**目前程式仍是上面的單機架構，不需要任何新設定。** 完整規劃與費用推估見 [docs/deployment-plan.md](docs/deployment-plan.md)。
+- **規劃中（尚未實作，2026-12-02）**：之後要把 API 與資料庫放到雲端時，**影片不會經過雲端主機**：720p 瀏覽版改放 Cloudflare R2，由 API 簽發短效網址讓瀏覽器直接播放；原始檔留在 pCloud，只在匯入機台（worker 與 pCloud Drive 所在的電腦）觀看。（「分析報告」已不走這條路：改用 Notion 加 pCloud 公開連結，見下方「製作報告」。）**目前程式仍是上面的單機架構，不需要任何新設定。** 完整規劃與費用推估見 [docs/deployment-plan.md](docs/deployment-plan.md)。
 - **本機快取**：pCloud Drive 讀寫會經過本機快取，預設放在系統碟。本專案已把它搬到 `D:\.pcloud`（在 pCloud Drive 的設定裡改），並在 `.env` 設 `PCLOUD_CACHE_DIR` 讓匯入反壓知道要看哪個資料夾。
 - **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）Drive 的「快取上限」**不限制還沒上傳完的檔案**：8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、**64 GB 批量沒實測過**（只測到 8 GiB），所以**每批仍不要超過一張 SD 卡（約 64 GB）**，並確認快取所在磁碟夠用。
 - **Drive 要自己重新啟動**：實測強制結束 Drive 後，重啟會把未傳完的檔案續傳完（內容一致），但 Drive 不會自己回來；長期使用要設開機自動啟動。
@@ -91,6 +91,20 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 - **底圖與隱私**：預設用公開的 OpenStreetMap 圖磚伺服器。它會知道你正在看哪個地區，但**不會收到相機座標**（座標只在你的瀏覽器裡畫）。
   棲息地敏感（例如保育類）時：取消地圖上的「顯示底圖」，或在前端環境變數設 `VITE_MAP_TILES` 為自己的圖磚網址，或設成 `none` 完全不載入底圖。
 - 彈出視窗內容都用文字節點產生，地點名稱就算含 HTML 也不會被執行。
+
+## 製作報告（Notion）
+
+側邊欄「分析 → 製作報告」（編輯者以上可見）。**只在本機可用**：`PUBLIC_MODE=true` 時路由不存在，且每個請求都要來自本機位址。
+
+1. **草稿**：選期間後按「產生預覽」＝統計快照（物種數量、月份與時段圖）＋自動報告文字＋每個物種評星最高的 3 個檔案（沒評星的不會被挑，照片與影片混排）。
+2. **編輯**：可改標題與文字、移除精選、按「加入其他已評星的檔案」從候選清單加入。
+3. **發佈**（專案管理員）：「確認內容並發佈…」會先跳出視窗，列出將被公開下載的檔案與總大小，按「確定發佈」後依序：對精選的**原始檔**建立 pCloud 公開連結 → 上傳縮圖與圖表（SVG）到 Notion → 建立 Notion 頁面。失敗可重試，已完成的步驟不會重做。
+4. **公開給讀者**：Notion API 不能發佈頁面，要在 Notion 自己按 Share → Publish 一次。頁面只有縮圖與下載連結，不內嵌影片。
+5. **撤銷**：「撤銷原始檔分享連結」會刪除 pCloud 公開連結，Notion 頁面上的連結就失效。
+
+**設定**（`.env`，範例見 `.env.example`）：`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID`（內部整合要邀請進父頁面）、`PCLOUD_ACCESS_TOKEN`（`pnpm p0:pcloud auth` 取得）、`PCLOUD_STORAGE_PATH`。pCloud 應用程式若是「Specific folder only」，`STORAGE_DIR` 必須放在它的沙盒資料夾內（`P:\Applications\<應用程式名稱>\storage`，`PCLOUD_STORAGE_PATH=/storage`）。沒設齊時草稿照常可用，只有發佈不能按。
+
+**費用與限制**：Notion API 本身免費；免費方案有檔案與區塊總數上限，請看 Notion 官方說明。pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。
 
 ## 搜尋全專案
 
@@ -162,7 +176,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 - 處理到一半 worker 當機：批次 30 分鐘沒有回報後會被接手，依檔案停在哪一步搬回或補完，不會重複建立、也不會遺失檔案。
 - 看狀態：`pnpm cli inbox status`；不開 worker 單次掃描：`pnpm cli inbox scan`。
 - **匯入反壓**：pCloud Drive 寫入很快、上傳很慢（約 5 MB/s），而且它的快取上限不管還沒上傳完的檔案，所以一次匯入太多會把快取磁碟塞滿。在 `.env` 設 `PCLOUD_CACHE_DIR`（Drive 的快取資料夾，目前 `D:\.pcloud`）就會開啟：worker **用快取資料夾大小減去它平常就有的量（`PCLOUD_CACHE_BASELINE_GB`，預設 6）估計「還沒上傳完的量」**，達到 `INBOX_PAUSE_ABOVE_GB`（預設 64，約一張 SD 卡）就**暫停領取新檔案**，降到門檻的 90% 以下自動繼續。已經領取的檔案會處理完；平常碰不到門檻，也不會讓匯入配合上傳速度，匯入後可以馬上標記。收件匣頁面會顯示「雲端同步中：約 X GB 還沒上傳完」，暫停時會變成警告。注意：這是**估計**，快取裡讀過的檔案也算，所以只會偏高（提早暫停），不會偏低；沒設 `PCLOUD_CACHE_DIR` 就不啟用。改設定後要重啟 worker。
-- **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:\CameraTrapStorage\inbox`、`P:\CameraTrapStorage\storage`），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
+- **放在 pCloud Drive 上**：把 `INBOX_DIR` 與 `STORAGE_DIR` 都設在同一個 Drive 磁碟（例如 `P:\CameraTrapStorage\inbox`、`P:\Applications\camera-trap-manager\storage`；儲存區放在 pCloud API 應用程式的沙盒資料夾內，是為了讓「製作報告」能對原始檔建公開連結，見 docs/deployment-plan.md §3.3），檔案就實際存在 pCloud，程式完全不需要 pCloud API 登入。同一個磁碟上搬進儲存區是改名，實測 3 個檔案 257 MB 約 3 秒、修改時間保留。限制：worker 與 API 必須跑在裝了 pCloud Drive 的電腦上，Drive 要開著；冷檔案（不在本機快取）的讀取速度與大量檔案的表現尚未驗證。換 `STORAGE_DIR` 時，既有檔案要自己整個複製過去（資料庫記的是相對路徑，結構不變）。
 
 ## 匯入功能的權限與公開機台
 

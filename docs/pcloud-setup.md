@@ -1,6 +1,6 @@
 # pCloud 開發者 App 申請與 P0 驗證
 
-> **狀態（2026-11-30）：目前不使用。** 檔案走 pCloud Drive（`P:`），程式不呼叫 pCloud API、不需要 token；這份只在要做 API 版 `PCloudStorage`（worker／API 跑在沒有 Drive 的機器上）時才需要。OAuth App 申請一直 pending，兩步驟驗證的帳號用帳號密碼登入 API 也行不通（§2b 有完整記錄）。公開機台的讀取方式另有評估，見 [split-architecture.md](split-architecture.md)（rclone 唯讀掛載、第二帳號唯讀分享）。
+> **狀態（2026-12-10 更新）：OAuth App 已核准並在使用，但只用於「製作報告」的公開連結。** 應用程式存取類型是 Specific folder only（沙盒 `P:\Applications\camera-trap-manager\`），`STORAGE_DIR` 因此放在沙盒內，`PCLOUD_STORAGE_PATH=/storage`；取得 token：`pnpm p0:pcloud auth`（redirect 為 `http://localhost:8765/callback`）。儲存與匯入仍走 pCloud Drive（`P:`），不呼叫 API；API 版 `PCloudStorage`（worker／API 跑在沒有 Drive 的機器上）仍未做。以下為 2026-11-30 的舊記錄：OAuth App 申請當時一直 pending，兩步驟驗證的帳號用帳號密碼登入 API 也行不通（§2b 有完整記錄）。公開機台的讀取方式另有評估，見 [split-architecture.md](split-architecture.md)（rclone 唯讀掛載、第二帳號唯讀分享）。
 
 以下步驟依 pCloud 官方文件（https://docs.pcloud.com/）整理；介面文字可能略有出入，以實際畫面為準。
 

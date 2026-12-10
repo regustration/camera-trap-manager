@@ -38,11 +38,11 @@ apps/worker     背景作業（資料庫佇列）：縮圖、720p 瀏覽版、�
 packages/core   純邏輯，不碰資料庫：時間模型、事件分組、燒錄資訊條解析、Camtrap DP、統計、ffmpeg 參數
 packages/services 匯入、時間重算、事件分組、收件匣與匯入反壓、匯入功能的開關與公開機台保險（api 與 worker 共用，要讀寫資料庫）
 packages/db     Prisma schema 與 migration
-packages/pcloud pCloud client 與驗證腳本（尚未對真實 pCloud 跑過）
+packages/pcloud pCloud client 與驗證腳本（2026-12-10 起用於製作報告的公開連結，已對真實 pCloud 跑過）
 scripts/        資料庫備份、驗證、還原（db-backup.ts）
 ```
 
-- **儲存**：有 `Storage` 介面；目前只實作「本機資料夾」，位置由 `STORAGE_DIR` 決定（沒設就是 `.storage/`）。2026-11-29 起這台機器把它設在 pCloud Drive 的磁碟上（`P:\CameraTrapStorage\storage`），所以檔案實際在 pCloud，但程式不呼叫 pCloud API、不需要 token。資料庫欄位 `Media.pcloudPath` 是歷史名稱，**實際存的是儲存鍵**（`originals/xx/<id>.ext`），不是 pCloud 上的路徑；不論儲存換成什麼，它都是同一個意思。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
+- **儲存**：有 `Storage` 介面；目前只實作「本機資料夾」，位置由 `STORAGE_DIR` 決定（沒設就是 `.storage/`）。2026-11-29 起這台機器把它設在 pCloud Drive 的磁碟上（2026-12-10 起為 `P:\Applications\camera-trap-manager\storage`，搬進 pCloud API 應用程式的沙盒資料夾，好讓「製作報告」能建公開連結），所以檔案實際在 pCloud；儲存本身不呼叫 pCloud API，只有製作報告發佈時才用 token。資料庫欄位 `Media.pcloudPath` 是歷史名稱，**實際存的是儲存鍵**（`originals/xx/<id>.ext`），不是 pCloud 上的路徑；不論儲存換成什麼，它都是同一個意思。路徑只用 id（`originals/xx/<id>.ext`），**不含時間**，所以校正時間永遠只改資料庫。
 - **時間**：相機時間是無時區的「牆上時鐘」，原樣存在 `cameraTimeRaw`；真實時間 `takenAt` 由布設時區加校正偏移推算。原始時間永遠不被改動。
 - **縮圖在資料庫**（2026-11-30）：縮圖位元組存在資料表 `MediaThumbnail`，不放儲存區；API 回傳時帶 ETag。原因：搜尋頁一次要 48 張，逐張從遠端儲存讀會突然變慢。縮圖可由原檔重建，`db:backup` 預設不含它的內容。是否有縮圖就看那一列在不在。
 - **背景作業**：用 PostgreSQL 的 `FOR UPDATE SKIP LOCKED` 當佇列，可多個 worker 並行；失敗重試 3 次、當機的作業 30 分鐘後自動重排。
@@ -124,7 +124,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 |---|---|
 | **pCloud 儲存 API 版（P0）** | **優先順序已降低**：目前檔案已透過 pCloud Drive 存在 pCloud（見下列「pCloud Drive 當儲存」）。API 版只有在 API／worker 要跑在**沒有 pCloud Drive 的機器**（例如一般 Linux 伺服器）時才需要。阻塞於 App 審核（已申請，一直 pending；帳號密碼備案因兩步驟驗證行不通，細節見 [pcloud-setup.md](pcloud-setup.md)）。審核通過後：填 `.env` → `pnpm p0:pcloud auth` → `run` → `clean` 驗證 → 再實作 `PCloudStorage`。實作時要注意：ffmpeg／ffprobe 目前靠 `Storage.localPath` 就地讀檔（`runner.ts`），API 版沒有本機路徑，worker 必須先下載到暫存目錄再處理 |
 | **備份的最後一哩** | 功能都做好了，但**從來沒有真的跑過排程**：目前沒有任何備份檔（`backups/` 不存在）。資料庫在本機 Docker，標記與校正只在那裡，所以**資料庫備份最急**（體積很小，`pnpm db:backup --dir` 可直接指到 P: 或另一顆硬碟）。要做的是指定另一顆硬碟／NAS、用工作排程器定期執行 `pnpm db:backup` 與 `pnpm cli backup-videos`，並每月跑一次 `verify`。在這之前，資料實際上仍然只有一份。另外：網頁上沒有「還有多少檔案待備份」的總覽，影片還原沒有專用指令（手動放回 `originals/`） |
-| **R2 瀏覽版與分析報告（規劃中）** | **2026-12-02 規劃完成，使用者決定先不排工。** 階段：S0 驗證（R2 預簽網址能否 Range 拖曳、唯讀 token、長影片期間網址到期；需要你建立 Cloudflare 帳號）→ S1 瀏覽版進 R2（單機階段也能做）→ S2 報告（快照、HTML、分享 token 與撤銷）→ S3 上雲 → S4 選配。已決定：公開平台只給瀏覽版；資料庫放雲端、匯入機台走 Tailscale、先做 scanner 批次更新；報告可給外部讀者、不做遮罩版；縮圖先留資料庫。未決定：AWS 或 GCP。細節見 [deployment-plan.md](deployment-plan.md) |
+| **R2 瀏覽版與分析報告（規劃中）** | **2026-12-10 更新：分析報告已改以 Notion 實作（「製作報告」，本機限定，見 deployment-plan.md §3.3），pCloud API 審核已通過，已在真實 Notion／pCloud 帳號上發佈測試過（使用者確認）。**下列為原規劃： **2026-12-02 規劃完成，使用者決定先不排工。** 階段：S0 驗證（R2 預簽網址能否 Range 拖曳、唯讀 token、長影片期間網址到期；需要你建立 Cloudflare 帳號）→ S1 瀏覽版進 R2（單機階段也能做）→ S2 報告（快照、HTML、分享 token 與撤銷）→ S3 上雲 → S4 選配。已決定：公開平台只給瀏覽版；資料庫放雲端、匯入機台走 Tailscale、先做 scanner 批次更新；報告可給外部讀者、不做遮罩版；縮圖先留資料庫。未決定：AWS 或 GCP。細節見 [deployment-plan.md](deployment-plan.md) |
 | **拆開部署（公開機台＋匯入機台）** | **2026-12-02 方向修訂**：公開平台不再直接讀 pCloud，改走 R2（見上一列與 [deployment-plan.md](deployment-plan.md)）；下面關於 rclone 掛載與第二帳號唯讀分享的內容降為備案。**決定延後**，先走單機。已驗證：E0（條款）、E1（rclone 唯讀掛載）、E2（播放與縮圖，縮圖因而改存資料庫）、E4（Drive 上傳行為）。**未做**：資料庫連線方式（E6 評估完、實測延後）、第二帳號唯讀分享（E7 實測延後）、`STORAGE_DIR` 啟動檢查、公開平台讀不到未同步檔案時回「同步中」、scanner 交易改批次更新。清單見 [split-architecture.md §11](split-architecture.md) |
 | **監控與告警** | 沒有健康檢查端點以外的監控；worker 當機、磁碟快滿、作業失敗堆積都沒有通知（`pnpm cli jobs` 可手動看） |
 | **部署** | 沒有正式部署設定。README 有 HTTPS（`COOKIE_SECURE=true`）與反向代理注意事項，但沒有實際部署過 |
@@ -207,7 +207,7 @@ scripts/        資料庫備份、驗證、還原（db-backup.ts）
 - **版本控制**：`main` 已推到 GitHub（`regustration/camera-trap-manager`，2026-11-30，追蹤 `origin/main`）；之後的提交要自己 `git push`。注意：這只備份程式碼，資料庫與影片不在裡面。
 - **資料庫 migration**：16 個（最新是 `cloud_sync`；2026-11-30 新增 `media_thumbnail`、`drop_thumb_path`、`cloud_sync`）。
 - **開發資料庫 `ctm`**：1 個使用者（`dev@example.com`，系統管理員，已設定密碼）、1 個專案、1 個布設、5 支真實樣本影片與 5 個事件，**0 筆標記**。縮圖（在資料庫）、瀏覽版、燒錄資訊都已處理完。
-- **檔案位置**：`.env` 的 `STORAGE_DIR` 與 `INBOX_DIR` 都在 `P:\CameraTrapStorage`（pCloud Drive）；`PCLOUD_CACHE_DIR=D:\.pcloud`（Drive 的快取已從 C: 搬到 D:）。原本的 `app/.storage` 已在確認 P: 上的複本逐檔相同後刪除。注意：雲端同步不等於備份，誤刪或損毀會跟著同步；pCloud 有沒有版本回復請查你的方案。
+- **檔案位置**：`.env` 的 `STORAGE_DIR` 在 `P:\Applications\camera-trap-manager\storage`、`INBOX_DIR` 在 `P:\CameraTrapStorage\inbox`（都在 pCloud Drive；儲存區於 2026-12-10 搬進 pCloud API 應用程式的沙盒資料夾）；`PCLOUD_CACHE_DIR=D:\.pcloud`（Drive 的快取已從 C: 搬到 D:）。原本的 `app/.storage` 已在確認 P: 上的複本逐檔相同後刪除。注意：雲端同步不等於備份，誤刪或損毀會跟著同步；pCloud 有沒有版本回復請查你的方案。
 - **服務**：`docker compose up -d`（PostgreSQL 17，只綁 `127.0.0.1:5432`）；`pnpm dev:api`（3000）、`pnpm dev:web`（5173）、`pnpm worker`（要常駐才會掃描收件匣）。
 - **環境**：Node 24、pnpm 12；ffmpeg／ffprobe 在 PATH；沒有 Python、沒有 NVIDIA GPU。
 

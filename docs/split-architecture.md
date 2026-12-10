@@ -36,7 +36,7 @@
 
 - 公開平台只用 `storage.open(key, range)`：[routes.ts:221-232](../apps/api/src/routes.ts)。所以它只需要**唯讀＋Range**的儲存，不需要完整的 `PCloudStorage`。
 - worker 對沒有 `localPath` 的儲存已有「下載到暫存再處理」的後備：[runner.ts:118](../apps/worker/src/runner.ts)。
-- 儲存鍵只含 id，兩邊對應同一個 pCloud 資料夾（`/CameraTrapStorage/storage/originals/xx/<id>.ext`）。
+- 儲存鍵只含 id，兩邊對應同一個 pCloud 資料夾（原為 `/CameraTrapStorage/storage/originals/xx/<id>.ext`；2026-12-10 起儲存區搬到 `/Applications/camera-trap-manager/storage/`，以下 rclone 指令的路徑要跟著換，這份備案文件的範例尚未更新）。
 
 ## 3. 已知會擋住的地方（驗證通過後要改程式）
 
