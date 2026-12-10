@@ -165,3 +165,30 @@ export function keyCommand(e: KeyInput): KeyCommand | null {
       return null;
   }
 }
+
+/** The species dropdown's "type a new one" value. */
+export const NEW_SPECIES = "__new";
+
+/** The non-animal tags that have a one-key shortcut. Animals are picked from the dropdown instead. */
+export const QUICK_TYPES = [
+  { type: "blank", key: "B" },
+  { type: "human", key: "H" },
+  { type: "vehicle", key: "V" },
+  { type: "unknown", key: "X" },
+] as const;
+
+/** A blank shot next to anything already recorded contradicts itself, so the shortcut refuses. */
+export const quickBlocked = (type: ObservationType, tagged: boolean) => type === "blank" && tagged;
+
+/** What the tag form hands over when it is submitted. */
+export interface TagFormValues {
+  type: ObservationType;
+  speciesId: string;
+  newCommonName: string;
+  newScientificName: string;
+  count: number | null;
+  lifeStage: string;
+  sex: string;
+  behavior: string;
+  comments: string;
+}

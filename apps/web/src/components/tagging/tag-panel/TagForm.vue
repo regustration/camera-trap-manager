@@ -1,0 +1,192 @@
+<script setup lang="ts">
+// The full tagging form (species, count, age, sex, notes…). It only holds the form's own state; saving is the
+// parent's job: it gets the values through `submit` and calls `reset()` once they are stored.
+import { computed, nextTick, reactive, ref } from "vue";
+import type { Observation, ObservationType, Species } from "@/api";
+import SpeciesCombobox from "@/components/species/SpeciesCombobox.vue";
+import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL } from "@/lib/format";
+import { NEW_SPECIES, type TagFormValues } from "@/lib/tagging/tagging";
+
+defineProps<{
+  species: Species[];
+  projectId: string;
+  busy: boolean;
+  error: string | null;
+  /** An existing observation is being edited (instead of adding a new one). */
+  editing: boolean;
+}>();
+const emit = defineEmits<{
+  submit: [values: TagFormValues];
+  /** Leave edit mode. */
+  cancel: [];
+  /** A species was created from the dropdown: reload. */
+  changed: [];
+}>();
+
+const TYPES: ObservationType[] = ["animal", "blank", "human", "vehicle", "unknown", "unclassified"];
+
+const blankForm = (): TagFormValues => ({
+  type: "animal",
+  speciesId: "",
+  newCommonName: "",
+  newScientificName: "",
+  count: 1,
+  lifeStage: "",
+  sex: "",
+  behavior: "",
+  comments: "",
+});
+const form = reactive(blankForm());
+
+const isAnimal = computed(() => form.type === "animal");
+const canSave = computed(() => {
+  if (!isAnimal.value) return true;
+  return form.speciesId === NEW_SPECIES ? form.newCommonName.trim() !== "" : form.speciesId !== "";
+});
+
+const saveBtn = ref<HTMLButtonElement | null>(null);
+const formEl = ref<HTMLFormElement | null>(null);
+/** After a species is chosen, Enter or Space on the focused button adds the tag. */
+const focusSave = () => nextTick(() => saveBtn.value?.focus());
+
+function reset() {
+  Object.assign(form, blankForm());
+}
+function load(o: Observation) {
+  Object.assign(form, {
+    type: o.type,
+    speciesId: o.speciesId ?? "",
+    newCommonName: "",
+    newScientificName: "",
+    count: o.count ?? 1,
+    lifeStage: o.lifeStage ?? "",
+    sex: o.sex ?? "",
+    behavior: o.behavior ?? "",
+    comments: o.comments ?? "",
+  });
+  void nextTick(() => formEl.value?.scrollIntoView({ block: "nearest", behavior: "smooth" })); // the list is below the form
+}
+defineExpose({ reset, load });
+</script>
+
+<template lang="pug">
+  form.card(ref="formEl" aria-label="新增標記" @submit.prevent="emit('submit', { ...form })")
+    h3 {{ editing ? "編輯標記" : "標記" }}
+    .top
+      label.type
+        | 類型
+        select(v-model="form.type")
+          option(v-for="t in TYPES" :key="t" :value="t") {{ OBS_TYPE_LABEL[t] }}
+      .species-field(v-if="isAnimal")
+        label(for="species-pick") 物種
+        SpeciesCombobox#species-pick(
+          v-model="form.speciesId"
+          :species="species"
+          :project-id="projectId"
+          :manual-value="NEW_SPECIES"
+          @created="emit('changed')"
+          @manual="(text) => (form.newCommonName = text)"
+          @picked="focusSave"
+        )
+    .top(v-if="isAnimal && form.speciesId === NEW_SPECIES")
+      label.grow
+        | 中文名稱
+        input(v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌")
+      label.grow
+        | 學名
+        input(v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要")
+    .three(v-if="isAnimal")
+      label
+        | 數量
+        input(v-model.number="form.count" type="number" min="1" max="9999" step="1")
+      label
+        | 年齡階段
+        select(v-model="form.lifeStage")
+          option(value="") 未記錄
+          option(v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k") {{ label }}
+      label
+        | 性別
+        select(v-model="form.sex")
+          option(value="") 未記錄
+          option(v-for="(label, k) in SEX_LABEL" :key="k" :value="k") {{ label }}
+    details.more(:open="!!(form.behavior || form.comments)")
+      summary 行為、這筆標記的備註
+      .top
+        label.grow(v-if="isAnimal")
+          | 行為
+          input(v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走")
+        label.grow
+          | 備註
+          input(v-model="form.comments" type="text" maxlength="1000")
+    p.err(v-if="error" role="alert") {{ error }}
+    .actions
+      button.primary(ref="saveBtn" type="submit" :disabled="busy || !canSave") {{ editing ? "儲存變更" : "加入標記" }}
+      button(v-if="editing" type="button" @click="emit('cancel')") 取消編輯
+</template>
+
+<style scoped>
+h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+.card {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 12px;
+}
+.top {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  align-items: flex-start;
+}
+.top .type {
+  flex: 0 0 7.5rem;
+}
+.top .grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.three {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+label input,
+label select {
+  width: 100%;
+}
+.species-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.more {
+  margin-bottom: 10px;
+}
+.more summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.err {
+  color: var(--danger);
+  margin: 0 0 8px;
+}
+</style>

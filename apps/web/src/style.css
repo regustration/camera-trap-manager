@@ -159,3 +159,31 @@ select {
   color: var(--corrected);
   background: var(--corrected-bg);
 }
+
+/* Key caps after helplogger.blogspot.com: a 1px border plus two stacked shadow rings that read as the thickness of a
+   key (the original greys are mixed from the theme colours so it also works in dark mode). Kept square, glyph centred. */
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  margin: 1px 5px 4px 2px;
+  vertical-align: middle;
+  font: inherit;
+  font-size: 0.8em;
+  line-height: 1;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid gray;
+  border-radius: 3px;
+  box-shadow:
+    1px 0 1px 0 color-mix(in srgb, var(--text) 35%, transparent),
+    0 2px 0 2px color-mix(in srgb, var(--text) 22%, var(--surface)),
+    0 2px 0 3px color-mix(in srgb, var(--text) 50%, var(--surface));
+}
+kbd.wide {
+  width: auto;
+  padding: 0 0.6em;
+}
