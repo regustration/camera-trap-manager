@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A year of days as a grid of squares, darker = busier (like the contribution graph on GitHub).
 import { computed } from "vue";
-import { buildCalendar, level } from "@/calendar";
+import { buildCalendar, level } from "@/lib/project/calendar";
 
 const props = defineProps<{
   counts: Record<string, number>;

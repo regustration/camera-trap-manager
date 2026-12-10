@@ -16,7 +16,7 @@ import {
   formatWall,
   parseIssues,
   wallFromInput,
-} from "../src/format.ts";
+} from "@/lib/format";
 
 describe("format", () => {
   it("formatWall reads fields literally", () => {
@@ -110,7 +110,7 @@ describe("format", () => {
   });
 });
 
-import { describeOverlay, overlayMismatches } from "../src/format";
+import { describeOverlay, overlayMismatches } from "@/lib/format";
 
 const ov = (over: object = {}) => ({
   read: true,
@@ -147,7 +147,7 @@ describe("overlayMismatches", () => {
   });
 });
 
-import { eventSummary } from "../src/format";
+import { eventSummary } from "@/lib/format";
 
 describe("eventSummary", () => {
   it("splits the start into date and time in the deployment's timezone", () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { api, type PlayableMedia } from "@/api";
-import { formatBytes } from "@/format";
+import { formatBytes } from "@/lib/format";
 
 const props = defineProps<{ media: PlayableMedia }>();
 const emit = defineEmits<{ close: [] }>();

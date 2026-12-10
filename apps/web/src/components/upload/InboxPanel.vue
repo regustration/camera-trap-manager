@@ -3,9 +3,9 @@
 // after that the worker imports it. See docs/inbox-design.md.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "@/api";
-import { ago } from "@/calendar";
-import { formatBytes } from "@/format";
-import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "@/inbox";
+import { ago } from "@/lib/project/calendar";
+import { formatBytes } from "@/lib/format";
+import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "@/lib/upload/inbox";
 
 const props = defineProps<{
   projectId: string;

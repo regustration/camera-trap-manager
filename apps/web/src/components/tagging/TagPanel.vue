@@ -4,9 +4,9 @@ import { api, type EventRow, type Observation, type ObservationType, type Specie
 import SpeciesCombobox from "@/components/species/SpeciesCombobox.vue";
 import StarRating from "@/components/shared/StarRating.vue";
 import PlayerControls from "./PlayerControls.vue";
-import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstantRange } from "@/format";
-import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "@/player";
-import { isTagged, keyCommand, rareSpeciesOn } from "@/tagging";
+import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstantRange } from "@/lib/format";
+import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "@/lib/tagging/player";
+import { isTagged, keyCommand, rareSpeciesOn } from "@/lib/tagging/tagging";
 
 const props = defineProps<{
   event: EventRow;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Species, TaxonHit } from "./api";
-import { alreadyInProject, filterProjectSpecies, matchedAlias, mergeOptions, moveActive } from "./speciesPick";
+import type { Species, TaxonHit } from "@/api";
+import { alreadyInProject, filterProjectSpecies, matchedAlias, mergeOptions, moveActive } from "@/lib/species/speciesPick";
 
 const sp = (over: Partial<Species>): Species => ({ id: "s", commonName: "山羌", scientificName: "Muntiacus reevesi", rare: false, usageCount: 0, ...over });
 const hit = (over: Partial<TaxonHit>): TaxonHit => ({

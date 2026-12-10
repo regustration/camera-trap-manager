@@ -1,6 +1,6 @@
 // Searching the species reference list while typing: waits for a pause, drops answers that arrive late.
 import { onBeforeUnmount, ref } from "vue";
-import { api, type TaxonHit } from "./api";
+import { api, type TaxonHit } from "@/api";
 
 const DEBOUNCE_MS = 180;
 

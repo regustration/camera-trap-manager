@@ -3,7 +3,7 @@
 // (speed and which copy to play), fullscreen, and a screenshot mode (frame stepping + save). It only drives the <video>
 // it is given; the keyboard shortcuts stay in the panel.
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { RATES, formatClock, formatClockMs } from "@/player";
+import { RATES, formatClock, formatClockMs } from "@/lib/tagging/player";
 
 const props = defineProps<{
   video: HTMLVideoElement | null;

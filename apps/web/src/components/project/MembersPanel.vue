@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { api, type Member, type Role } from "@/api";
-import { ROLE_LABEL } from "@/format";
+import { ROLE_LABEL } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; projectName: string; currentUserId: string }>();
 const emit = defineEmits<{ close: [] }>();

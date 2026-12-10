@@ -12,7 +12,7 @@ import {
   type PlayableMedia,
   type ProjectBatch,
   type Species,
-} from "./api";
+} from "@/api";
 import AccountPanel from "@/components/layout/AccountPanel.vue";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
@@ -38,9 +38,9 @@ import TagPanel from "@/components/tagging/TagPanel.vue";
 import UploadPanel from "@/components/upload/UploadPanel.vue";
 import UsersPanel from "@/components/project/UsersPanel.vue";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
-import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "./format";
-import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, validBatchId } from "./batches";
-import { neighbour, nextUntagged, nextUntaggedInBatch } from "./tagging";
+import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "@/lib/format";
+import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, validBatchId } from "@/lib/batches";
+import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
 const FILTERS: Array<{ key: Filter; label: string }> = [

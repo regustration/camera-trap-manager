@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RATES, chooseSource, clipLabel, estimateFps, formatClock, formatClockMs, nextClip, snapshotName, stepRate, stepTime } from "../src/player";
+import { RATES, chooseSource, clipLabel, estimateFps, formatClock, formatClockMs, nextClip, snapshotName, stepRate, stepTime } from "@/lib/tagging/player";
 
 describe("stepRate", () => {
   it("moves through the presets and stops at the ends", () => {

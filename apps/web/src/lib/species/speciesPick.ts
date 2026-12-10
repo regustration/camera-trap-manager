@@ -1,6 +1,6 @@
 // What the species picker lists while you type: the project's own species first, then entries of the reference list
 // that the project does not have yet. Pure, so the ordering and the de-duplication can be tested.
-import type { Species, TaxonHit } from "./api";
+import type { Species, TaxonHit } from "@/api";
 
 export type PickOption = { kind: "project"; species: Species } | { kind: "catalog"; taxon: TaxonHit };
 

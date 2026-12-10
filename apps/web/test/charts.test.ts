@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hourLabel, monthLabel, niceScale, tickText } from "../src/charts";
+import { hourLabel, monthLabel, niceScale, tickText } from "@/lib/analysis/charts";
 
 describe("niceScale", () => {
   it("rounds the top up to a clean number and spaces the ticks evenly", () => {

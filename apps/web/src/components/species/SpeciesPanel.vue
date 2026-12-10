@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { api, type Species, type TaxonHit } from "@/api";
-import { alreadyInProject, matchedAlias } from "@/speciesPick";
+import { alreadyInProject, matchedAlias } from "@/lib/species/speciesPick";
 import SpeciesLinkEditor from "./SpeciesLinkEditor.vue";
-import { catalogSize, useTaxaSearch } from "@/useTaxaSearch";
+import { catalogSize, useTaxaSearch } from "@/lib/species/useTaxaSearch";
 
 const props = defineProps<{ projectId: string; projectName: string; species: Species[]; canEdit: boolean }>();
 const emit = defineEmits<{ close: []; changed: [] }>();

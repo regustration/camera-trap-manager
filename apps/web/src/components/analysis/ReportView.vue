@@ -3,7 +3,7 @@
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
 import { computed, onMounted, reactive, ref } from "vue";
 import { ApiError, api, type ReportCandidate, type ReportDetail, type ReportSummary } from "@/api";
-import { formatBytes } from "@/format";
+import { formatBytes } from "@/lib/format";
 import StarRating from "@/components/shared/StarRating.vue";
 
 const props = defineProps<{ projectId: string; isAdmin: boolean }>();

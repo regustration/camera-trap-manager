@@ -3,8 +3,8 @@
 // Presentational only: App.vue owns the state and reacts to the events.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { DeploymentSummary, MeResponse, ProjectBatch } from "@/api";
-import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/batches";
-import { ROLE_LABEL } from "@/format";
+import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/lib/batches";
+import { ROLE_LABEL } from "@/lib/format";
 
 const batchOption = (b: ProjectBatch) =>
   `${batchTitle(b)}${b.curation === "IN_PROGRESS" ? "" : `（${CURATION_LABEL[b.curation]}）`}${b.untaggedEventCount ? ` · 待標 ${b.untaggedEventCount}` : ""}`;

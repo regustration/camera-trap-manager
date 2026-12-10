@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Curation, EventRow, ProjectBatch } from "../src/api";
-import { ALL_BATCHES, batchesOf, defaultBatchId, lockedBatchIds, progressOf, rangeLabel, retrievalGroups, validBatchId } from "../src/batches";
-import { nextUntaggedInBatch } from "../src/tagging";
+import type { Curation, EventRow, ProjectBatch } from "@/api";
+import { ALL_BATCHES, batchesOf, defaultBatchId, lockedBatchIds, progressOf, rangeLabel, retrievalGroups, validBatchId } from "@/lib/batches";
+import { nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 const b = (id: string, deploymentId: string, retrievedOn: string | null, curation: Curation = "IN_PROGRESS", camera = "cam"): ProjectBatch => ({
   id,

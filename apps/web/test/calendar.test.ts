@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, ago, buildCalendar, level, progressPct } from "./calendar";
+import { addDays, ago, buildCalendar, level, progressPct } from "@/lib/project/calendar";
 
 describe("buildCalendar", () => {
   it("lays days out in week columns, Sunday first, padding the first column", () => {

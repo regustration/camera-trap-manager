@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { syncNote } from "../src/inbox";
+import { syncNote } from "@/lib/upload/inbox";
 
 describe("syncNote", () => {
   const now = Date.parse("2026-11-30T10:00:00Z");

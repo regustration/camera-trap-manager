@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { ApiError, api } from "@/api";
-import { formatBytes } from "@/format";
-import { today } from "@/inbox";
-import { type Picked, byShotOrder, formatEta, pickFiles } from "@/upload";
+import { formatBytes } from "@/lib/format";
+import { today } from "@/lib/upload/inbox";
+import { type Picked, byShotOrder, formatEta, pickFiles } from "@/lib/upload/upload";
 
 const props = defineProps<{ deploymentId: string; deploymentLabel: string }>();
 const emit = defineEmits<{ close: []; changed: [] }>();

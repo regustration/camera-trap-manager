@@ -1,4 +1,4 @@
-import type { OverlayInfo } from "./api";
+import type { OverlayInfo } from "@/api";
 // Display helpers. Two kinds of times exist and must not be mixed up:
 //   wall clock  = what the camera recorded; carried as an ISO string whose fields are read as-is
 //   instant     = the real moment (takenAt); shown in the deployment's timezone

@@ -1,5 +1,5 @@
 // Pure helpers for fast tagging: which event comes next, what a key press means.
-import type { EventRow, ObservationType, Species } from "./api";
+import type { EventRow, ObservationType, Species } from "@/api";
 
 /** "Tagged" = something other than the "unclassified" placeholder was recorded (same rule as the events tab and the API). */
 export const isTagged = (e: Pick<EventRow, "observations">) => e.observations.some((o) => o.type !== "unclassified");

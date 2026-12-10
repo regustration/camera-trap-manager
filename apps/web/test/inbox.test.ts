@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignHint, defaultDeploymentId, deploymentChoices, fitsDeployment, folderLabel, scannerStale } from "../src/inbox";
+import { assignHint, defaultDeploymentId, deploymentChoices, fitsDeployment, folderLabel, scannerStale } from "@/lib/upload/inbox";
 
 const dep = (id: string, cameraName: string, start: string | null, end: string | null, locationName: string | null = null) => ({
   id,

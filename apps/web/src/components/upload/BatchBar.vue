@@ -4,7 +4,7 @@
 // one place that decides the scope.
 import { computed, ref, watch } from "vue";
 import type { EventRow, ProjectBatch } from "@/api";
-import { CURATION_LABEL, progressOf, rangeLabel } from "@/batches";
+import { CURATION_LABEL, progressOf, rangeLabel } from "@/lib/batches";
 
 export type BatchAction = "complete" | "archive" | "reopen";
 

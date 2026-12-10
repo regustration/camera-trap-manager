@@ -9,7 +9,7 @@ import {
   formatWall,
   isProcessing,
   parseIssues,
-} from "@/format";
+} from "@/lib/format";
 
 defineProps<{
   rows: MediaRow[];

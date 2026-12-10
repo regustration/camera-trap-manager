@@ -2,8 +2,8 @@
 // Home: one card per project, so you can see which ones need attention and which have gone quiet.
 import { computed, onMounted, ref } from "vue";
 import { api, type DashboardOverview } from "@/api";
-import { ago, progressPct } from "@/calendar";
-import { ROLE_LABEL } from "@/format";
+import { ago, progressPct } from "@/lib/project/calendar";
+import { ROLE_LABEL } from "@/lib/format";
 
 defineProps<{ activeProjectId: string }>();
 /** Open a project, on its dashboard (default) or straight into tagging. */

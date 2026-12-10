@@ -2,8 +2,8 @@
 // The project's home: what needs doing, how work is going, and when people last did something.
 import { computed, ref, watch } from "vue";
 import { api, type DayCounts, type ProjectDashboard } from "@/api";
-import { ago, progressPct } from "@/calendar";
-import { formatInstant } from "@/format";
+import { ago, progressPct } from "@/lib/project/calendar";
+import { formatInstant } from "@/lib/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 

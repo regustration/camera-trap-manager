@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byShotOrder, formatEta, pickFiles } from "../src/upload";
+import { byShotOrder, formatEta, pickFiles } from "@/lib/upload/upload";
 
 const file = (name: string, size = 10, lastModified = 1000, rel?: string) => {
   const f = new File([new Uint8Array(size)], name, { lastModified });

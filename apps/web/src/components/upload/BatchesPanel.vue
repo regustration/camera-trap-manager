@@ -4,7 +4,7 @@
 // App.vue, which reloads it after a change (`changed`).
 import { computed, reactive, ref } from "vue";
 import { ApiError, type ProjectBatch, api } from "@/api";
-import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "@/batches";
+import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "@/lib/batches";
 import type { BatchAction } from "./BatchBar.vue";
 
 const props = defineProps<{

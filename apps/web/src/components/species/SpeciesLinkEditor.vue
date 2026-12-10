@@ -3,8 +3,8 @@
 // These are what the Camtrap DP export carries as the taxon identifier.
 import { computed, onMounted, ref } from "vue";
 import { type GbifCandidate, type Species, api } from "@/api";
-import { alreadyInProject } from "@/speciesPick";
-import { useTaxaSearch } from "@/useTaxaSearch";
+import { alreadyInProject } from "@/lib/species/speciesPick";
+import { useTaxaSearch } from "@/lib/species/useTaxaSearch";
 
 const props = defineProps<{ species: Species; all: Species[] }>();
 const emit = defineEmits<{ changed: []; close: [] }>();

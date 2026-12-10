@@ -3,10 +3,10 @@
 // Untagged events sit on the warning colour (no label: the colour is the signal); tagged ones have no background.
 import { computed, nextTick, ref, watch } from "vue";
 import { api, type EventRow, type ProjectBatch } from "@/api";
-import { batchTitle } from "@/batches";
+import { batchTitle } from "@/lib/batches";
 import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
-import { describeObservation, eventSummary, formatDuration } from "@/format";
-import { isTagged } from "@/tagging";
+import { describeObservation, eventSummary, formatDuration } from "@/lib/format";
+import { isTagged } from "@/lib/tagging/tagging";
 
 const props = defineProps<{
   events: EventRow[];

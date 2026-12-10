@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTagged, keyCommand, neighbour, nextUntagged, rareSpeciesOn } from "../src/tagging";
+import { isTagged, keyCommand, neighbour, nextUntagged, rareSpeciesOn } from "@/lib/tagging/tagging";
 
 const ev = (id: string, ...types: string[]) => ({ id, observations: types.map((type) => ({ type })) }) as never as Parameters<typeof isTagged>[0] & { id: string };
 

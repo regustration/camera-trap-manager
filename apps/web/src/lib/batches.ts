@@ -1,6 +1,6 @@
 // Pure helpers for the batch picker: which batches a deployment offers, which one opens by default, how far along it is.
-import type { Curation, EventRow, ProjectBatch } from "./api";
-import { isTagged } from "./tagging";
+import type { Curation, EventRow, ProjectBatch } from "@/api";
+import { isTagged } from "@/lib/tagging/tagging";
 
 export const CURATION_LABEL: Record<Curation, string> = {
   IN_PROGRESS: "整理中",

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type CorrectionInput, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
-import { batchTitle } from "@/batches";
-import { formatInstant, formatOffset, formatWall, wallFromInput } from "@/format";
+import { batchTitle } from "@/lib/batches";
+import { formatInstant, formatOffset, formatWall, wallFromInput } from "@/lib/format";
 
 const props = defineProps<{
   anchor: MediaRow;

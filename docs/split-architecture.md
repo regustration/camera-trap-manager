@@ -581,7 +581,7 @@ E2 顯示縮圖逐張從遠端讀取會有突發的長延遲（一張曾卡 9.3 
 | 開關 | [packages/services/src/features.ts](../packages/services/src/features.ts)：`importFeatures()`（`INBOX_DIR` 有設＝收件匣開；`UPLOAD_ENABLED` 為 `false`／`0`／`off`／`no`＝上傳關）、`publicModeProblems()`、`assertPublicModeSafe()`；api 與 worker 共用 |
 | 後端 | `buildApp(deps, { features })`：關閉的功能**不註冊路由**（404，管理員也一樣）；`features` 沒給時全開（測試與未設定的單機維持原行為）；`apps/api/src/main.ts` 以環境變數決定 |
 | 權限 | `IMPORT_MIN_ROLE = "ADMIN"`（[authz.ts](../apps/api/src/auth/authz.ts)），收件匣的 GET 與指派、網頁上傳的三支路由都用它；編輯者與檢視者 403、非成員 404 |
-| 前端 | `/api/auth/me` 多回 `capabilities: { inbox, upload }`；`canUseImport(role)`（[format.ts](../apps/web/src/format.ts)）；側欄「匯入」「收件匣」與儀表板的「匯入第一批檔案」只在「功能開著且是專案管理員」時顯示，面板本身也有同樣的條件；`InboxResponse.enabled`、`InboxPanel` 的 `canEdit` 與「沒有啟用」的警告已移除 |
+| 前端 | `/api/auth/me` 多回 `capabilities: { inbox, upload }`；`canUseImport(role)`（[format.ts](../apps/web/src/lib/format.ts)）；側欄「匯入」「收件匣」與儀表板的「匯入第一批檔案」只在「功能開著且是專案管理員」時顯示，面板本身也有同樣的條件；`InboxResponse.enabled`、`InboxPanel` 的 `canEdit` 與「沒有啟用」的警告已移除 |
 | 保險 | `PUBLIC_MODE=true` 時 API（`INBOX_DIR` 有設，或上傳沒關）與 worker（`INBOX_DIR` 有設）啟動即丟出例外並結束，列出所有問題 |
 | 測試 | `packages/services/test/features.test.ts`（9 項）；`apps/api/test/import-features.integration.test.ts`（6 項：兩個都關時 5 支路由 404 且沒建立任何批次、`capabilities`、單開一個、不給選項時全開、開著時編輯者與檢視者 403、公開機台的標記與儀表板仍可用）；既有的 upload 與 inbox-api 測試改成管理員並補編輯者 403；`apps/web/test/format.test.ts` 補 `canUseImport` |
 | 驗證 | `pnpm -r typecheck` 全過；services 21、web 81、api 296 項測試全過；手動確認 `PUBLIC_MODE=true` 搭配 `INBOX_DIR` 或不關上傳時，API 與 worker 都以結束碼 1 拒絕啟動 |

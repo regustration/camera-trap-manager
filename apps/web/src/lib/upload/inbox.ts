@@ -1,5 +1,5 @@
 // Inbox page helpers (pure, so they can be tested without a browser).
-import type { DeploymentSummary, InboxBatch } from "./api";
+import type { DeploymentSummary, InboxBatch } from "@/api";
 
 type Span = Pick<DeploymentSummary, "deploymentStart" | "deploymentEnd">;
 
