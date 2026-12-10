@@ -20,6 +20,7 @@ export type PageKey =
   | "search"
   | "stats"
   | "map"
+  | "report"
   | "species"
   | "export"
   | "manage"
@@ -49,6 +50,8 @@ const props = defineProps<{
   canInbox: boolean;
   canUpload: boolean;
   isAdmin: boolean;
+  /** 製作報告: editors and above (the server also refuses anything but this machine). */
+  canReport: boolean;
   /** Small numbers beside an item (e.g. events still to tag). */
   badges: Partial<Record<PageKey, number>>;
 }>();
@@ -73,6 +76,7 @@ const ICONS: Record<string, string[]> = {
   upload: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m17 8-5-5-5 5", "M12 3v12"],
   search: ["M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z", "m21 21-4.3-4.3"],
   stats: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  report: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M8 13h8", "M8 17h5"],
   map: ["M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z", "M9 4v14", "M15 6v14"],
   leaf: ["M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z", "M2 21c0-3 1.9-5.5 6-7"],
   camera: ["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z", "M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
@@ -116,6 +120,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
       { key: "search", label: "搜尋全專案", icon: "search", show: true, needsDeployment: true },
       { key: "stats", label: "統計", icon: "stats", show: true, needsDeployment: true },
       { key: "map", label: "地圖", icon: "map", show: true, needsDeployment: true },
+      { key: "report", label: "製作報告", icon: "report", show: props.canReport },
     ],
   },
   {

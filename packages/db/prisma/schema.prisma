@@ -123,6 +123,7 @@ model Project {
   species     Species[]
   tags        Tag[]
   albums      Album[]
+  reports     Report[]
 }
 
 model ProjectMember {
@@ -318,6 +319,7 @@ model Media {
   albums       AlbumMedia[]
   observations Observation[]
   thumbnail    MediaThumbnail?
+  reportItems  ReportItem[]
 
   @@index([deploymentId, takenAt])
   @@index([takenAt])
@@ -536,4 +538,52 @@ model InboxScan {
   durationMs Int
   fileCount  Int // files seen in the inbox that the scanner considered
   warnings   Json // string[]
+}
+
+enum ReportStatus {
+  DRAFT
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+// A report made on this machine (see docs/deployment-plan.md §3.3): stats snapshot + editable text + featured media,
+// then published to Notion. Originals are shared through pCloud public links, one per ReportItem.
+model Report {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  projectId    String       @db.Uuid
+  title        String
+  periodFrom   String? // "YYYY-MM-DD", local days like the stats endpoint
+  periodTo     String?
+  snapshot     Json // ProjectStats as computed when the draft was made
+  bodyText     String
+  status       ReportStatus @default(DRAFT)
+  error        String?
+  notionPageId String?
+  notionUrl    String?
+  createdById  String?      @db.Uuid
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @default(now()) @updatedAt
+  publishedAt  DateTime?
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items        ReportItem[]
+
+  @@index([projectId, createdAt])
+}
+
+model ReportItem {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  reportId       String  @db.Uuid
+  mediaId        String  @db.Uuid
+  speciesId      String? @db.Uuid // null = shown under "未指定物種"
+  sortOrder      Int     @default(0)
+  // Filled while publishing; each step is skipped when its value is already there (a retry resumes).
+  shareUrl       String?
+  pcloudLinkId   BigInt?
+  notionUploadId String?
+  report         Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  media          Media   @relation(fields: [mediaId], references: [id])
+
+  @@unique([reportId, mediaId])
+  @@index([reportId, sortOrder])
 }

@@ -193,6 +193,9 @@ importers:
       '@ctm/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ctm/pcloud':
+        specifier: workspace:*
+        version: link:../../packages/pcloud
       '@ctm/services':
         specifier: workspace:*
         version: link:../../packages/services

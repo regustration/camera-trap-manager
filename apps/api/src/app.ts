@@ -4,6 +4,7 @@ import { ALL_FEATURES, type ImportFeatures } from "@ctm/services";
 import Fastify from "fastify";
 import { authPlugin } from "./auth/plugin.ts";
 import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
+import { type ReportDeps, registerReportRoutes } from "./routes-report.ts";
 import { registerExportRoutes } from "./routes-export.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
 import { registerProjectRoutes } from "./routes-projects.ts";
@@ -25,6 +26,8 @@ export interface AppDeps {
   storage: Storage;
   /** GET a JSON document from a public API (GBIF). Tests pass a fake; the default does the real request. */
   fetchJson?: (url: string) => Promise<unknown>;
+  /** Report publishing (Notion + pCloud). Left out = the report routes do not exist (404): a public server never gets it. */
+  reports?: ReportDeps;
 }
 
 export interface AppOptions extends AuthRouteOptions {
@@ -89,6 +92,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);
     registerSpeciesLinkRoutes(app, deps.prisma, deps.fetchJson);
+    if (deps.reports) registerReportRoutes(app, deps.prisma, deps.reports);
   }
   return app;
 }

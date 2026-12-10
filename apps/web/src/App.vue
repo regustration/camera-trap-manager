@@ -31,6 +31,7 @@ import ProjectDashboard from "./components/ProjectDashboard.vue";
 import SearchView from "./components/SearchView.vue";
 import StatsView from "./components/StatsView.vue";
 import ProjectsPanel from "./components/ProjectsPanel.vue";
+import ReportView from "./components/ReportView.vue";
 import Sidebar, { type PageKey } from "./components/Sidebar.vue";
 import SpeciesPanel from "./components/SpeciesPanel.vue";
 import TagPanel from "./components/TagPanel.vue";
@@ -50,7 +51,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "NAME_MISMATCH", label: "相機名稱不符" },
 ];
 
-type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map";
+type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
 type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | null;
 
 const me = ref<MeResponse | null>(null);
@@ -537,7 +538,7 @@ async function logout() {
 }
 
 // ---- navigation: one "page" at a time. A view (files, events…) or a panel (upload, species…) fills the content area.
-const VIEWS: PageKey[] = ["overview", "dashboard", "files", "events", "search", "stats", "map"];
+const VIEWS: PageKey[] = ["overview", "dashboard", "files", "events", "search", "stats", "map", "report"];
 const PAGE_TITLE: Record<PageKey, string> = {
   overview: "所有專案",
   dashboard: "專案儀表板",
@@ -549,6 +550,7 @@ const PAGE_TITLE: Record<PageKey, string> = {
   search: "搜尋全專案",
   stats: "統計",
   map: "地圖",
+  report: "製作報告",
   species: "物種清單",
   export: "匯出",
   manage: "相機與布設",
@@ -682,6 +684,7 @@ function openDeployment(id: string) {
       :can-inbox="canInbox"
       :can-upload="canUpload"
       :is-admin="isAdmin"
+      :can-report="canEdit"
       :badges="navBadges"
       @go="go"
       @switch-project="switchProject"
@@ -867,6 +870,13 @@ function openDeployment(id: string) {
           :key="current.projectId"
           :project-id="current.projectId"
           :deployments="projectDeployments"
+        />
+
+        <ReportView
+          v-else-if="view === 'report'"
+          :key="current.projectId"
+          :project-id="current.projectId"
+          :is-admin="isAdmin"
         />
 
         <MapView

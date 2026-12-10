@@ -1,0 +1,392 @@
+// "製作報告": build a report on this machine, edit it, then publish it to Notion.
+//
+//   POST /api/projects/:id/reports   draft: stats snapshot + text + the best-rated media of each species
+//   GET/PATCH /api/reports/:id       read / edit title and text
+//   PUT /api/reports/:id/items       replace the featured media
+//   POST /api/reports/:id/publish    pCloud public links for the originals -> upload thumbnails and charts -> Notion page
+//   POST /api/reports/:id/unshare    revoke the pCloud links (the Notion page then has dead download links)
+//
+// Local only: these routes are not registered on a public server (PUBLIC_MODE), and every handler also refuses a
+// request that does not come from the loopback address. Publishing needs ADMIN because it shares original files.
+import {
+  DEFAULT_INDEPENDENCE_MIN,
+  type FeaturedCandidate,
+  type ProjectStats,
+  buildNotionBlocks,
+  buildReportText,
+  defaultReportTitle,
+  pickFeatured,
+  reportCharts,
+} from "@ctm/core";
+import type { Prisma, PrismaClient } from "@ctm/db";
+import type { NotionPublisher } from "@ctm/services";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+import { dayParam, dayStart, nextDay } from "./dates.ts";
+import { loadProjectStats } from "./routes-stats.ts";
+import type { ShareProvider } from "./services/report-share.ts";
+
+export interface ReportDeps {
+  /** null = Notion is not configured (NOTION_TOKEN / NOTION_PARENT_PAGE_ID): drafts work, publishing answers 503. */
+  notion: NotionPublisher | null;
+  /** null = pCloud sharing is not configured (PCLOUD_ACCESS_TOKEN / PCLOUD_STORAGE_PATH). */
+  share: ShareProvider | null;
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+export const isLoopback = (ip: string | undefined) => !!ip && LOOPBACK.has(ip);
+
+const createBody = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  from: dayParam.optional(),
+  to: dayParam.optional(),
+  perSpecies: z.number().int().min(1).max(10).default(3),
+});
+const patchBody = z.object({ title: z.string().trim().min(1).max(200).optional(), bodyText: z.string().max(20_000).optional() });
+const itemsBody = z.object({
+  items: z.array(z.object({ mediaId: z.uuid(), speciesId: z.uuid().nullable() })).max(200),
+});
+
+const EDITABLE = ["DRAFT", "FAILED"];
+
+export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient, deps: ReportDeps) {
+  /** Refuses anything not from this machine. Returns true when the request may go on. */
+  const local = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (isLoopback(req.ip)) return true;
+    void reply.code(403).send({ error: "local_only", message: "製作報告只能在本機操作" });
+    return false;
+  };
+
+  /** Rated, undeleted media of the project, one candidate per (media, species), restricted to the period. */
+  async function candidatesOf(projectId: string, from?: string | null, to?: string | null): Promise<FeaturedCandidate[]> {
+    const rows = await prisma.media.findMany({
+      where: { deletedAt: null, rating: { not: null }, deployment: { projectId } },
+      select: {
+        id: true,
+        rating: true,
+        takenAt: true,
+        deployment: { select: { timezone: true } },
+        observations: { select: { observationType: true, speciesId: true } },
+        event: { select: { observations: { select: { observationType: true, speciesId: true } } } },
+      },
+    });
+    const out: FeaturedCandidate[] = [];
+    for (const m of rows) {
+      const tz = m.deployment.timezone;
+      if (from && m.takenAt < dayStart(from, tz)) continue;
+      if (to && m.takenAt >= dayStart(nextDay(to), tz)) continue;
+      // Observations on the file itself win; otherwise the ones of its event.
+      const obs = (m.observations.length ? m.observations : (m.event?.observations ?? [])).filter((o) => o.observationType === "animal");
+      for (const sid of new Set(obs.map((o) => o.speciesId))) {
+        out.push({ mediaId: m.id, speciesId: sid, rating: m.rating, takenAt: m.takenAt });
+      }
+    }
+    return out;
+  }
+
+  async function loadReport(id: string) {
+    return prisma.report.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: "asc" } } } });
+  }
+
+  /** Items with what the screen needs (never thumbnail bytes or BigInt). */
+  async function describeItems(report: NonNullable<Awaited<ReturnType<typeof loadReport>>>) {
+    const media = await prisma.media.findMany({
+      where: { id: { in: report.items.map((i) => i.mediaId) } },
+      select: {
+        id: true,
+        originalFilename: true,
+        type: true,
+        takenAt: true,
+        rating: true,
+        sizeBytes: true,
+        deletedAt: true,
+        thumbnail: { select: { mediaId: true } },
+      },
+    });
+    const byId = new Map(media.map((m) => [m.id, m]));
+    const species = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true } });
+    const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
+    return report.items.map((i) => {
+      const m = byId.get(i.mediaId);
+      return {
+        id: i.id,
+        mediaId: i.mediaId,
+        speciesId: i.speciesId,
+        speciesName: i.speciesId ? (nameOf.get(i.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+        filename: m?.originalFilename ?? "",
+        type: m?.type ?? "PHOTO",
+        takenAt: m?.takenAt ?? null,
+        rating: m?.rating ?? null,
+        sizeBytes: m ? Number(m.sizeBytes) : 0,
+        hasThumb: !!m?.thumbnail,
+        deleted: !m || !!m.deletedAt,
+        shared: !!i.shareUrl,
+      };
+    });
+  }
+
+  const summary = (r: { id: string; title: string; status: string; notionUrl: string | null; createdAt: Date; publishedAt: Date | null }) => ({
+    id: r.id,
+    title: r.title,
+    status: r.status,
+    notionUrl: r.notionUrl,
+    createdAt: r.createdAt,
+    publishedAt: r.publishedAt,
+  });
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    if (!(await authorize(prisma, req, reply, req.params.id, "EDITOR"))) return reply;
+    const rows = await prisma.report.findMany({ where: { projectId: req.params.id }, orderBy: { createdAt: "desc" }, take: 100 });
+    return { reports: rows.map(summary), notionReady: !!deps.notion, shareReady: !!deps.share };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const who = await authorize(prisma, req, reply, req.params.id, "EDITOR");
+    if (!who) return reply;
+    const parsed = createBody.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message ?? "欄位不正確" });
+    const { from, to, perSpecies } = parsed.data;
+    if (from && to && from > to) return reply.code(400).send({ error: "invalid_body", message: "起始日期不能晚於結束日期" });
+
+    const project = await prisma.project.findUnique({ where: { id: req.params.id }, select: { name: true } });
+    const stats = await loadProjectStats(prisma, req.params.id, { from, to, gap: DEFAULT_INDEPENDENCE_MIN });
+    const picked = pickFeatured(await candidatesOf(req.params.id, from, to), stats.species.map((s) => s.speciesId), perSpecies);
+
+    const report = await prisma.report.create({
+      data: {
+        projectId: req.params.id,
+        title: parsed.data.title ?? defaultReportTitle(project?.name ?? "專案", from, to),
+        periodFrom: from ?? null,
+        periodTo: to ?? null,
+        snapshot: JSON.parse(JSON.stringify(stats)) as Prisma.InputJsonValue,
+        bodyText: buildReportText(stats, project?.name ?? "專案"),
+        createdById: who.userId,
+        items: { create: picked.map((p, i) => ({ mediaId: p.mediaId, speciesId: p.speciesId, sortOrder: i })) },
+      },
+      select: { id: true },
+    });
+    await prisma.auditLog.create({ data: { userId: who.userId, action: "report.create", entity: "Report", entityId: report.id, detail: { items: picked.length } } });
+    return reply.code(201).send({ id: report.id });
+  });
+
+  app.get<{ Params: { id: string } }>("/api/reports/:id", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    if (!(await authorize(prisma, req, reply, report?.projectId, "EDITOR"))) return reply;
+    const stats = report!.snapshot as unknown as ProjectStats;
+    return {
+      ...summary(report!),
+      projectId: report!.projectId,
+      periodFrom: report!.periodFrom,
+      periodTo: report!.periodTo,
+      bodyText: report!.bodyText,
+      error: report!.error,
+      editable: EDITABLE.includes(report!.status),
+      summary: stats.summary,
+      charts: reportCharts(stats),
+      items: await describeItems(report!),
+      notionReady: !!deps.notion,
+      shareReady: !!deps.share,
+    };
+  });
+
+  /** Rated files that are not featured yet (best first, at most 60): what "加入其他檔案" offers. */
+  app.get<{ Params: { id: string } }>("/api/reports/:id/candidates", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    if (!(await authorize(prisma, req, reply, report?.projectId, "EDITOR"))) return reply;
+    const featured = new Set(report!.items.map((i) => i.mediaId));
+    const all = (await candidatesOf(report!.projectId, report!.periodFrom, report!.periodTo)).filter((c) => !featured.has(c.mediaId));
+    all.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.takenAt.getTime() - a.takenAt.getTime());
+    const top = all.slice(0, 60);
+    const media = await prisma.media.findMany({
+      where: { id: { in: top.map((c) => c.mediaId) } },
+      select: { id: true, originalFilename: true, type: true, sizeBytes: true, thumbnail: { select: { mediaId: true } } },
+    });
+    const byId = new Map(media.map((m) => [m.id, m]));
+    const species = await prisma.species.findMany({ where: { projectId: report!.projectId }, select: { id: true, commonName: true } });
+    const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
+    return {
+      candidates: top.map((c) => {
+        const m = byId.get(c.mediaId)!;
+        return {
+          mediaId: c.mediaId,
+          speciesId: c.speciesId,
+          speciesName: c.speciesId ? (nameOf.get(c.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+          rating: c.rating,
+          takenAt: c.takenAt,
+          filename: m.originalFilename,
+          type: m.type,
+          sizeBytes: Number(m.sizeBytes),
+          hasThumb: !!m.thumbnail,
+        };
+      }),
+    };
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/reports/:id", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
+    if (!who) return reply;
+    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
+    const parsed = patchBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "標題 1-200 字，內文最多 20000 字" });
+    await prisma.report.update({ where: { id: report!.id }, data: parsed.data });
+    return { ok: true };
+  });
+
+  app.put<{ Params: { id: string } }>("/api/reports/:id/items", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
+    if (!who) return reply;
+    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
+    const parsed = itemsBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "精選清單格式不正確（最多 200 筆）" });
+
+    const seen = new Set<string>();
+    const items = parsed.data.items.filter((i) => (seen.has(i.mediaId) ? false : (seen.add(i.mediaId), true)));
+    const ids = items.map((i) => i.mediaId);
+    // Only this project's undeleted media may be featured.
+    const ok = await prisma.media.findMany({ where: { id: { in: ids }, deletedAt: null, deployment: { projectId: report!.projectId } }, select: { id: true } });
+    if (ok.length !== ids.length) return reply.code(422).send({ error: "invalid_media", message: "清單中有不屬於這個專案或已刪除的檔案" });
+    const speciesIds = [...new Set(items.map((i) => i.speciesId).filter((s): s is string => !!s))];
+    const known = await prisma.species.count({ where: { id: { in: speciesIds }, projectId: report!.projectId } });
+    if (known !== speciesIds.length) return reply.code(422).send({ error: "invalid_species", message: "清單中有不屬於這個專案的物種" });
+
+    // Keep what a retry already did (link, upload) for files that stay in the list.
+    await prisma.$transaction([
+      prisma.reportItem.deleteMany({ where: { reportId: report!.id, mediaId: { notIn: ids } } }),
+      ...items.map((i, n) =>
+        prisma.reportItem.upsert({
+          where: { reportId_mediaId: { reportId: report!.id, mediaId: i.mediaId } },
+          create: { reportId: report!.id, mediaId: i.mediaId, speciesId: i.speciesId, sortOrder: n },
+          update: { speciesId: i.speciesId, sortOrder: n },
+        }),
+      ),
+    ]);
+    return { count: items.length };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/reports/:id/publish", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const found = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, found?.projectId, "ADMIN");
+    if (!who) return reply;
+    if (!deps.notion || !deps.share) {
+      return reply.code(503).send({
+        error: "not_configured",
+        message: "尚未設定發佈：需要 NOTION_TOKEN、NOTION_PARENT_PAGE_ID、PCLOUD_ACCESS_TOKEN 與 PCLOUD_STORAGE_PATH",
+      });
+    }
+    // Claim it: two clicks must not publish twice.
+    const claimed = await prisma.report.updateMany({ where: { id: found!.id, status: { in: ["DRAFT", "FAILED"] } }, data: { status: "PUBLISHING", error: null } });
+    if (claimed.count === 0) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈" });
+
+    const { notion, share } = deps;
+    try {
+      const report = (await loadReport(found!.id))!;
+      const stats = report.snapshot as unknown as ProjectStats;
+      const media = await prisma.media.findMany({
+        where: { id: { in: report.items.map((i) => i.mediaId) } },
+        select: { id: true, originalFilename: true, type: true, takenAt: true, rating: true, sizeBytes: true, pcloudFileId: true, pcloudPath: true, deletedAt: true },
+      });
+      const mediaOf = new Map(media.map((m) => [m.id, m]));
+      for (const i of report.items) {
+        if (!mediaOf.get(i.mediaId) || mediaOf.get(i.mediaId)!.deletedAt) throw new Error("精選清單中有已刪除的檔案，請先移除");
+      }
+
+      // 1. pCloud public links (resumes: items that already have one are skipped).
+      for (const i of report.items) {
+        if (i.shareUrl) continue;
+        const link = await share.link(mediaOf.get(i.mediaId)!);
+        await prisma.reportItem.update({ where: { id: i.id }, data: { shareUrl: link.url, pcloudLinkId: BigInt(link.linkId) } });
+        i.shareUrl = link.url;
+      }
+
+      // 2. Thumbnails and charts into Notion.
+      const thumbIds = new Map<string, string | null>();
+      for (const i of report.items) {
+        if (i.notionUploadId) {
+          thumbIds.set(i.id, i.notionUploadId);
+          continue;
+        }
+        const t = await prisma.mediaThumbnail.findUnique({ where: { mediaId: i.mediaId } });
+        if (!t) {
+          thumbIds.set(i.id, null);
+          continue;
+        }
+        const uploadId = await notion.uploadFile(`${i.mediaId}.jpg`, t.contentType, t.bytes);
+        await prisma.reportItem.update({ where: { id: i.id }, data: { notionUploadId: uploadId } });
+        thumbIds.set(i.id, uploadId);
+      }
+      const charts: Array<{ uploadId: string; caption: string }> = [];
+      for (const c of reportCharts(stats)) {
+        charts.push({ uploadId: await notion.uploadFile(`${c.key}.svg`, "image/svg+xml", new TextEncoder().encode(c.svg)), caption: c.caption });
+      }
+
+      // 3. The page.
+      const speciesRows = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true } });
+      const nameOf = new Map(speciesRows.map((s) => [s.id, s.commonName]));
+      const blocks = buildNotionBlocks({
+        title: report.title,
+        bodyText: report.bodyText,
+        charts,
+        items: report.items.map((i) => {
+          const m = mediaOf.get(i.mediaId)!;
+          return {
+            speciesId: i.speciesId,
+            speciesName: i.speciesId ? (nameOf.get(i.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+            filename: m.originalFilename,
+            type: m.type,
+            takenAt: m.takenAt,
+            rating: m.rating,
+            sizeBytes: Number(m.sizeBytes),
+            thumbUploadId: thumbIds.get(i.id) ?? null,
+            shareUrl: i.shareUrl,
+          };
+        }),
+      });
+      const page = await notion.createPage(report.title, blocks);
+      await prisma.report.update({
+        where: { id: report.id },
+        data: { status: "PUBLISHED", notionPageId: page.id, notionUrl: page.url, publishedAt: new Date(), error: null },
+      });
+      await prisma.auditLog.create({
+        data: { userId: who.userId, action: "report.publish", entity: "Report", entityId: report.id, detail: { items: report.items.length, notionPageId: page.id } },
+      });
+      return { status: "PUBLISHED", notionUrl: page.url };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await prisma.report.update({ where: { id: found!.id }, data: { status: "FAILED", error: message.slice(0, 500) } });
+      return reply.code(502).send({ error: "publish_failed", message: `發佈失敗：${message}（可再按一次重試，已完成的步驟會跳過）` });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/reports/:id/unshare", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, report?.projectId, "ADMIN");
+    if (!who) return reply;
+    if (!deps.share) return reply.code(503).send({ error: "not_configured", message: "尚未設定 pCloud 分享" });
+    let revoked = 0;
+    const failed: string[] = [];
+    for (const i of report!.items) {
+      if (i.pcloudLinkId === null) continue;
+      try {
+        await deps.share.revoke(Number(i.pcloudLinkId));
+        await prisma.reportItem.update({ where: { id: i.id }, data: { shareUrl: null, pcloudLinkId: null } });
+        revoked++;
+      } catch (e) {
+        failed.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    await prisma.auditLog.create({ data: { userId: who.userId, action: "report.unshare", entity: "Report", entityId: report!.id, detail: { revoked, failed: failed.length } } });
+    if (failed.length) return reply.code(502).send({ error: "unshare_partial", message: `已撤銷 ${revoked} 個，${failed.length} 個失敗，可再試一次`, revoked });
+    return { revoked };
+  });
+}

@@ -17,7 +17,7 @@ export async function connect() {
 
 export async function truncateAll(prisma: ReturnType<typeof createPrisma>) {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE "Session","AuditLog","Job","Observation","MediaTag","AlbumMedia","Media","Event","TimeCorrection","ImportBatch","InboxScan","CloudSync","Deployment","Camera","Species","TaxonCatalog","Tag","Album","ProjectMember","Project","User" CASCADE`,
+    `TRUNCATE "Session","AuditLog","Report","ReportItem","Job","Observation","MediaTag","AlbumMedia","Media","Event","TimeCorrection","ImportBatch","InboxScan","CloudSync","Deployment","Camera","Species","TaxonCatalog","Tag","Album","ProjectMember","Project","User" CASCADE`,
   );
 }
 

@@ -88,6 +88,26 @@ export class PCloud {
     return `https://${r.hosts[0]}${r.path}`;
   }
 
+  /** File metadata by absolute path (e.g. "/CameraApp/storage/originals/ab/ab12.mp4"). Throws PCloudError 2009 if missing. */
+  async statPath(path) {
+    const { metadata } = await this.#json("stat", { path });
+    return metadata;
+  }
+
+  /**
+   * Permanent public share link of a file (https://u.pcloud.link/publink/show?code=...), unlike fileLink() it does not
+   * expire. Asking again for a file that is already shared returns the same link. Returns { linkId, url }.
+   */
+  async publicLink(fileId) {
+    const r = await this.#json("getfilepublink", { fileid: fileId });
+    return { linkId: r.linkid, url: r.link };
+  }
+
+  /** Stops sharing: the link stops working at once. */
+  deletePublicLink(linkId) {
+    return this.#json("deletepublink", { linkid: linkId });
+  }
+
   /** Move/rename inside the account. Instant, no re-upload. */
   moveFile(fileId, toPath) {
     return this.#json("renamefile", { fileid: fileId, topath: toPath });
