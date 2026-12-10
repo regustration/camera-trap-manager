@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { CorrectionRow } from "../../api";
-import { formatOffset, formatWall } from "../../format";
+import type { CorrectionRow } from "@/api";
+import { formatOffset, formatWall } from "@/format";
 
 defineProps<{ rows: CorrectionRow[]; canEdit: boolean }>();
 defineEmits<{ revert: [id: string] }>();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
-import { api, type Camera } from "../../api";
+import { api, type Camera } from "@/api";
 
 const props = defineProps<{ projectId: string; cameras: Camera[]; canEdit: boolean }>();
 const emit = defineEmits<{ changed: [] }>();

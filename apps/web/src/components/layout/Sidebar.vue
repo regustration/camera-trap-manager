@@ -2,9 +2,9 @@
 // The app's main navigation: which project you are in, and which task you are doing.
 // Presentational only: App.vue owns the state and reacts to the events.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import type { DeploymentSummary, MeResponse, ProjectBatch } from "../../api";
-import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "../../batches";
-import { ROLE_LABEL } from "../../format";
+import type { DeploymentSummary, MeResponse, ProjectBatch } from "@/api";
+import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/batches";
+import { ROLE_LABEL } from "@/format";
 
 const batchOption = (b: ProjectBatch) =>
   `${batchTitle(b)}${b.curation === "IN_PROGRESS" ? "" : `（${CURATION_LABEL[b.curation]}）`}${b.untaggedEventCount ? ` · 待標 ${b.untaggedEventCount}` : ""}`;

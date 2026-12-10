@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { ApiError, api, type DeploymentSummary, type ProjectStats } from "../../api";
-import { hourLabel, monthLabel } from "../../charts";
-import { formatInstant } from "../../format";
+import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
+import { hourLabel, monthLabel } from "@/charts";
+import { formatInstant } from "@/format";
 import BarChart from "./BarChart.vue";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[] }>();

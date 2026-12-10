@@ -2,11 +2,11 @@
 // The left column of the events tab: one compact card per event. Click a card to open it on the right.
 // Untagged events sit on the warning colour (no label: the colour is the signal); tagged ones have no background.
 import { computed, nextTick, ref, watch } from "vue";
-import { api, type EventRow, type ProjectBatch } from "../../api";
-import { batchTitle } from "../../batches";
-import BatchBar, { type BatchAction } from "../upload/BatchBar.vue";
-import { describeObservation, eventSummary, formatDuration } from "../../format";
-import { isTagged } from "../../tagging";
+import { api, type EventRow, type ProjectBatch } from "@/api";
+import { batchTitle } from "@/batches";
+import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
+import { describeObservation, eventSummary, formatDuration } from "@/format";
+import { isTagged } from "@/tagging";
 
 const props = defineProps<{
   events: EventRow[];

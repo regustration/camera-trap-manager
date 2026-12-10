@@ -5,7 +5,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { ApiError, api, type DeploymentStat, type ProjectStats } from "../../api";
+import { ApiError, api, type DeploymentStat, type ProjectStats } from "@/api";
 
 const props = defineProps<{ projectId: string }>();
 const emit = defineEmits<{ open: [deploymentId: string] }>();

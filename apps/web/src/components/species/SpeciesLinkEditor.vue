@@ -2,9 +2,9 @@
 // Tidy one species' identifiers: tie it to the national list (TaiCOL), and set or fix its GBIF key.
 // These are what the Camtrap DP export carries as the taxon identifier.
 import { computed, onMounted, ref } from "vue";
-import { type GbifCandidate, type Species, api } from "../../api";
-import { alreadyInProject } from "../../speciesPick";
-import { useTaxaSearch } from "../../useTaxaSearch";
+import { type GbifCandidate, type Species, api } from "@/api";
+import { alreadyInProject } from "@/speciesPick";
+import { useTaxaSearch } from "@/useTaxaSearch";
 
 const props = defineProps<{ species: Species; all: Species[] }>();
 const emit = defineEmits<{ changed: []; close: [] }>();

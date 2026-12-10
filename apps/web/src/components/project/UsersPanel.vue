@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
-import { api, type UserRow } from "../../api";
-import { ROLE_LABEL } from "../../format";
+import { api, type UserRow } from "@/api";
+import { ROLE_LABEL } from "@/format";
 
 const props = defineProps<{ currentUserId: string }>();
 const emit = defineEmits<{ close: [] }>();

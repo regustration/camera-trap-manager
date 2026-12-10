@@ -2,10 +2,10 @@
 // 收件匣: files the worker found in the inbox folder. A person says which deployment each batch (one SD card) belongs to;
 // after that the worker imports it. See docs/inbox-design.md.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "../../api";
-import { ago } from "../../calendar";
-import { formatBytes } from "../../format";
-import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "../../inbox";
+import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "@/api";
+import { ago } from "@/calendar";
+import { formatBytes } from "@/format";
+import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "@/inbox";
 
 const props = defineProps<{
   projectId: string;

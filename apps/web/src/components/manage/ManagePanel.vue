@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { api, type Camera, type DeploymentSummary, type MeResponse } from "../../api";
-import { ROLE_LABEL, canEditRole } from "../../format";
+import { api, type Camera, type DeploymentSummary, type MeResponse } from "@/api";
+import { ROLE_LABEL, canEditRole } from "@/format";
 import CameraSection from "./CameraSection.vue";
 import DeploymentSection from "./DeploymentSection.vue";
 

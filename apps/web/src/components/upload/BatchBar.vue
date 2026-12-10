@@ -3,8 +3,8 @@
 // with it next (mark it completed, archive it, reopen it). The batch itself is chosen in the sidebar, so there is only
 // one place that decides the scope.
 import { computed, ref, watch } from "vue";
-import type { EventRow, ProjectBatch } from "../../api";
-import { CURATION_LABEL, progressOf, rangeLabel } from "../../batches";
+import type { EventRow, ProjectBatch } from "@/api";
+import { CURATION_LABEL, progressOf, rangeLabel } from "@/batches";
 
 export type BatchAction = "complete" | "archive" | "reopen";
 

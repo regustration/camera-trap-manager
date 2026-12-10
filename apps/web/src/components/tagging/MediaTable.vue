@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { api, type MediaRow } from "../../api";
+import { api, type MediaRow } from "@/api";
 import {
   STATUS_LABEL,
   formatBytes,
@@ -9,7 +9,7 @@ import {
   formatWall,
   isProcessing,
   parseIssues,
-} from "../../format";
+} from "@/format";
 
 defineProps<{
   rows: MediaRow[];

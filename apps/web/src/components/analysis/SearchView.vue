@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { ApiError, api, type DeploymentSummary, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "../../api";
-import { batchTitle } from "../../batches";
-import StarRating from "../shared/StarRating.vue";
-import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "../../format";
+import { ApiError, api, type DeploymentSummary, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
+import { batchTitle } from "@/batches";
+import StarRating from "@/components/shared/StarRating.vue";
+import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/format";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[] }>();
 const emit = defineEmits<{ play: [item: SearchItem] }>();

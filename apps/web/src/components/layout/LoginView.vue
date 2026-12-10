@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { api, type MeResponse } from "../../api";
+import { api, type MeResponse } from "@/api";
 
 const emit = defineEmits<{ loggedIn: [me: MeResponse] }>();
 

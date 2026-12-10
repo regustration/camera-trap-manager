@@ -3,8 +3,8 @@
 // Where a batch stands (整理中 → 已完成 → 已歸檔), and the moves between those states. The list itself belongs to
 // App.vue, which reloads it after a change (`changed`).
 import { computed, reactive, ref } from "vue";
-import { ApiError, type ProjectBatch, api } from "../../api";
-import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "../../batches";
+import { ApiError, type ProjectBatch, api } from "@/api";
+import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "@/batches";
 import type { BatchAction } from "./BatchBar.vue";
 
 const props = defineProps<{

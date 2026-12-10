@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from "vue";
-import { api, type MeResponse } from "../../api";
-import { ROLE_LABEL } from "../../format";
+import { api, type MeResponse } from "@/api";
+import { ROLE_LABEL } from "@/format";
 
 const props = defineProps<{ projects: MeResponse["projects"] }>();
 const emit = defineEmits<{ close: []; changed: [selectProjectId?: string]; members: [projectId: string] }>();

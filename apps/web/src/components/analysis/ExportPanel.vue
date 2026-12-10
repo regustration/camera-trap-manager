@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "../../api";
-import { CONTRIBUTOR_ROLE_LABEL, SAMPLING_LABEL } from "../../format";
+import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "@/api";
+import { CONTRIBUTOR_ROLE_LABEL, SAMPLING_LABEL } from "@/format";
 
 const props = defineProps<{
   projectId: string;

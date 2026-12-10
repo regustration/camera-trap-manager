@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { api, type EventRow, type Observation, type ObservationType, type Species } from "../../api";
-import SpeciesCombobox from "../species/SpeciesCombobox.vue";
-import StarRating from "../shared/StarRating.vue";
+import { api, type EventRow, type Observation, type ObservationType, type Species } from "@/api";
+import SpeciesCombobox from "@/components/species/SpeciesCombobox.vue";
+import StarRating from "@/components/shared/StarRating.vue";
 import PlayerControls from "./PlayerControls.vue";
-import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstantRange } from "../../format";
-import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "../../player";
-import { isTagged, keyCommand, rareSpeciesOn } from "../../tagging";
+import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL, describeObservation, formatDuration, formatInstantRange } from "@/format";
+import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "@/player";
+import { isTagged, keyCommand, rareSpeciesOn } from "@/tagging";
 
 const props = defineProps<{
   event: EventRow;

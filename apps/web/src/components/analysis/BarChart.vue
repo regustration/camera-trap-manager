@@ -3,7 +3,7 @@
 // tops on a square baseline, hairline gridlines, text in the ink colours (never the series colour), a hover tooltip,
 // and a table view so nothing depends on seeing the bars.
 import { computed, ref } from "vue";
-import { niceScale, tickText } from "../../charts";
+import { niceScale, tickText } from "@/charts";
 
 const props = defineProps<{
   title: string;

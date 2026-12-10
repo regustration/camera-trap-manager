@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // The project's home: what needs doing, how work is going, and when people last did something.
 import { computed, ref, watch } from "vue";
-import { api, type DayCounts, type ProjectDashboard } from "../../api";
-import { ago, progressPct } from "../../calendar";
-import { formatInstant } from "../../format";
+import { api, type DayCounts, type ProjectDashboard } from "@/api";
+import { ago, progressPct } from "@/calendar";
+import { formatInstant } from "@/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
-import type { PageKey } from "../layout/Sidebar.vue";
+import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
 /** Go to a page, optionally on a particular deployment. */

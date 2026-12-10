@@ -2,9 +2,9 @@
 // Pick a species by typing: the project's own species first, then the national reference list (TaiCOL).
 // Choosing a list entry adds it to the project (names and GBIF key copied) and selects it in one step.
 import { computed, onMounted, ref, watch } from "vue";
-import { api, type Species } from "../../api";
-import { type PickOption, matchedAlias, mergeOptions, moveActive } from "../../speciesPick";
-import { catalogSize, useTaxaSearch } from "../../useTaxaSearch";
+import { api, type Species } from "@/api";
+import { type PickOption, matchedAlias, mergeOptions, moveActive } from "@/speciesPick";
+import { catalogSize, useTaxaSearch } from "@/useTaxaSearch";
 
 /** `modelValue`: a species id, "" (nothing yet) or `manualValue` (the person chose to type a name that is not on the list). */
 const props = defineProps<{ modelValue: string; species: Species[]; projectId: string; manualValue: string; id?: string }>();
