@@ -107,7 +107,7 @@ model Event {
 
 ## 7. 畫面
 
-### 7.1 左側欄（[Sidebar.vue](../apps/web/src/components/Sidebar.vue)）
+### 7.1 左側欄（[Sidebar.vue](../apps/web/src/components/layout/Sidebar.vue)）
 
 ```
 目前專案   ▾

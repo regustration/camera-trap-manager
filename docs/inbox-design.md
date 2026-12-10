@@ -281,7 +281,7 @@ packages/services/src/inbox/
   processor.ts                        處理器 + 當機復原
 apps/worker/src/main.ts               多啟動兩個迴圈：scanner、processor（INBOX_DIR 有設才啟動）
 apps/api/src/routes-inbox.ts          GET inbox、POST assign
-apps/web/src/components/InboxPanel.vue
+apps/web/src/components/upload/InboxPanel.vue
 apps/api/src/cli.ts                   pnpm cli inbox status（印出批次、檔案狀態、warnings）
 ```
 

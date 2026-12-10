@@ -42,7 +42,7 @@
 
 | # | 問題 | 位置 |
 |---|---|---|
-| a | 收件匣的 `enabled` 只是 API 回傳的**資訊旗標**（取自 API 行程的 `INBOX_DIR`），**後端並沒有真的關閉**：批次清單與指派布設的路由照樣註冊、照樣可用（只要有專案權限），前端只是在 `enabled` 為假時顯示一行警告。公開平台因此仍暴露著收件匣的操作，而資料庫是共用的（2026-11-30 讀程式）。**已修正（2026-11-30）**：見 §7.2 的「實作記錄」；`enabled` 欄位與那行警告已移除 | [routes-inbox.ts:18](../apps/api/src/routes-inbox.ts)、[InboxPanel.vue:102](../apps/web/src/components/InboxPanel.vue) |
+| a | 收件匣的 `enabled` 只是 API 回傳的**資訊旗標**（取自 API 行程的 `INBOX_DIR`），**後端並沒有真的關閉**：批次清單與指派布設的路由照樣註冊、照樣可用（只要有專案權限），前端只是在 `enabled` 為假時顯示一行警告。公開平台因此仍暴露著收件匣的操作，而資料庫是共用的（2026-11-30 讀程式）。**已修正（2026-11-30）**：見 §7.2 的「實作記錄」；`enabled` 欄位與那行警告已移除 | [routes-inbox.ts:18](../apps/api/src/routes-inbox.ts)、[InboxPanel.vue:102](../apps/web/src/components/upload/InboxPanel.vue) |
 | b | 網頁上傳路由永遠註冊：先寫伺服器暫存（單檔最高 2 GB）再 `put`；公開平台若開著，就會讓媒體檔落在公開伺服器的暫存與儲存。**已修正（2026-11-30）**：`UPLOAD_ENABLED=false` 時不註冊上傳路由（§7.2） | [app.ts:76](../apps/api/src/app.ts)、[routes-upload.ts](../apps/api/src/routes-upload.ts) |
 | c | worker 與 API 都直接連資料庫；匯入機台要能安全連到公開平台的資料庫 | — |
 | d | Drive 寫入是非同步：本機看到檔案時，雲端可能還沒收到，公開平台會 404 | roadmap §7 已列「上傳中的檔案是否完整」未驗證 |
