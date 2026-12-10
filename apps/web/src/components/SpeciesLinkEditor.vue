@@ -76,77 +76,82 @@ const setKey = (key: number | string | null) =>
 const STATUS: Record<string, string> = { ACCEPTED: "接受名", SYNONYM: "同物異名", DOUBTFUL: "存疑" };
 </script>
 
-<template>
-  <div class="editor" role="group" :aria-label="`${species.commonName} 的名錄與 GBIF 對應`">
-    <!-- ================================================= list -->
-    <section>
-      <h3>物種名錄（TaiCOL）</h3>
-      <template v-if="linked">
-        <p>
-          已對應：<a :href="`https://taicol.tw/taxon/${species.taicolId}`" target="_blank" rel="noopener noreferrer">{{ species.taicolId }}</a>
-          <button type="button" class="link" :disabled="busy" @click="unlink">取消對應</button>
-        </p>
-        <p class="muted small">取消後名稱不變，只是不再帶名錄識別碼。</p>
-      </template>
-      <template v-else>
-        <p class="muted small">對應到名錄後，學名、分類和 GBIF 識別碼會一起帶上，匯出 Camtrap DP 時更完整。</p>
-        <input v-model="query" type="search" placeholder="搜尋名錄：中文名或學名" aria-label="搜尋名錄" autocomplete="off" @input="search(query)" />
-        <ul v-if="hits.length" class="hits">
-          <li v-for="h in hits" :key="h.taicolId">
-            <div>
-              <strong>{{ h.commonNameZh ?? h.scientificName }}</strong> <i class="muted">{{ h.scientificName }}</i>
-              <span v-if="h.rank === 'Subspecies'" class="pill">亞種</span>
-              <span v-if="h.protectedLevel" class="pill warn">保育 {{ h.protectedLevel }}</span>
-              <div v-if="species.scientificName && species.scientificName !== h.scientificName" class="muted small">學名會從「{{ species.scientificName }}」改為「{{ h.scientificName }}」</div>
-              <div v-if="usedBy(h.taicolId)" class="warn small">已被「{{ usedBy(h.taicolId) }}」使用</div>
-              <div v-else-if="alreadyInProject(h, all.filter((s) => s.id !== species.id)) && !usedBy(h.taicolId)" class="muted small">專案裡有同學名的物種</div>
-            </div>
-            <button type="button" :disabled="busy || !!usedBy(h.taicolId)" @click="link(h.taicolId, h.scientificName)">對應</button>
-          </li>
-        </ul>
-        <p v-else-if="query.trim() && !loading && !searchError" class="muted small">名錄裡找不到。</p>
-        <p v-if="searchError" class="err" role="alert">{{ searchError }}</p>
-      </template>
-    </section>
-
-    <!-- ================================================= GBIF -->
-    <section>
-      <h3>GBIF 識別碼</h3>
-      <p v-if="species.gbifKey">
-        目前：<a :href="`https://www.gbif.org/species/${species.gbifKey}`" target="_blank" rel="noopener noreferrer">{{ species.gbifKey }}</a>
-        <button type="button" class="link" :disabled="busy" @click="setKey(null)">清除</button>
-      </p>
-      <p v-else class="warn small">沒有 GBIF 識別碼。匯出時會改用{{ linked ? " TaiCOL 連結" : "學名（沒有識別碼）" }}。</p>
-
-      <div class="row">
-        <button type="button" :disabled="finding || busy" @click="findCandidates">
-          {{ finding ? "搜尋中…" : `在 GBIF 找「${sciName || species.commonName}」` }}
-        </button>
-        <form class="key" @submit.prevent="typed.trim() && setKey(typed.trim())">
-          <input v-model="typed" type="text" placeholder="貼上 GBIF 識別碼或物種網址" aria-label="GBIF 識別碼" autocomplete="off" />
-          <button type="submit" :disabled="busy || !typed.trim()">使用</button>
-        </form>
-      </div>
-
-      <ul v-if="candidates" class="hits">
-        <li v-for="c in candidates" :key="c.key">
-          <div>
-            <strong>{{ c.scientificName }}</strong>
-            <span v-if="c.rank" class="pill">{{ c.rank }}</span>
-            <span class="pill" :class="{ warn: c.status !== 'ACCEPTED' }">{{ STATUS[c.status ?? ''] ?? c.status ?? "—" }}</span>
-            <div class="muted small">{{ c.family ?? "" }} · <a :href="`https://www.gbif.org/species/${c.key}`" target="_blank" rel="noopener noreferrer">{{ c.key }}</a></div>
-          </div>
-          <button type="button" :disabled="busy" @click="setKey(c.key)">使用</button>
-        </li>
-        <li v-if="!candidates.length" class="muted small">GBIF 沒有找到相近的名稱。</li>
-      </ul>
-      <p v-if="candidates?.length" class="muted small">選之前請確認階層和學名是同一種動物：TaiCOL 與 GBIF 對分類的看法有時不同（例如亞種與種）。</p>
-    </section>
-
-    <p v-if="note" class="ok" role="status">{{ note }}</p>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-    <div class="foot"><button type="button" class="link" @click="emit('close')">收合</button></div>
-  </div>
+<template lang="pug">
+  .editor(role="group" :aria-label="`${species.commonName} 的名錄與 GBIF 對應`")
+    //- ================================================= list
+    section
+      h3 物種名錄（TaiCOL）
+      template(v-if="linked")
+        p
+          | 已對應：
+          a(:href="`https://taicol.tw/taxon/${species.taicolId}`" target="_blank" rel="noopener noreferrer") {{ species.taicolId }}
+          button.link(type="button" :disabled="busy" @click="unlink") 取消對應
+        p.muted.small 取消後名稱不變，只是不再帶名錄識別碼。
+      template(v-else)
+        p.muted.small 對應到名錄後，學名、分類和 GBIF 識別碼會一起帶上，匯出 Camtrap DP 時更完整。
+        input(
+          v-model="query"
+          type="search"
+          placeholder="搜尋名錄：中文名或學名"
+          aria-label="搜尋名錄"
+          autocomplete="off"
+          @input="search(query)"
+        )
+        ul.hits(v-if="hits.length")
+          li(v-for="h in hits" :key="h.taicolId")
+            div
+              strong {{ h.commonNameZh ?? h.scientificName }}
+              | #{' '}
+              i.muted {{ h.scientificName }}
+              span.pill(v-if="h.rank === 'Subspecies'") 亞種
+              span.pill.warn(v-if="h.protectedLevel") 保育 {{ h.protectedLevel }}
+              .muted.small(v-if="species.scientificName && species.scientificName !== h.scientificName") 學名會從「{{ species.scientificName }}」改為「{{ h.scientificName }}」
+              .warn.small(v-if="usedBy(h.taicolId)") 已被「{{ usedBy(h.taicolId) }}」使用
+              .muted.small(
+                v-else-if="alreadyInProject(h, all.filter((s) => s.id !== species.id)) && !usedBy(h.taicolId)"
+              ) 專案裡有同學名的物種
+            button(
+              type="button"
+              :disabled="busy || !!usedBy(h.taicolId)"
+              @click="link(h.taicolId, h.scientificName)"
+            ) 對應
+        p.muted.small(v-else-if="query.trim() && !loading && !searchError") 名錄裡找不到。
+        p.err(v-if="searchError" role="alert") {{ searchError }}
+    //- ================================================= GBIF
+    section
+      h3 GBIF 識別碼
+      p(v-if="species.gbifKey")
+        | 目前：
+        a(:href="`https://www.gbif.org/species/${species.gbifKey}`" target="_blank" rel="noopener noreferrer") {{ species.gbifKey }}
+        button.link(type="button" :disabled="busy" @click="setKey(null)") 清除
+      p.warn.small(v-else) 沒有 GBIF 識別碼。匯出時會改用{{ linked ? " TaiCOL 連結" : "學名（沒有識別碼）" }}。
+      .row
+        button(type="button" :disabled="finding || busy" @click="findCandidates") {{ finding ? "搜尋中…" : `在 GBIF 找「${sciName || species.commonName}」` }}
+        form.key(@submit.prevent="typed.trim() && setKey(typed.trim())")
+          input(
+            v-model="typed"
+            type="text"
+            placeholder="貼上 GBIF 識別碼或物種網址"
+            aria-label="GBIF 識別碼"
+            autocomplete="off"
+          )
+          button(type="submit" :disabled="busy || !typed.trim()") 使用
+      ul.hits(v-if="candidates")
+        li(v-for="c in candidates" :key="c.key")
+          div
+            strong {{ c.scientificName }}
+            span.pill(v-if="c.rank") {{ c.rank }}
+            span.pill(:class="{ warn: c.status !== 'ACCEPTED' }") {{ STATUS[c.status ?? ''] ?? c.status ?? "—" }}
+            .muted.small
+              | {{ c.family ?? "" }} · 
+              a(:href="`https://www.gbif.org/species/${c.key}`" target="_blank" rel="noopener noreferrer") {{ c.key }}
+          button(type="button" :disabled="busy" @click="setKey(c.key)") 使用
+        li.muted.small(v-if="!candidates.length") GBIF 沒有找到相近的名稱。
+      p.muted.small(v-if="candidates?.length") 選之前請確認階層和學名是同一種動物：TaiCOL 與 GBIF 對分類的看法有時不同（例如亞種與種）。
+    p.ok(v-if="note" role="status") {{ note }}
+    p.err(v-if="error" role="alert") {{ error }}
+    .foot
+      button.link(type="button" @click="emit('close')") 收合
 </template>
 
 <style scoped>

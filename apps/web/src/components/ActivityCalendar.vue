@@ -22,23 +22,27 @@ const width = computed(() => LEFT + cal.value.weeks.length * STEP);
 const height = TOP + 7 * STEP;
 </script>
 
-<template>
-  <div class="cal">
-    <div class="scroll">
-      <svg
+<template lang="pug">
+  .cal
+    .scroll
+      svg(
         :viewBox="`0 0 ${width} ${height}`"
         :width="width"
         :height="height"
         role="img"
         :aria-label="`過去一年共 ${cal.total} ${unit}，分布在 ${cal.activeDays} 天`"
-      >
-        <text v-for="m in cal.months" :key="m.col" :x="LEFT + m.col * STEP" y="10" class="lbl">{{ m.label }}</text>
-        <text v-for="(w, i) in ['日', '一', '二', '三', '四', '五', '六']" v-show="i % 2 === 1" :key="w" x="0" :y="TOP + i * STEP + CELL - 2" class="lbl">
-          {{ w }}
-        </text>
-        <template v-for="(col, ci) in cal.weeks" :key="ci">
-          <template v-for="(cell, ri) in col" :key="ri">
-            <rect
+      )
+        text.lbl(v-for="m in cal.months" :key="m.col" :x="LEFT + m.col * STEP" y="10") {{ m.label }}
+        text.lbl(
+          v-for="(w, i) in ['日', '一', '二', '三', '四', '五', '六']"
+          v-show="i % 2 === 1"
+          :key="w"
+          x="0"
+          :y="TOP + i * STEP + CELL - 2"
+        ) {{ w }}
+        template(v-for="(col, ci) in cal.weeks" :key="ci")
+          template(v-for="(cell, ri) in col" :key="ri")
+            rect(
               v-if="cell"
               :x="LEFT + ci * STEP"
               :y="TOP + ri * STEP"
@@ -46,22 +50,15 @@ const height = TOP + 7 * STEP;
               :height="CELL"
               rx="2"
               :class="['cell', `l${level(cell.count, cal.max)}`, { today: cell.day === endDay }]"
-            >
-              <title>{{ cell.day }}：{{ cell.count }} {{ unit }}</title>
-            </rect>
-          </template>
-        </template>
-      </svg>
-    </div>
-    <div class="foot">
-      <span class="muted">過去一年共 {{ cal.total }} {{ unit }}，{{ cal.activeDays }} 天有紀錄</span>
-      <span class="legend" aria-hidden="true">
-        少
-        <svg v-for="l in 5" :key="l" width="12" height="12"><rect width="12" height="12" rx="2" :class="['cell', `l${l - 1}`]" /></svg>
-        多
-      </span>
-    </div>
-  </div>
+            )
+              title {{ cell.day }}：{{ cell.count }} {{ unit }}
+    .foot
+      span.muted 過去一年共 {{ cal.total }} {{ unit }}，{{ cal.activeDays }} 天有紀錄
+      span.legend(aria-hidden="true")
+        | 少 
+        svg(v-for="l in 5" :key="l" width="12" height="12")
+          rect(width="12" height="12" rx="2" :class="['cell', `l${l - 1}`]")
+        |  多
 </template>
 
 <style scoped>

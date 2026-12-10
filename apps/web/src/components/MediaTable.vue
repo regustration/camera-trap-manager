@@ -31,86 +31,73 @@ defineEmits<{
 }>();
 </script>
 
-<template>
-  <div class="wrap">
-    <table>
-      <thead>
-        <tr>
-          <th class="thumbcol"><span class="sr">縮圖</span></th>
-          <th v-if="batchNames">批次</th>
-          <th>檔名</th>
-          <th title="相機內建時鐘記錄的時間（尚未校正）">相機記錄時間</th>
-          <th :title="`校正後的真實時間，以 ${tz} 顯示`">實際時間（{{ tz }}）</th>
-          <th>狀態</th>
-          <th>長度</th>
-          <th>大小</th>
-          <th>解析度</th>
-          <th title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取">畫面資訊</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="r in rows" :key="r.id" :class="{ active: r.id === activeAnchorId }">
-          <td class="thumbcol">
-            <button class="thumb" :aria-label="`播放 ${r.originalFilename}`" @click="$emit('play', r)">
-              <img v-if="r.hasThumb" :src="api.thumbUrl(r.id)" :alt="r.originalFilename" width="112" height="63" loading="lazy" />
-              <span v-else class="ph" :class="{ failed: r.status === 'FAILED' }">
-                {{ r.status === "FAILED" ? "處理失敗" : isProcessing(r.status) ? "處理中…" : "無縮圖" }}
-              </span>
-            </button>
-          </td>
-          <td v-if="batchNames" class="nw">{{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}</td>
-          <td class="name">
-            {{ r.originalFilename }}
-            <div v-if="isProcessing(r.status)" class="proc muted">瀏覽版處理中</div>
-            <div v-else-if="r.status === 'FAILED'" class="proc fail">瀏覽版轉檔失敗（仍可播放原始檔）</div>
-          </td>
-          <td class="mono nw">{{ formatWall(r.cameraTimeRaw) }}</td>
-          <td class="mono nw">{{ formatInstant(r.takenAt, tz) }}</td>
-          <td class="st">
-            <span class="badge" :class="r.timeStatus">{{ STATUS_LABEL[r.timeStatus] }}</span>
-            <ul v-if="parseIssues(r.timeNote).length" class="issues">
-              <li v-for="i in parseIssues(r.timeNote)" :key="i.code" :class="{ warning: i.warning }">
-                {{ i.label }}<span v-if="i.warning">（提醒）</span>
-              </li>
-            </ul>
-          </td>
-          <td class="nw">{{ formatDuration(r.durationSec) }}</td>
-          <td class="nw">
-            {{ formatBytes(r.sizeBytes) }}
-            <div v-if="r.proxySizeBytes" class="muted small">瀏覽版 {{ formatBytes(r.proxySizeBytes) }}</div>
-          </td>
-          <td class="mono nw">{{ r.width }}×{{ r.height }}<span v-if="r.fps"> @{{ Math.round(r.fps) }}</span></td>
-          <td class="ov">
-            <template v-if="describeOverlay(r.overlay).state === 'ok'">
-              <div v-for="p in describeOverlay(r.overlay).parts" :key="p" class="nw">{{ p }}</div>
-              <template v-if="r.overlay.nameMatches === false">
-                <div v-if="!dismissed.has(r.id)" class="mismatch">
-                  與這台相機登錄的名稱不符
-                  <button class="link" @click="$emit('dismiss', r)">是辨識錯誤</button>
-                </div>
-                <div v-else class="muted small">
-                  已確認為辨識錯誤
-                  <button class="link" @click="$emit('restore', r)">還原</button>
-                </div>
-              </template>
-            </template>
-            <span v-else class="muted small" :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'">
-              {{ r.overlay.read ? "—" : "讀取中…" }}
-            </span>
-          </td>
-          <td class="actions">
-            <button class="link" @click="$emit('play', r)">播放</button>
-            <span v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" class="muted" title="此批次已歸檔，需先解鎖才能校正時間">🔒 已歸檔</span>
-            <button v-else-if="canEdit" class="link" @click="$emit('correct', r)">校正時間</button>
-          </td>
-        </tr>
-        <tr v-if="rows.length === 0">
-          <td :colspan="batchNames ? 11 : 10" class="empty muted">沒有符合的檔案</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+<template lang="pug">
+  .wrap
+    table
+      thead
+        tr
+          th.thumbcol
+            span.sr 縮圖
+          th(v-if="batchNames") 批次
+          th 檔名
+          th(title="相機內建時鐘記錄的時間（尚未校正）") 相機記錄時間
+          th(:title="`校正後的真實時間，以 ${tz} 顯示`") 實際時間（{{ tz }}）
+          th 狀態
+          th 長度
+          th 大小
+          th 解析度
+          th(title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取") 畫面資訊
+          th
+      tbody
+        tr(v-for="r in rows" :key="r.id" :class="{ active: r.id === activeAnchorId }")
+          td.thumbcol
+            button.thumb(:aria-label="`播放 ${r.originalFilename}`" @click="$emit('play', r)")
+              img(
+                v-if="r.hasThumb"
+                :src="api.thumbUrl(r.id)"
+                :alt="r.originalFilename"
+                width="112"
+                height="63"
+                loading="lazy"
+              )
+              span.ph(v-else :class="{ failed: r.status === 'FAILED' }") {{ r.status === "FAILED" ? "處理失敗" : isProcessing(r.status) ? "處理中…" : "無縮圖" }}
+          td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
+          td.name
+            | {{ r.originalFilename }} 
+            .proc.muted(v-if="isProcessing(r.status)") 瀏覽版處理中
+            .proc.fail(v-else-if="r.status === 'FAILED'") 瀏覽版轉檔失敗（仍可播放原始檔）
+          td.mono.nw {{ formatWall(r.cameraTimeRaw) }}
+          td.mono.nw {{ formatInstant(r.takenAt, tz) }}
+          td.st
+            span.badge(:class="r.timeStatus") {{ STATUS_LABEL[r.timeStatus] }}
+            ul.issues(v-if="parseIssues(r.timeNote).length")
+              li(v-for="i in parseIssues(r.timeNote)" :key="i.code" :class="{ warning: i.warning }")
+                | {{ i.label }}
+                span(v-if="i.warning") （提醒）
+          td.nw {{ formatDuration(r.durationSec) }}
+          td.nw
+            | {{ formatBytes(r.sizeBytes) }} 
+            .muted.small(v-if="r.proxySizeBytes") 瀏覽版 {{ formatBytes(r.proxySizeBytes) }}
+          td.mono.nw
+            | {{ r.width }}×{{ r.height }}
+            span(v-if="r.fps") @{{ Math.round(r.fps) }}
+          td.ov
+            template(v-if="describeOverlay(r.overlay).state === 'ok'")
+              .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
+              template(v-if="r.overlay.nameMatches === false")
+                .mismatch(v-if="!dismissed.has(r.id)")
+                  | 與這台相機登錄的名稱不符 
+                  button.link(@click="$emit('dismiss', r)") 是辨識錯誤
+                .muted.small(v-else)
+                  | 已確認為辨識錯誤 
+                  button.link(@click="$emit('restore', r)") 還原
+            span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
+          td.actions
+            button.link(@click="$emit('play', r)") 播放
+            span.muted(v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" title="此批次已歸檔，需先解鎖才能校正時間") 🔒 已歸檔
+            button.link(v-else-if="canEdit" @click="$emit('correct', r)") 校正時間
+        tr(v-if="rows.length === 0")
+          td.empty.muted(:colspan="batchNames ? 11 : 10") 沒有符合的檔案
 </template>
 
 <style scoped>

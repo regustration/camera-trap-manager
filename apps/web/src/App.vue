@@ -661,16 +661,13 @@ function openDeployment(id: string) {
 }
 </script>
 
-<template>
-  <p v-if="booting" class="muted boot">載入中…</p>
-
-  <template v-else-if="!me">
-    <p v-if="sessionNote" class="session-note" role="status">{{ sessionNote }}</p>
-    <LoginView @logged-in="enter" />
-  </template>
-
-  <div v-else class="app" :class="{ 'events-open': page === 'events' }">
-    <Sidebar
+<template lang="pug">
+  p.muted.boot(v-if="booting") 載入中…
+  template(v-else-if="!me")
+    p.session-note(v-if="sessionNote" role="status") {{ sessionNote }}
+    LoginView(@logged-in="enter")
+  .app(v-else :class="{ 'events-open': page === 'events' }")
+    Sidebar(
       :me="me"
       :active-project="activeProject"
       :deployments="projectDeployments"
@@ -693,307 +690,258 @@ function openDeployment(id: string) {
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="logout"
-    />
-
-    <div class="content">
-    <header class="page-head">
-      <button type="button" class="menu-btn" aria-label="開啟選單" @click="drawerOpen = true">☰</button>
-      <nav class="crumbs" aria-label="目前位置">
-        <template v-if="page !== 'overview'">
-          <span class="crumb-project" :title="'目前專案'">{{ activeProject?.name ?? "尚無專案" }}</span>
-        <template v-if="DEPLOYMENT_PAGES.includes(page) && deploymentLabel">
-          <span class="sep" aria-hidden="true">›</span>
-          <span>{{ deploymentLabel }}</span>
-        </template>
-        <span class="sep" aria-hidden="true">›</span>
-        </template>
-        <span
-          v-if="currentBatch && DEPLOYMENT_PAGES.includes(page)"
-          class="batch-chip"
-          :title="`${currentBatch.cameraName} 的這一張 SD 卡`"
-        >批次 {{ batchTitle(currentBatch) }}</span>
-        <h1 v-else>{{ pageTitle }}</h1>
-      </nav>
-      <span v-if="activeProject" class="role">{{ ROLE_LABEL[activeProject.role] }}</span>
-    </header>
-
-    <main>
-      <AccountPanel v-if="showAccount" :me="me" @close="showAccount = false" />
-
-      <UsersPanel v-if="panel === 'users' && me.user.isSuperuser" :current-user-id="me.user.id" @close="panel = null" />
-
-      <ProjectsPanel
-        v-if="panel === 'projects'"
-        :projects="me.projects"
-        @close="panel = null"
-        @changed="afterProjects"
-        @members="openMembers"
-      />
-
-      <!-- Outside the deployment-dependent block too: a brand-new project has no deployment yet. -->
-      <MembersPanel
-        v-if="panel === 'members' && membersProject"
-        :key="membersProject.id"
-        :project-id="membersProject.id"
-        :project-name="membersProject.name"
-        :current-user-id="me.user.id"
-        @close="panel = null"
-      />
-
-      <!-- Outside the deployment-dependent block: a project with no deployments yet must still reach it. -->
-      <ManagePanel
-        v-if="panel === 'manage'"
-        :projects="me.projects"
-        :initial-project-id="focusProjectId || activeProjectId"
-        :deployments="deployments"
-        :selected-deployment-id="deploymentId"
-        :start-tab="deployments.length ? 'deployments' : 'cameras'"
-        @close="panel = null"
-        @changed="afterManage"
-      />
-
-      <!-- Project-level pages: need the project, not a deployment. -->
-      <SpeciesPanel
-        v-if="panel === 'species' && activeProject"
-        :project-id="activeProject.id"
-        :project-name="activeProject.name"
-        :species="species"
-        :can-edit="canEdit"
-        @close="panel = null"
-        @changed="afterTag"
-      />
-      <ExportPanel
-        v-if="panel === 'export' && activeProject"
-        :key="activeProject.id"
-        :project-id="activeProject.id"
-        :project-name="activeProject.name"
-        :deployments="projectDeployments"
-        :default-contributor="me.user.name ?? ''"
-        @close="panel = null"
-      />
-      <InboxPanel
-        v-if="panel === 'inbox' && canInbox && activeProject"
-        :key="activeProject.id"
-        :project-id="activeProject.id"
-        :project-name="activeProject.name"
-        :deployments="projectDeployments"
-        @close="panel = null"
-        @changed="afterChange"
-        @review="openReview"
-      />
-      <BatchesPanel
-        v-if="panel === 'batches' && activeProject"
-        :key="activeProject.id"
-        :project-name="activeProject.name"
-        :batches="batches"
-        :can-edit="canEdit"
-        @close="panel = null"
-        @changed="run(loadDeployment)"
-        @open="openBatch"
-      />
-      <UploadPanel
-        v-if="panel === 'upload' && canUpload && current"
-        :key="current.id"
-        :deployment-id="current.id"
-        :deployment-label="deploymentLabel"
-        @close="panel = null"
-        @changed="afterChange"
-      />
-
-      <p v-if="error" class="err" role="alert">
-        無法載入：{{ error }}（請確認 API 已啟動：<code>pnpm dev:api</code>）
-      </p>
-
-      <template v-if="!focusPanel">
-        <OverviewView
-          v-if="view === 'overview'"
-          :active-project-id="activeProjectId"
-          @open="openFromOverview"
-          @create="go('projects')"
-        />
-        <ProjectDashboard
-          v-else-if="view === 'dashboard' && activeProject"
+    )
+    .content
+      header.page-head
+        button.menu-btn(type="button" aria-label="開啟選單" @click="drawerOpen = true") ☰
+        nav.crumbs(aria-label="目前位置")
+          template(v-if="page !== 'overview'")
+            span.crumb-project(:title="'目前專案'") {{ activeProject?.name ?? "尚無專案" }}
+            template(v-if="DEPLOYMENT_PAGES.includes(page) && deploymentLabel")
+              span.sep(aria-hidden="true") ›
+              span {{ deploymentLabel }}
+            span.sep(aria-hidden="true") ›
+          span.batch-chip(
+            v-if="currentBatch && DEPLOYMENT_PAGES.includes(page)"
+            :title="`${currentBatch.cameraName} 的這一張 SD 卡`"
+          ) 批次 {{ batchTitle(currentBatch) }}
+          h1(v-else) {{ pageTitle }}
+        span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
+      main
+        AccountPanel(v-if="showAccount" :me="me" @close="showAccount = false")
+        UsersPanel(
+          v-if="panel === 'users' && me.user.isSuperuser"
+          :current-user-id="me.user.id"
+          @close="panel = null"
+        )
+        ProjectsPanel(
+          v-if="panel === 'projects'"
+          :projects="me.projects"
+          @close="panel = null"
+          @changed="afterProjects"
+          @members="openMembers"
+        )
+        //- Outside the deployment-dependent block too: a brand-new project has no deployment yet.
+        MembersPanel(
+          v-if="panel === 'members' && membersProject"
+          :key="membersProject.id"
+          :project-id="membersProject.id"
+          :project-name="membersProject.name"
+          :current-user-id="me.user.id"
+          @close="panel = null"
+        )
+        //- Outside the deployment-dependent block: a project with no deployments yet must still reach it.
+        ManagePanel(
+          v-if="panel === 'manage'"
+          :projects="me.projects"
+          :initial-project-id="focusProjectId || activeProjectId"
+          :deployments="deployments"
+          :selected-deployment-id="deploymentId"
+          :start-tab="deployments.length ? 'deployments' : 'cameras'"
+          @close="panel = null"
+          @changed="afterManage"
+        )
+        //- Project-level pages: need the project, not a deployment.
+        SpeciesPanel(
+          v-if="panel === 'species' && activeProject"
+          :project-id="activeProject.id"
+          :project-name="activeProject.name"
+          :species="species"
+          :can-edit="canEdit"
+          @close="panel = null"
+          @changed="afterTag"
+        )
+        ExportPanel(
+          v-if="panel === 'export' && activeProject"
           :key="activeProject.id"
           :project-id="activeProject.id"
           :project-name="activeProject.name"
-          :can-upload="canUpload"
-          @go="goFromDashboard"
-        />
-        <template v-else>
-        <p v-if="loading" class="muted">載入中…</p>
-
-        <div v-else-if="!projectDeployments.length && !error" class="empty">
-          <template v-if="activeProject">
-            <p>「{{ activeProject.name }}」還沒有布設。</p>
-            <p class="muted">
-              先到「相機與布設」新增相機，再建立布設，之後就能匯入影片。
-              <button class="link" @click="go('manage')">開啟相機與布設</button>
-            </p>
-          </template>
-          <template v-else>
-            <p>目前沒有專案。</p>
-            <p class="muted">
-              你還不屬於任何專案。可以自己建立一個，或請專案管理員把你加入。
-              <button class="link" @click="go('projects')">建立專案</button>
-            </p>
-          </template>
-        </div>
-
-        <template v-else-if="current">
-        <!-- on the events tab the batch card already shows files, timezone and progress: only warnings are left here -->
-        <section v-if="page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount" class="summary" aria-label="摘要">
-          <template v-if="page !== 'events'">
-            <span v-if="!currentBatch && deploymentBatches.length > 1" class="muted">全部批次</span>
-            <span class="muted">時區 {{ tz }}</span>
-            <span>共 {{ counts.ALL }} 個檔案</span>
-            <span>{{ events.length }} 個事件</span>
-            <span v-if="untaggedEvents" class="s-suspect">{{ untaggedEvents }} 個未標記</span>
-          </template>
-          <span v-if="counts.SUSPECT" class="s-suspect">{{ counts.SUSPECT }} 個時間可疑</span>
-          <span v-if="counts.CORRECTED" class="s-corrected">{{ counts.CORRECTED }} 個已校正</span>
-          <span v-if="processingCount" class="muted">{{ processingCount }} 個縮圖/瀏覽版處理中…</span>
-          <span v-if="failedCount" class="s-suspect">{{ failedCount }} 個轉檔失敗</span>
-        </section>
-
-        <SearchView
-          v-if="view === 'search'"
-          :key="current.projectId"
-          :project-id="current.projectId"
           :deployments="projectDeployments"
+          :default-contributor="me.user.name ?? ''"
+          @close="panel = null"
+        )
+        InboxPanel(
+          v-if="panel === 'inbox' && canInbox && activeProject"
+          :key="activeProject.id"
+          :project-id="activeProject.id"
+          :project-name="activeProject.name"
+          :deployments="projectDeployments"
+          @close="panel = null"
+          @changed="afterChange"
+          @review="openReview"
+        )
+        BatchesPanel(
+          v-if="panel === 'batches' && activeProject"
+          :key="activeProject.id"
+          :project-name="activeProject.name"
           :batches="batches"
-          :species="species"
-          @play="playing = $event"
-        />
-
-        <StatsView
-          v-else-if="view === 'stats'"
-          :key="current.projectId"
-          :project-id="current.projectId"
-          :deployments="projectDeployments"
-        />
-
-        <ReportView
-          v-else-if="view === 'report'"
-          :key="current.projectId"
-          :project-id="current.projectId"
-          :is-admin="isAdmin"
-        />
-
-        <MapView
-          v-else-if="view === 'map'"
-          :key="current.projectId"
-          :project-id="current.projectId"
-          @open="openDeployment"
-        />
-
-        <template v-else-if="view === 'files'">
-          <p v-if="currentLocked" class="banner" role="status">
-            此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
-          </p>
-          <p v-if="counts.SUSPECT && !correcting" class="banner" role="status">
-            <template v-if="canEdit">
-              有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
-            </template>
-            <template v-else>
-              有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
-            </template>
-          </p>
-
-          <p v-if="nameMismatchCount" class="banner" role="status">
-            有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣，
-            可能是 SD 卡放錯布設，請確認。
-            <button class="link" @click="filter = 'NAME_MISMATCH'">只看這些檔案</button>
-            <button class="link" @click="dismissNameMismatch()">全部都是辨識錯誤，不再提醒</button>
-          </p>
-
-          <CorrectionPanel
-            v-if="correcting && canEdit"
-            :key="correcting.id"
-            :anchor="correcting"
-            :all-media="correctionMedia"
-            :batches="deploymentBatches"
-            :tz="tz"
-            :deployment-id="deploymentId"
-            @close="correcting = null"
-            @applied="afterChange"
-          />
-
-          <nav class="filters" aria-label="篩選">
-            <button
-              v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
-              :key="f.key"
-              :class="{ on: filter === f.key }"
-              :aria-pressed="filter === f.key"
-              @click="filter = f.key"
-            >
-              {{ f.label }} <span class="n">{{ counts[f.key] }}</span>
-            </button>
-          </nav>
-
-          <MediaTable
-            :rows="rows"
-            :batch-names="batchNames"
-            :locked-batch-ids="lockedIds"
-            :tz="tz"
-            :can-edit="canEdit && !currentLocked"
-            :active-anchor-id="correcting?.id ?? null"
-            :dismissed="dismissedMismatch"
-            @dismiss="dismissNameMismatch([$event.id])"
-            @restore="restoreNameMismatch($event.id)"
-            @play="playing = $event"
-            @correct="startCorrection"
-          />
-
-          <CorrectionList :rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert" />
-        </template>
-
-        <div v-else ref="splitEl" class="split">
-          <aside ref="listCol" class="list-col" aria-label="事件清單">
-            <EventsView
-              :events="events"
-              :tz="tz"
-              :can-edit="canEdit"
-              :active-event-id="tagging?.id ?? null"
-              :batch="currentBatch"
-              :batches="deploymentBatches"
-              :locked-batch-ids="lockedIds"
-              :batch-busy="batchBusy"
-              @select="selectEvent"
-              @blank="markBlank"
-              @batch-action="actOnBatch"
-            />
-          </aside>
-          <section ref="detailEl" class="detail-col">
-            <p v-if="tagNote" class="ok" role="status">{{ tagNote }}</p>
-            <TagPanel
-              v-if="tagging"
-              :event="tagging"
-              :species="species"
-              :project-id="current.projectId"
-              :tz="tz"
-              :readonly="!canEdit || taggingLocked"
-              :locked="taggingLocked"
-              :next-event="nextUntaggedInBatch(events, tagging.id)"
-              @close="tagging = null"
-              @changed="onTagChanged"
-              @go="onTagGo"
-            />
-            <div v-else class="placeholder muted">
-              <p>
-                <template v-if="events.length">點左邊的事件，就會在這裡播放影片{{ canEdit ? "並開始標記" : "" }}。</template>
-                <template v-else>這個布設還沒有事件。先匯入影片。</template>
-              </p>
-            </div>
-          </section>
-        </div>
-        </template>
-        </template>
-      </template>
-    </main>
-    </div>
-
-    <VideoDialog v-if="playing" :key="playing.id" :media="playing" @close="playing = null" />
-  </div>
+          :can-edit="canEdit"
+          @close="panel = null"
+          @changed="run(loadDeployment)"
+          @open="openBatch"
+        )
+        UploadPanel(
+          v-if="panel === 'upload' && canUpload && current"
+          :key="current.id"
+          :deployment-id="current.id"
+          :deployment-label="deploymentLabel"
+          @close="panel = null"
+          @changed="afterChange"
+        )
+        p.err(v-if="error" role="alert")
+          | 無法載入：{{ error }}（請確認 API 已啟動：
+          code pnpm dev:api
+          | ）
+        template(v-if="!focusPanel")
+          OverviewView(
+            v-if="view === 'overview'"
+            :active-project-id="activeProjectId"
+            @open="openFromOverview"
+            @create="go('projects')"
+          )
+          ProjectDashboard(
+            v-else-if="view === 'dashboard' && activeProject"
+            :key="activeProject.id"
+            :project-id="activeProject.id"
+            :project-name="activeProject.name"
+            :can-upload="canUpload"
+            @go="goFromDashboard"
+          )
+          template(v-else)
+            p.muted(v-if="loading") 載入中…
+            .empty(v-else-if="!projectDeployments.length && !error")
+              template(v-if="activeProject")
+                p 「{{ activeProject.name }}」還沒有布設。
+                p.muted
+                  | 先到「相機與布設」新增相機，再建立布設，之後就能匯入影片。 
+                  button.link(@click="go('manage')") 開啟相機與布設
+              template(v-else)
+                p 目前沒有專案。
+                p.muted
+                  | 你還不屬於任何專案。可以自己建立一個，或請專案管理員把你加入。 
+                  button.link(@click="go('projects')") 建立專案
+            template(v-else-if="current")
+              //- on the events tab the batch card already shows files, timezone and progress: only warnings are left here
+              section.summary(
+                v-if="page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount"
+                aria-label="摘要"
+              )
+                template(v-if="page !== 'events'")
+                  span.muted(v-if="!currentBatch && deploymentBatches.length > 1") 全部批次
+                  span.muted 時區 {{ tz }}
+                  span 共 {{ counts.ALL }} 個檔案
+                  span {{ events.length }} 個事件
+                  span.s-suspect(v-if="untaggedEvents") {{ untaggedEvents }} 個未標記
+                span.s-suspect(v-if="counts.SUSPECT") {{ counts.SUSPECT }} 個時間可疑
+                span.s-corrected(v-if="counts.CORRECTED") {{ counts.CORRECTED }} 個已校正
+                span.muted(v-if="processingCount") {{ processingCount }} 個縮圖/瀏覽版處理中…
+                span.s-suspect(v-if="failedCount") {{ failedCount }} 個轉檔失敗
+              SearchView(
+                v-if="view === 'search'"
+                :key="current.projectId"
+                :project-id="current.projectId"
+                :deployments="projectDeployments"
+                :batches="batches"
+                :species="species"
+                @play="playing = $event"
+              )
+              StatsView(
+                v-else-if="view === 'stats'"
+                :key="current.projectId"
+                :project-id="current.projectId"
+                :deployments="projectDeployments"
+              )
+              ReportView(
+                v-else-if="view === 'report'"
+                :key="current.projectId"
+                :project-id="current.projectId"
+                :is-admin="isAdmin"
+              )
+              MapView(
+                v-else-if="view === 'map'"
+                :key="current.projectId"
+                :project-id="current.projectId"
+                @open="openDeployment"
+              )
+              template(v-else-if="view === 'files'")
+                p.banner(v-if="currentLocked" role="status") 此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
+                p.banner(v-if="counts.SUSPECT && !correcting" role="status")
+                  template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
+                  template(v-else) 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
+                p.banner(v-if="nameMismatchCount" role="status")
+                  | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
+                  button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
+                  button.link(@click="dismissNameMismatch()") 全部都是辨識錯誤，不再提醒
+                CorrectionPanel(
+                  v-if="correcting && canEdit"
+                  :key="correcting.id"
+                  :anchor="correcting"
+                  :all-media="correctionMedia"
+                  :batches="deploymentBatches"
+                  :tz="tz"
+                  :deployment-id="deploymentId"
+                  @close="correcting = null"
+                  @applied="afterChange"
+                )
+                nav.filters(aria-label="篩選")
+                  button(
+                    v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
+                    :key="f.key"
+                    :class="{ on: filter === f.key }"
+                    :aria-pressed="filter === f.key"
+                    @click="filter = f.key"
+                  )
+                    | {{ f.label }} 
+                    span.n {{ counts[f.key] }}
+                MediaTable(
+                  :rows="rows"
+                  :batch-names="batchNames"
+                  :locked-batch-ids="lockedIds"
+                  :tz="tz"
+                  :can-edit="canEdit && !currentLocked"
+                  :active-anchor-id="correcting?.id ?? null"
+                  :dismissed="dismissedMismatch"
+                  @dismiss="dismissNameMismatch([$event.id])"
+                  @restore="restoreNameMismatch($event.id)"
+                  @play="playing = $event"
+                  @correct="startCorrection"
+                )
+                CorrectionList(:rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert")
+              .split(v-else ref="splitEl")
+                aside.list-col(ref="listCol" aria-label="事件清單")
+                  EventsView(
+                    :events="events"
+                    :tz="tz"
+                    :can-edit="canEdit"
+                    :active-event-id="tagging?.id ?? null"
+                    :batch="currentBatch"
+                    :batches="deploymentBatches"
+                    :locked-batch-ids="lockedIds"
+                    :batch-busy="batchBusy"
+                    @select="selectEvent"
+                    @blank="markBlank"
+                    @batch-action="actOnBatch"
+                  )
+                section.detail-col(ref="detailEl")
+                  p.ok(v-if="tagNote" role="status") {{ tagNote }}
+                  TagPanel(
+                    v-if="tagging"
+                    :event="tagging"
+                    :species="species"
+                    :project-id="current.projectId"
+                    :tz="tz"
+                    :readonly="!canEdit || taggingLocked"
+                    :locked="taggingLocked"
+                    :next-event="nextUntaggedInBatch(events, tagging.id)"
+                    @close="tagging = null"
+                    @changed="onTagChanged"
+                    @go="onTagGo"
+                  )
+                  .placeholder.muted(v-else)
+                    p
+                      template(v-if="events.length") 點左邊的事件，就會在這裡播放影片{{ canEdit ? "並開始標記" : "" }}。
+                      template(v-else) 這個布設還沒有事件。先匯入影片。
+    VideoDialog(v-if="playing" :key="playing.id" :media="playing" @close="playing = null")
 </template>
 
 <style scoped>

@@ -15,35 +15,24 @@ const useProxy = computed(() => props.media.hasProxy && !wantOriginal.value);
 const src = computed(() => (useProxy.value ? api.proxyUrl(props.media.id) : api.streamUrl(props.media.id)));
 </script>
 
-<template>
-  <dialog ref="dlg" @close="emit('close')" @click.self="dlg?.close()">
-    <header>
-      <strong>{{ media.originalFilename }}</strong>
-      <button @click="dlg?.close()">關閉</button>
-    </header>
-
-    <video :key="src" :src="src" controls autoplay preload="metadata" />
-
-    <div class="bar">
-      <template v-if="media.hasProxy">
-        <div class="seg" role="group" aria-label="畫質">
-          <button :class="{ on: !wantOriginal }" :aria-pressed="!wantOriginal" @click="wantOriginal = false">
-            瀏覽版 {{ media.proxyHeight }}p
-            <span v-if="media.proxySizeBytes" class="muted">· {{ formatBytes(media.proxySizeBytes) }}</span>
-          </button>
-          <button :class="{ on: wantOriginal }" :aria-pressed="wantOriginal" @click="wantOriginal = true">
-            原始檔 {{ media.height }}p <span class="muted">· {{ formatBytes(media.sizeBytes) }}</span>
-          </button>
-        </div>
-      </template>
-      <span v-else class="muted">
-        {{ media.status === "FAILED" ? "瀏覽版轉檔失敗，目前播放原始檔。" : "瀏覽版還在處理中，目前播放原始檔（檔案較大，載入可能較慢）。" }}
-      </span>
-      <a :href="api.streamUrl(media.id)" :download="media.originalFilename">下載原始檔</a>
-    </div>
-
-    <p class="muted note">畫面下方燒錄的日期時間是相機內建時鐘；若與實際不符，請用「校正時間」。</p>
-  </dialog>
+<template lang="pug">
+  dialog(ref="dlg" @close="emit('close')" @click.self="dlg?.close()")
+    header
+      strong {{ media.originalFilename }}
+      button(@click="dlg?.close()") 關閉
+    video(:key="src" :src="src" controls autoplay preload="metadata")
+    .bar
+      template(v-if="media.hasProxy")
+        .seg(role="group" aria-label="畫質")
+          button(:class="{ on: !wantOriginal }" :aria-pressed="!wantOriginal" @click="wantOriginal = false")
+            | 瀏覽版 {{ media.proxyHeight }}p 
+            span.muted(v-if="media.proxySizeBytes") · {{ formatBytes(media.proxySizeBytes) }}
+          button(:class="{ on: wantOriginal }" :aria-pressed="wantOriginal" @click="wantOriginal = true")
+            | 原始檔 {{ media.height }}p 
+            span.muted · {{ formatBytes(media.sizeBytes) }}
+      span.muted(v-else) {{ media.status === "FAILED" ? "瀏覽版轉檔失敗，目前播放原始檔。" : "瀏覽版還在處理中，目前播放原始檔（檔案較大，載入可能較慢）。" }}
+      a(:href="api.streamUrl(media.id)" :download="media.originalFilename") 下載原始檔
+    p.muted.note 畫面下方燒錄的日期時間是相機內建時鐘；若與實際不符，請用「校正時間」。
 </template>
 
 <style scoped>

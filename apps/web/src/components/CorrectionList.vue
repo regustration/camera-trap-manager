@@ -10,33 +10,25 @@ defineEmits<{ revert: [id: string] }>();
 const confirming = ref<string | null>(null);
 </script>
 
-<template>
-  <section v-if="rows.length" aria-label="校正紀錄">
-    <h2>校正紀錄</h2>
-    <ul>
-      <li v-for="c in rows" :key="c.id" :class="{ reverted: c.revertedAt }">
-        <div>
-          <strong class="mono">{{ formatOffset(c.offsetSec) }}</strong>
-          <span class="muted"> · 影響 {{ c.affectedCount }} 個檔案</span>
-          <span v-if="c.scope.batchId" class="muted">· 僅一個批次</span>
-          <span v-if="c.scope.rawFrom" class="muted">
-            · 範圍 {{ formatWall(c.scope.rawFrom) }} ～ {{ c.scope.rawTo ? formatWall(c.scope.rawTo) : "—" }}
-          </span>
-          <div v-if="c.reason" class="muted">原因：{{ c.reason }}</div>
-          <div class="muted small">{{ new Date(c.createdAt).toLocaleString() }}</div>
-        </div>
-        <div class="end">
-          <span v-if="c.revertedAt" class="muted">已還原</span>
-          <template v-else-if="!canEdit" />
-          <template v-else-if="confirming === c.id">
-            <button class="danger" @click="$emit('revert', c.id); confirming = null">確定還原</button>
-            <button class="link" @click="confirming = null">取消</button>
-          </template>
-          <button v-else @click="confirming = c.id">還原</button>
-        </div>
-      </li>
-    </ul>
-  </section>
+<template lang="pug">
+  section(v-if="rows.length" aria-label="校正紀錄")
+    h2 校正紀錄
+    ul
+      li(v-for="c in rows" :key="c.id" :class="{ reverted: c.revertedAt }")
+        div
+          strong.mono {{ formatOffset(c.offsetSec) }}
+          span.muted · 影響 {{ c.affectedCount }} 個檔案
+          span.muted(v-if="c.scope.batchId") · 僅一個批次
+          span.muted(v-if="c.scope.rawFrom") · 範圍 {{ formatWall(c.scope.rawFrom) }} ～ {{ c.scope.rawTo ? formatWall(c.scope.rawTo) : "—" }}
+          .muted(v-if="c.reason") 原因：{{ c.reason }}
+          .muted.small {{ new Date(c.createdAt).toLocaleString() }}
+        .end
+          span.muted(v-if="c.revertedAt") 已還原
+          template(v-else-if="!canEdit")
+          template(v-else-if="confirming === c.id")
+            button.danger(@click="$emit('revert', c.id); confirming = null") 確定還原
+            button.link(@click="confirming = null") 取消
+          button(v-else @click="confirming = c.id") 還原
 </template>
 
 <style scoped>

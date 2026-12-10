@@ -71,89 +71,67 @@ const remove = (c: Camera) =>
   });
 </script>
 
-<template>
-  <div>
-    <table>
-      <thead>
-        <tr>
-          <th>名稱</th>
-          <th>品牌 / 型號</th>
-          <th>序號</th>
-          <th title="相機把自己的名字燒錄在畫面資訊條上的文字（例如 CORE_CAM、CAMERA1）">畫面上的名稱</th>
-          <th>布設數</th>
-          <th v-if="canEdit"></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="c in cameras" :key="c.id" :class="{ editing: c.id === editingId }">
-          <td>{{ c.name }}</td>
-          <td>{{ c.brand }}<span v-if="c.model" class="muted"> · {{ c.model }}</span></td>
-          <td>{{ c.serial ?? "—" }}</td>
-          <td class="mono">{{ c.overlayName ?? "—" }}</td>
-          <td>{{ c.deploymentCount }}</td>
-          <td v-if="canEdit" class="end">
-            <template v-if="confirmDelete === c.id">
-              <button class="danger" :disabled="busy" @click="remove(c)">確定刪除</button>
-              <button class="link" @click="confirmDelete = null">取消</button>
-            </template>
-            <template v-else>
-              <button class="link" @click="startEdit(c)">編輯</button>
-              <button
-                class="link"
+<template lang="pug">
+  div
+    table
+      thead
+        tr
+          th 名稱
+          th 品牌 / 型號
+          th 序號
+          th(title="相機把自己的名字燒錄在畫面資訊條上的文字（例如 CORE_CAM、CAMERA1）") 畫面上的名稱
+          th 布設數
+          th(v-if="canEdit")
+      tbody
+        tr(v-for="c in cameras" :key="c.id" :class="{ editing: c.id === editingId }")
+          td {{ c.name }}
+          td
+            | {{ c.brand }}
+            span.muted(v-if="c.model") · {{ c.model }}
+          td {{ c.serial ?? "—" }}
+          td.mono {{ c.overlayName ?? "—" }}
+          td {{ c.deploymentCount }}
+          td.end(v-if="canEdit")
+            template(v-if="confirmDelete === c.id")
+              button.danger(:disabled="busy" @click="remove(c)") 確定刪除
+              button.link(@click="confirmDelete = null") 取消
+            template(v-else)
+              button.link(@click="startEdit(c)") 編輯
+              button.link(
                 :disabled="c.deploymentCount > 0"
                 :title="c.deploymentCount > 0 ? '還有布設在使用這台相機' : ''"
                 @click="confirmDelete = c.id"
-              >
-                刪除
-              </button>
-            </template>
-          </td>
-        </tr>
-        <tr v-if="!cameras.length">
-          <td colspan="6" class="muted empty">還沒有相機。先新增一台，再建立布設。</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <form v-if="canEdit" @submit.prevent="save">
-      <h3>{{ editingId ? "編輯相機" : "新增相機" }}</h3>
-      <div class="fields">
-        <label>
-          名稱（你自己認得的名字）
-          <input v-model="form.name" type="text" maxlength="100" required placeholder="例如：核心樣區-01" />
-        </label>
-        <label>
-          品牌
-          <input v-model="form.brand" type="text" list="brands" maxlength="50" required />
-          <datalist id="brands"><option v-for="b in BRANDS" :key="b" :value="b" /></datalist>
-        </label>
-        <label>
-          型號
-          <input v-model="form.model" type="text" maxlength="100" placeholder="例如：Trophy Cam HD" />
-        </label>
-        <label>
-          序號
-          <input v-model="form.serial" type="text" maxlength="100" />
-        </label>
-        <label>
-          畫面資訊條上的名稱
-          <input v-model="form.overlayName" type="text" maxlength="100" placeholder="例如：CORE_CAM" />
-        </label>
-        <label class="wide">
-          備註
-          <input v-model="form.note" type="text" maxlength="1000" />
-        </label>
-      </div>
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <div class="actions">
-        <button class="primary" type="submit" :disabled="busy || !form.name.trim() || !form.brand.trim()">
-          {{ editingId ? "儲存變更" : "新增相機" }}
-        </button>
-        <button v-if="editingId" type="button" @click="reset">取消編輯</button>
-      </div>
-    </form>
-    <p v-else class="muted">你是檢視者，只能查看。</p>
-  </div>
+              ) 刪除
+        tr(v-if="!cameras.length")
+          td.muted.empty(colspan="6") 還沒有相機。先新增一台，再建立布設。
+    form(v-if="canEdit" @submit.prevent="save")
+      h3 {{ editingId ? "編輯相機" : "新增相機" }}
+      .fields
+        label
+          | 名稱（你自己認得的名字） 
+          input(v-model="form.name" type="text" maxlength="100" required placeholder="例如：核心樣區-01")
+        label
+          | 品牌 
+          input(v-model="form.brand" type="text" list="brands" maxlength="50" required)
+          datalist#brands
+            option(v-for="b in BRANDS" :key="b" :value="b")
+        label
+          | 型號 
+          input(v-model="form.model" type="text" maxlength="100" placeholder="例如：Trophy Cam HD")
+        label
+          | 序號 
+          input(v-model="form.serial" type="text" maxlength="100")
+        label
+          | 畫面資訊條上的名稱 
+          input(v-model="form.overlayName" type="text" maxlength="100" placeholder="例如：CORE_CAM")
+        label.wide
+          | 備註 
+          input(v-model="form.note" type="text" maxlength="1000")
+      p.err(v-if="error" role="alert") {{ error }}
+      .actions
+        button.primary(type="submit" :disabled="busy || !form.name.trim() || !form.brand.trim()") {{ editingId ? "儲存變更" : "新增相機" }}
+        button(v-if="editingId" type="button" @click="reset") 取消編輯
+    p.muted(v-else) 你是檢視者，只能查看。
 </template>
 
 <style scoped>

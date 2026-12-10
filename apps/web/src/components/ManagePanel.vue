@@ -42,38 +42,44 @@ async function changed(selectId?: string) {
 }
 </script>
 
-<template>
-  <section class="panel" aria-label="相機與布設">
-    <header>
-      <h2>相機與布設</h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-
-    <p class="muted intro">
-      <strong>相機</strong>是你的設備；<strong>布設</strong>是「某台相機在某個地點、某段期間」的一次架設，影片都歸屬於某個布設。
-      時區決定相機的時鐘怎麼換算成真實時間，Camtrap DP 匯出也需要座標與起訖時間。
-    </p>
-
-    <label v-if="projects.length > 1" class="projectpick">
-      專案
-      <select v-model="projectId">
-        <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ ROLE_LABEL[p.role] }}）</option>
-      </select>
-    </label>
-
-    <div class="tabs" role="tablist">
-      <button role="tab" :aria-selected="tab === 'deployments'" :class="{ on: tab === 'deployments' }" @click="tab = 'deployments'">
-        布設
-      </button>
-      <button role="tab" :aria-selected="tab === 'cameras'" :class="{ on: tab === 'cameras' }" @click="tab = 'cameras'">
-        相機 <span class="n">{{ cameras.length }}</span>
-      </button>
-    </div>
-
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-
-    <CameraSection v-if="tab === 'cameras'" :project-id="projectId" :cameras="cameras" :can-edit="canEdit" @changed="changed()" />
-    <DeploymentSection
+<template lang="pug">
+  section.panel(aria-label="相機與布設")
+    header
+      h2 相機與布設
+      button.link(@click="emit('close')") 關閉
+    p.muted.intro
+      strong 相機
+      | 是你的設備；
+      strong 布設
+      | 是「某台相機在某個地點、某段期間」的一次架設，影片都歸屬於某個布設。 時區決定相機的時鐘怎麼換算成真實時間，Camtrap DP 匯出也需要座標與起訖時間。
+    label.projectpick(v-if="projects.length > 1")
+      | 專案 
+      select(v-model="projectId")
+        option(v-for="p in projects" :key="p.id" :value="p.id") {{ p.name }}（{{ ROLE_LABEL[p.role] }}）
+    .tabs(role="tablist")
+      button(
+        role="tab"
+        :aria-selected="tab === 'deployments'"
+        :class="{ on: tab === 'deployments' }"
+        @click="tab = 'deployments'"
+      ) 布設
+      button(
+        role="tab"
+        :aria-selected="tab === 'cameras'"
+        :class="{ on: tab === 'cameras' }"
+        @click="tab = 'cameras'"
+      )
+        | 相機 
+        span.n {{ cameras.length }}
+    p.err(v-if="error" role="alert") {{ error }}
+    CameraSection(
+      v-if="tab === 'cameras'"
+      :project-id="projectId"
+      :cameras="cameras"
+      :can-edit="canEdit"
+      @changed="changed()"
+    )
+    DeploymentSection(
       v-else
       :project-id="projectId"
       :cameras="cameras"
@@ -82,8 +88,7 @@ async function changed(selectId?: string) {
       :selected-id="selectedDeploymentId"
       @changed="changed"
       @need-camera="tab = 'cameras'"
-    />
-  </section>
+    )
 </template>
 
 <style scoped>

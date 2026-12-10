@@ -54,27 +54,26 @@ const tipStyle = computed(() => {
 });
 </script>
 
-<template>
-  <figure class="chart">
-    <figcaption>
-      <strong>{{ title }}</strong>
-      <button class="link" type="button" :aria-pressed="showTable" @click="showTable = !showTable">
-        {{ showTable ? "看圖表" : "看表格" }}
-      </button>
-    </figcaption>
-
-    <div v-if="!showTable" class="plot">
-      <svg :viewBox="`0 0 ${W} ${H}`" role="img" :aria-label="`${title}：共 ${total} ${unit}`" @mouseleave="hover = null">
-        <g class="grid">
-          <template v-for="t in scale.ticks" :key="t">
-            <line :x1="M.left" :x2="W - M.right" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }" />
-            <text :x="M.left - 6" :y="y(t) + 4" text-anchor="end">{{ tickText(t) }}</text>
-          </template>
-        </g>
-        <g>
-          <template v-for="(b, i) in bars" :key="i">
-            <!-- a wider invisible target than the bar itself -->
-            <rect
+<template lang="pug">
+  figure.chart
+    figcaption
+      strong {{ title }}
+      button.link(type="button" :aria-pressed="showTable" @click="showTable = !showTable") {{ showTable ? "看圖表" : "看表格" }}
+    .plot(v-if="!showTable")
+      svg(
+        :viewBox="`0 0 ${W} ${H}`"
+        role="img"
+        :aria-label="`${title}：共 ${total} ${unit}`"
+        @mouseleave="hover = null"
+      )
+        g.grid
+          template(v-for="t in scale.ticks" :key="t")
+            line(:x1="M.left" :x2="W - M.right" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }")
+            text(:x="M.left - 6" :y="y(t) + 4" text-anchor="end") {{ tickText(t) }}
+        g
+          template(v-for="(b, i) in bars" :key="i")
+            //- a wider invisible target than the bar itself
+            rect(
               :x="M.left + i * slot"
               :y="M.top"
               :width="slot"
@@ -85,28 +84,23 @@ const tipStyle = computed(() => {
               @blur="hover = null"
               tabindex="0"
               :aria-label="`${b.label}：${b.value} ${unit}`"
-            />
-            <path :d="path(i, b.value)" class="bar" :class="{ on: hover === i }" pointer-events="none" />
-            <text v-if="i % every === 0" class="x" :x="M.left + i * slot + slot / 2" :y="H - 8" text-anchor="middle">{{ b.label }}</text>
-          </template>
-        </g>
-      </svg>
-      <div v-if="hover !== null" class="tip" :style="tipStyle" role="status">
-        <strong>{{ bars[hover]!.value.toLocaleString("en-US") }}</strong> {{ unit }}
-        <div class="muted">{{ bars[hover]!.label }}</div>
-      </div>
-      <p v-if="total === 0" class="none muted">這個期間沒有資料</p>
-    </div>
-
-    <table v-else>
-      <thead>
-        <tr><th>{{ labelHeader }}</th><th class="num">{{ unit }}</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="(b, i) in bars" :key="i"><td>{{ b.label }}</td><td class="num">{{ b.value.toLocaleString("en-US") }}</td></tr>
-      </tbody>
-    </table>
-  </figure>
+            )
+            path.bar(:d="path(i, b.value)" :class="{ on: hover === i }" pointer-events="none")
+            text.x(v-if="i % every === 0" :x="M.left + i * slot + slot / 2" :y="H - 8" text-anchor="middle") {{ b.label }}
+      .tip(v-if="hover !== null" :style="tipStyle" role="status")
+        strong {{ bars[hover]!.value.toLocaleString("en-US") }}
+        |  {{ unit }} 
+        .muted {{ bars[hover]!.label }}
+      p.none.muted(v-if="total === 0") 這個期間沒有資料
+    table(v-else)
+      thead
+        tr
+          th {{ labelHeader }}
+          th.num {{ unit }}
+      tbody
+        tr(v-for="(b, i) in bars" :key="i")
+          td {{ b.label }}
+          td.num {{ b.value.toLocaleString("en-US") }}
 </template>
 
 <style scoped>

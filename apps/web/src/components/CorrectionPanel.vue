@@ -88,93 +88,65 @@ async function apply() {
 }
 </script>
 
-<template>
-  <section class="panel" aria-label="校正時間">
-    <header>
-      <h2>校正時間</h2>
-      <button class="link" @click="emit('close')">取消</button>
-    </header>
-
-    <p class="intro">
-      對照這支影片，填入它<strong>實際拍攝的時間</strong>，系統會算出相機時鐘的誤差，套用到同一段錯誤時鐘的檔案。原始時間不會被改動，之後可以還原。
-    </p>
-
-    <dl>
-      <dt>校正的檔案</dt>
-      <dd>{{ anchor.originalFilename }}</dd>
-      <dt>相機記錄的時間</dt>
-      <dd class="mono">{{ formatWall(anchor.cameraTimeRaw) }}</dd>
-    </dl>
-
-    <fieldset v-if="ownBatch" class="scope">
-      <legend>套用到</legend>
-      <label class="radio">
-        <input v-model="scope" type="radio" value="batch" />
-        僅這個批次（{{ batchTitle(ownBatch) }}）
-      </label>
-      <label class="radio">
-        <input v-model="scope" type="radio" value="deployment" />
-        整個布設（所有批次，範圍內的檔案都會動）
-      </label>
-    </fieldset>
-
-    <div class="fields">
-      <label>
-        實際拍攝時間（{{ tz }}）
-        <input v-model="trueInput" type="datetime-local" step="1" />
-      </label>
-      <label>
-        套用範圍（相機記錄時間前後各幾天）
-        <input v-model.number="spanDays" type="number" min="1" step="1" />
-      </label>
-      <label class="wide">
-        原因（選填）
-        <input v-model="reason" type="text" maxlength="500" placeholder="例如：電池更換後時鐘重設" />
-      </label>
-    </div>
-
-    <p v-if="!trueWall" class="muted">請先填入實際拍攝時間，會立即顯示預覽。</p>
-    <p v-else-if="!validSpan" class="err">套用範圍必須大於 0。</p>
-    <p v-if="loadingPreview" class="muted">計算預覽中…</p>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-
-    <div v-if="preview" class="preview">
-      <p>
-        偏移量 <strong class="mono">{{ formatOffset(preview.offsetSec) }}</strong>，將影響
-        <strong>{{ preview.affected.length }}</strong> 個檔案
-        <span class="muted">（相機記錄時間 {{ preview.rawFrom ? formatWall(preview.rawFrom) : "—" }} ～
-          {{ preview.rawTo ? formatWall(preview.rawTo) : "—" }}）</span>
-      </p>
-      <p v-if="alreadyFine > 0" class="warn" role="status">
-        注意：其中 {{ alreadyFine }} 個檔案目前時間是「正常」，確定它們也該一起校正嗎？若不是，請縮小套用範圍。
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>檔名</th>
-            <th>校正前（{{ tz }}）</th>
-            <th>校正後（{{ tz }}）</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="a in preview.affected.slice(0, PREVIEW_ROWS)" :key="a.id">
-            <td>{{ names.get(a.id)?.originalFilename }}</td>
-            <td class="mono">{{ formatInstant(a.beforeUtc, tz) }}</td>
-            <td class="mono">{{ formatInstant(a.afterUtc, tz) }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="preview.affected.length > PREVIEW_ROWS" class="muted">
-        另有 {{ preview.affected.length - PREVIEW_ROWS }} 個檔案未列出。
-      </p>
-    </div>
-
-    <footer>
-      <button class="primary" :disabled="!preview || applying" @click="apply">
-        {{ applying ? "套用中…" : "確認套用" }}
-      </button>
-    </footer>
-  </section>
+<template lang="pug">
+  section.panel(aria-label="校正時間")
+    header
+      h2 校正時間
+      button.link(@click="emit('close')") 取消
+    p.intro
+      | 對照這支影片，填入它
+      strong 實際拍攝的時間
+      | ，系統會算出相機時鐘的誤差，套用到同一段錯誤時鐘的檔案。原始時間不會被改動，之後可以還原。
+    dl
+      dt 校正的檔案
+      dd {{ anchor.originalFilename }}
+      dt 相機記錄的時間
+      dd.mono {{ formatWall(anchor.cameraTimeRaw) }}
+    fieldset.scope(v-if="ownBatch")
+      legend 套用到
+      label.radio
+        input(v-model="scope" type="radio" value="batch")
+        |  僅這個批次（{{ batchTitle(ownBatch) }}）
+      label.radio
+        input(v-model="scope" type="radio" value="deployment")
+        |  整個布設（所有批次，範圍內的檔案都會動）
+    .fields
+      label
+        | 實際拍攝時間（{{ tz }}） 
+        input(v-model="trueInput" type="datetime-local" step="1")
+      label
+        | 套用範圍（相機記錄時間前後各幾天） 
+        input(v-model.number="spanDays" type="number" min="1" step="1")
+      label.wide
+        | 原因（選填） 
+        input(v-model="reason" type="text" maxlength="500" placeholder="例如：電池更換後時鐘重設")
+    p.muted(v-if="!trueWall") 請先填入實際拍攝時間，會立即顯示預覽。
+    p.err(v-else-if="!validSpan") 套用範圍必須大於 0。
+    p.muted(v-if="loadingPreview") 計算預覽中…
+    p.err(v-if="error" role="alert") {{ error }}
+    .preview(v-if="preview")
+      p
+        | 偏移量 
+        strong.mono {{ formatOffset(preview.offsetSec) }}
+        | ，將影響 
+        strong {{ preview.affected.length }}
+        |  個檔案 
+        span.muted （相機記錄時間 {{ preview.rawFrom ? formatWall(preview.rawFrom) : "—" }} ～ {{ preview.rawTo ? formatWall(preview.rawTo) : "—" }}）
+      p.warn(v-if="alreadyFine > 0" role="status") 注意：其中 {{ alreadyFine }} 個檔案目前時間是「正常」，確定它們也該一起校正嗎？若不是，請縮小套用範圍。
+      table
+        thead
+          tr
+            th 檔名
+            th 校正前（{{ tz }}）
+            th 校正後（{{ tz }}）
+        tbody
+          tr(v-for="a in preview.affected.slice(0, PREVIEW_ROWS)" :key="a.id")
+            td {{ names.get(a.id)?.originalFilename }}
+            td.mono {{ formatInstant(a.beforeUtc, tz) }}
+            td.mono {{ formatInstant(a.afterUtc, tz) }}
+      p.muted(v-if="preview.affected.length > PREVIEW_ROWS") 另有 {{ preview.affected.length - PREVIEW_ROWS }} 個檔案未列出。
+    footer
+      button.primary(:disabled="!preview || applying" @click="apply") {{ applying ? "套用中…" : "確認套用" }}
 </template>
 
 <style scoped>

@@ -87,101 +87,82 @@ const percent = (b: ProjectBatch) => (b.eventCount ? Math.round(((b.eventCount -
 const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
 </script>
 
-<template>
-  <section class="panel" aria-label="批次整理">
-    <header>
-      <h2>批次整理 <span class="muted">· {{ projectName }}</span></h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-    <p class="muted intro">
-      一個批次是一台相機的一張 SD 卡。每次回收會依相機產生多個批次；各批次分開標記，標完按「標記完成」，確認無誤再「歸檔」。
-      歸檔後標記與時間校正會鎖住，需要時可以解鎖。
-    </p>
-
-    <p v-if="note" class="ok" role="status">{{ note }}</p>
-    <p v-if="failed" class="err" role="alert">{{ failed }}</p>
-    <p v-if="!batches.length" class="muted empty">這個專案還沒有批次。匯入並指派布設後，每張 SD 卡會自動成為一個批次。</p>
-
-    <section v-for="g in groups" :key="g.retrievedOn ?? 'none'" class="group" :aria-label="`${dayLabel(g.retrievedOn)}`">
-      <h3>
-        {{ dayLabel(g.retrievedOn) }}<template v-if="g.retrievedOn"> 回收</template>
-        <span class="muted small">· {{ g.cameras }} 台相機，{{ g.done }} 張已完成</span>
-      </h3>
-
-      <ul class="rows">
-        <li v-for="b in g.batches" :key="b.id" class="row" :class="{ archived: b.curation === 'ARCHIVED' }">
-          <div class="main">
-            <div class="line">
-              <strong>{{ b.cameraName }}</strong>
-              <span class="name mono">{{ batchTitle(b) }}</span>
-              <span class="state" :class="b.curation">{{ CURATION_LABEL[b.curation] }}</span>
-            </div>
-            <div class="muted small">
-              <template v-if="b.locationName">{{ b.locationName }} · </template>
-              <template v-if="rangeLabel(b)">{{ rangeLabel(b) }} · </template>
-              {{ b.mediaCount }} 個檔案 · {{ b.eventCount }} 個事件
-            </div>
-            <div class="prog" :title="`已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`">
-              <div
-                class="track"
+<template lang="pug">
+  section.panel(aria-label="批次整理")
+    header
+      h2
+        | 批次整理 
+        span.muted · {{ projectName }}
+      button.link(@click="emit('close')") 關閉
+    p.muted.intro 一個批次是一台相機的一張 SD 卡。每次回收會依相機產生多個批次；各批次分開標記，標完按「標記完成」，確認無誤再「歸檔」。 歸檔後標記與時間校正會鎖住，需要時可以解鎖。
+    p.ok(v-if="note" role="status") {{ note }}
+    p.err(v-if="failed" role="alert") {{ failed }}
+    p.muted.empty(v-if="!batches.length") 這個專案還沒有批次。匯入並指派布設後，每張 SD 卡會自動成為一個批次。
+    section.group(v-for="g in groups" :key="g.retrievedOn ?? 'none'" :aria-label="`${dayLabel(g.retrievedOn)}`")
+      h3
+        | {{ dayLabel(g.retrievedOn) }}
+        template(v-if="g.retrievedOn") 回收
+        span.muted.small · {{ g.cameras }} 台相機，{{ g.done }} 張已完成
+      ul.rows
+        li.row(v-for="b in g.batches" :key="b.id" :class="{ archived: b.curation === 'ARCHIVED' }")
+          .main
+            .line
+              strong {{ b.cameraName }}
+              span.name.mono {{ batchTitle(b) }}
+              span.state(:class="b.curation") {{ CURATION_LABEL[b.curation] }}
+            .muted.small
+              template(v-if="b.locationName") {{ b.locationName }} ·
+              template(v-if="rangeLabel(b)") {{ rangeLabel(b) }} ·
+              |  {{ b.mediaCount }} 個檔案 · {{ b.eventCount }} 個事件
+            .prog(:title="`已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`")
+              .track(
                 role="progressbar"
                 :aria-valuenow="b.eventCount - b.untaggedEventCount"
                 aria-valuemin="0"
                 :aria-valuemax="b.eventCount"
                 :aria-label="`${b.cameraName} ${batchTitle(b)} 已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`"
-              >
-                <span class="fill" :style="{ width: `${percent(b)}%` }" />
-              </div>
-              <span class="small">
-                <template v-if="b.untaggedEventCount">待標 {{ b.untaggedEventCount }}</template>
-                <template v-else-if="b.eventCount">全部標完</template>
-                <template v-else>沒有事件</template>
-              </span>
-            </div>
-
-            <form v-if="editing.id === b.id" class="edit" @submit.prevent="saveEdit(b)">
-              <label>名稱 <input v-model="editing.name" maxlength="60" required /></label>
-              <label>回收日 <input v-model="editing.retrievedOn" type="date" required /></label>
-              <button type="submit" class="primary" :disabled="busy">儲存</button>
-              <button type="button" :disabled="busy" @click="editing.id = null">取消</button>
-            </form>
-
-            <p v-if="askingAbout(b, 'complete')" class="ask small">
-              還有 {{ b.untaggedEventCount }} 個事件沒標記，仍要標記為完成？
-              <button type="button" class="primary" :disabled="busy" @click="act(b, 'complete')">確定</button>
-              <button type="button" @click="asking.id = asking.action = null">取消</button>
-            </p>
-            <p v-if="askingAbout(b, 'archive')" class="ask small">
-              歸檔後這批的標記與時間校正會鎖住（之後可以解鎖）。要歸檔嗎？
-              <button type="button" class="primary" :disabled="busy" @click="act(b, 'archive')">確定</button>
-              <button type="button" @click="asking.id = asking.action = null">取消</button>
-            </p>
-          </div>
-
-          <div class="actions">
-            <button type="button" @click="emit('open', b)">{{ b.curation === "ARCHIVED" ? "查看" : "開始標記" }}</button>
-            <template v-if="canEdit">
-              <button v-if="b.curation === 'IN_PROGRESS'" type="button" :disabled="busy" @click="ask(b, 'complete')">標記完成</button>
-              <template v-else-if="b.curation === 'COMPLETED'">
-                <button type="button" class="primary" :disabled="busy" @click="ask(b, 'archive')">歸檔</button>
-                <button type="button" :disabled="busy" @click="act(b, 'reopen')">繼續標記</button>
-              </template>
-              <button v-else type="button" :disabled="busy" @click="act(b, 'reopen')">解鎖</button>
-              <button
+              )
+                span.fill(:style="{ width: `${percent(b)}%` }")
+              span.small
+                template(v-if="b.untaggedEventCount") 待標 {{ b.untaggedEventCount }}
+                template(v-else-if="b.eventCount") 全部標完
+                template(v-else) 沒有事件
+            form.edit(v-if="editing.id === b.id" @submit.prevent="saveEdit(b)")
+              label
+                | 名稱 
+                input(v-model="editing.name" maxlength="60" required)
+              label
+                | 回收日 
+                input(v-model="editing.retrievedOn" type="date" required)
+              button.primary(type="submit" :disabled="busy") 儲存
+              button(type="button" :disabled="busy" @click="editing.id = null") 取消
+            p.ask.small(v-if="askingAbout(b, 'complete')")
+              | 還有 {{ b.untaggedEventCount }} 個事件沒標記，仍要標記為完成？ 
+              button.primary(type="button" :disabled="busy" @click="act(b, 'complete')") 確定
+              button(type="button" @click="asking.id = asking.action = null") 取消
+            p.ask.small(v-if="askingAbout(b, 'archive')")
+              | 歸檔後這批的標記與時間校正會鎖住（之後可以解鎖）。要歸檔嗎？ 
+              button.primary(type="button" :disabled="busy" @click="act(b, 'archive')") 確定
+              button(type="button" @click="asking.id = asking.action = null") 取消
+          .actions
+            button(type="button" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : "開始標記" }}
+            template(v-if="canEdit")
+              button(
+                v-if="b.curation === 'IN_PROGRESS'"
+                type="button"
+                :disabled="busy"
+                @click="ask(b, 'complete')"
+              ) 標記完成
+              template(v-else-if="b.curation === 'COMPLETED'")
+                button.primary(type="button" :disabled="busy" @click="ask(b, 'archive')") 歸檔
+                button(type="button" :disabled="busy" @click="act(b, 'reopen')") 繼續標記
+              button(v-else type="button" :disabled="busy" @click="act(b, 'reopen')") 解鎖
+              button.link(
                 v-if="b.curation !== 'ARCHIVED' && editing.id !== b.id"
                 type="button"
-                class="link"
                 :disabled="busy"
                 @click="startEdit(b)"
-              >
-                改名／回收日
-              </button>
-            </template>
-          </div>
-        </li>
-      </ul>
-    </section>
-  </section>
+              ) 改名／回收日
 </template>
 
 <style scoped>

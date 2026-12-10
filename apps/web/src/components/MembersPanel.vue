@@ -64,79 +64,68 @@ onMounted(() => act(async () => {}));
 watch(() => props.projectId, () => act(async () => {}));
 </script>
 
-<template>
-  <section class="panel" aria-label="成員管理">
-    <header>
-      <h2>成員管理 <span class="muted">· {{ projectName }}</span></h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-
-    <p class="muted intro">
-      檢視者：瀏覽與播放。編輯者：另可校正時間。管理員：另可管理成員。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
-    </p>
-
-    <table>
-      <thead>
-        <tr><th>Email</th><th>名稱</th><th>角色</th><th></th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="m in members" :key="m.userId">
-          <td>{{ m.email }}<span v-if="m.userId === currentUserId" class="muted">（你）</span></td>
-          <td>{{ m.name ?? "—" }}</td>
-          <td>
-            <select
+<template lang="pug">
+  section.panel(aria-label="成員管理")
+    header
+      h2
+        | 成員管理 
+        span.muted · {{ projectName }}
+      button.link(@click="emit('close')") 關閉
+    p.muted.intro 檢視者：瀏覽與播放。編輯者：另可校正時間。管理員：另可管理成員。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
+    table
+      thead
+        tr
+          th Email
+          th 名稱
+          th 角色
+          th
+      tbody
+        tr(v-for="m in members" :key="m.userId")
+          td
+            | {{ m.email }}
+            span.muted(v-if="m.userId === currentUserId") （你）
+          td {{ m.name ?? "—" }}
+          td
+            select(
               :value="m.role"
               :disabled="busy"
               :aria-label="`${m.email} 的角色`"
               @change="setRole(m, ($event.target as HTMLSelectElement).value as Role)"
-            >
-              <option v-for="r in ROLES" :key="r" :value="r">{{ ROLE_LABEL[r] }}</option>
-            </select>
-          </td>
-          <td class="end">
-            <template v-if="confirmRemove === m.userId">
-              <button class="danger" :disabled="busy" @click="remove(m)">確定移除</button>
-              <button class="link" @click="confirmRemove = null">取消</button>
-            </template>
-            <button v-else :disabled="busy" @click="confirmRemove = m.userId">移除</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-
-    <form class="add" @submit.prevent="add">
-      <label>
-        加入成員（Email）
-        <input v-model="newEmail" type="email" required placeholder="name@example.com" />
-      </label>
-      <label>
-        角色
-        <select v-model="newRole">
-          <option v-for="r in ROLES" :key="r" :value="r">{{ ROLE_LABEL[r] }}</option>
-        </select>
-      </label>
-      <label class="check">
-        <input v-model="createAccount" type="checkbox" />
-        對方還沒有帳號，幫他建立
-      </label>
-      <template v-if="createAccount">
-        <label>
-          名稱（選填）
-          <input v-model="newName" type="text" maxlength="100" autocomplete="off" />
-        </label>
-        <label>
-          初始密碼（至少 10 個字元）
-          <input v-model="newPassword" type="password" minlength="10" maxlength="500" required autocomplete="new-password" />
-        </label>
-      </template>
-      <button class="primary" type="submit" :disabled="busy || !newEmail || (createAccount && newPassword.length < 10)">
-        {{ createAccount ? "建立並加入" : "加入" }}
-      </button>
-    </form>
-
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-    <p v-if="notice" class="ok" role="status">{{ notice }}</p>
-  </section>
+            )
+              option(v-for="r in ROLES" :key="r" :value="r") {{ ROLE_LABEL[r] }}
+          td.end
+            template(v-if="confirmRemove === m.userId")
+              button.danger(:disabled="busy" @click="remove(m)") 確定移除
+              button.link(@click="confirmRemove = null") 取消
+            button(v-else :disabled="busy" @click="confirmRemove = m.userId") 移除
+    form.add(@submit.prevent="add")
+      label
+        | 加入成員（Email） 
+        input(v-model="newEmail" type="email" required placeholder="name@example.com")
+      label
+        | 角色 
+        select(v-model="newRole")
+          option(v-for="r in ROLES" :key="r" :value="r") {{ ROLE_LABEL[r] }}
+      label.check
+        input(v-model="createAccount" type="checkbox")
+        |  對方還沒有帳號，幫他建立
+      template(v-if="createAccount")
+        label
+          | 名稱（選填） 
+          input(v-model="newName" type="text" maxlength="100" autocomplete="off")
+        label
+          | 初始密碼（至少 10 個字元） 
+          input(
+            v-model="newPassword"
+            type="password"
+            minlength="10"
+            maxlength="500"
+            required
+            autocomplete="new-password"
+          )
+      button.primary(type="submit" :disabled="busy || !newEmail || (createAccount && newPassword.length < 10)") {{ createAccount ? "建立並加入" : "加入" }}
+    p.err(v-if="error" role="alert") {{ error }}
+    p.ok(v-if="notice" role="status") {{ notice }}
 </template>
 
 <style scoped>

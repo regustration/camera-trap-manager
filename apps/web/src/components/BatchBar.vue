@@ -47,62 +47,52 @@ function confirm() {
 }
 </script>
 
-<template>
-  <section class="bar" :class="{ locked: batch?.curation === 'ARCHIVED' }" aria-label="批次">
-    <!-- the batch name and camera are already in the page header: this card says state, dates, size -->
-    <div class="top">
-      <template v-if="batch">
-        <span class="state" :class="batch.curation">{{ CURATION_LABEL[batch.curation] }}</span>
-        <span class="muted small dates">
-          {{ rangeLabel(batch) }}<template v-if="batch.retrievedOn"><template v-if="rangeLabel(batch)"> · </template>{{ batch.retrievedOn }} 回收</template>
-        </span>
-      </template>
-      <strong v-else class="name">全部批次 <span class="muted small">{{ batchCount }} 張 SD 卡</span></strong>
-    </div>
-    <div class="muted small">{{ fileCount }} 個檔案 · 時區 {{ tz }}</div>
-    <div class="prog">
-      <div
-        class="track"
+<template lang="pug">
+  section.bar(:class="{ locked: batch?.curation === 'ARCHIVED' }" aria-label="批次")
+    //- the batch name and camera are already in the page header: this card says state, dates, size
+    .top
+      template(v-if="batch")
+        span.state(:class="batch.curation") {{ CURATION_LABEL[batch.curation] }}
+        span.muted.small.dates
+          | {{ rangeLabel(batch) }}
+          template(v-if="batch.retrievedOn")
+            template(v-if="rangeLabel(batch)") ·
+            | {{ batch.retrievedOn }} 回收
+      strong.name(v-else)
+        | 全部批次 
+        span.muted.small {{ batchCount }} 張 SD 卡
+    .muted.small {{ fileCount }} 個檔案 · 時區 {{ tz }}
+    .prog
+      .track(
         role="progressbar"
         :aria-valuenow="progress.tagged"
         aria-valuemin="0"
         :aria-valuemax="progress.total"
         :aria-label="`已標記 ${progress.tagged} / ${progress.total}`"
-      >
-        <span class="fill" :style="{ width: `${percent}%` }" />
-      </div>
-      <span class="small">{{ progress.tagged }}/{{ progress.total }} 已標記</span>
-    </div>
-
-    <template v-if="batch">
-      <p v-if="batch.curation === 'ARCHIVED'" class="note" role="status">
-        此批次已歸檔，標記與時間校正已鎖定<template v-if="canEdit">，需解鎖才能修改</template>。
-      </p>
-      <p v-else-if="allDone" class="note" role="status">這批已全部標完，要標記為完成嗎？</p>
-      <p v-else-if="batch.curation === 'COMPLETED'" class="note" role="status">這批已標記完成，可以歸檔；歸檔前仍可修改標記。</p>
-
-      <div v-if="canEdit" class="actions">
-        <template v-if="confirming">
-          <strong class="small">
-            <template v-if="confirming === 'complete'">還有 {{ progress.untagged }} 個事件沒標記，仍要標記為完成？</template>
-            <template v-else>歸檔後這批的標記與時間校正會鎖住（之後可以解鎖）。要歸檔嗎？</template>
-          </strong>
-          <button type="button" class="primary" :disabled="busy" @click="confirm">確定</button>
-          <button type="button" :disabled="busy" @click="confirming = null">取消</button>
-        </template>
-        <template v-else-if="batch.curation === 'IN_PROGRESS'">
-          <button type="button" :class="{ primary: allDone }" :disabled="busy" @click="ask('complete')">標記完成</button>
-        </template>
-        <template v-else-if="batch.curation === 'COMPLETED'">
-          <button type="button" class="primary" :disabled="busy" @click="ask('archive')">歸檔</button>
-          <button type="button" :disabled="busy" @click="emit('act', 'reopen')">繼續標記</button>
-        </template>
-        <template v-else>
-          <button type="button" :disabled="busy" @click="emit('act', 'reopen')">解鎖</button>
-        </template>
-      </div>
-    </template>
-  </section>
+      )
+        span.fill(:style="{ width: `${percent}%` }")
+      span.small {{ progress.tagged }}/{{ progress.total }} 已標記
+    template(v-if="batch")
+      p.note(v-if="batch.curation === 'ARCHIVED'" role="status")
+        | 此批次已歸檔，標記與時間校正已鎖定
+        template(v-if="canEdit") ，需解鎖才能修改
+        | 。
+      p.note(v-else-if="allDone" role="status") 這批已全部標完，要標記為完成嗎？
+      p.note(v-else-if="batch.curation === 'COMPLETED'" role="status") 這批已標記完成，可以歸檔；歸檔前仍可修改標記。
+      .actions(v-if="canEdit")
+        template(v-if="confirming")
+          strong.small
+            template(v-if="confirming === 'complete'") 還有 {{ progress.untagged }} 個事件沒標記，仍要標記為完成？
+            template(v-else) 歸檔後這批的標記與時間校正會鎖住（之後可以解鎖）。要歸檔嗎？
+          button.primary(type="button" :disabled="busy" @click="confirm") 確定
+          button(type="button" :disabled="busy" @click="confirming = null") 取消
+        template(v-else-if="batch.curation === 'IN_PROGRESS'")
+          button(type="button" :class="{ primary: allDone }" :disabled="busy" @click="ask('complete')") 標記完成
+        template(v-else-if="batch.curation === 'COMPLETED'")
+          button.primary(type="button" :disabled="busy" @click="ask('archive')") 歸檔
+          button(type="button" :disabled="busy" @click="emit('act', 'reopen')") 繼續標記
+        template(v-else)
+          button(type="button" :disabled="busy" @click="emit('act', 'reopen')") 解鎖
 </template>
 
 <style scoped>

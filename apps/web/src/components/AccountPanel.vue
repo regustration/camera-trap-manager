@@ -32,33 +32,26 @@ async function submit() {
 }
 </script>
 
-<template>
-  <section class="panel" aria-label="帳號">
-    <header>
-      <h2>帳號</h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-    <p class="muted">{{ me.user.email }}</p>
-
-    <form @submit.prevent="submit">
-      <h3>修改密碼</h3>
-      <label>
-        目前的密碼
-        <input v-model="current" type="password" autocomplete="current-password" required />
-      </label>
-      <label>
-        新密碼（至少 10 個字元）
-        <input v-model="next" type="password" autocomplete="new-password" required minlength="10" />
-      </label>
-      <label>
-        再輸入一次新密碼
-        <input v-model="again" type="password" autocomplete="new-password" required minlength="10" />
-      </label>
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <p v-if="done" class="ok" role="status">密碼已更新，其他裝置上的登入已被登出。</p>
-      <button class="primary" type="submit" :disabled="busy">更新密碼</button>
-    </form>
-  </section>
+<template lang="pug">
+  section.panel(aria-label="帳號")
+    header
+      h2 帳號
+      button.link(@click="emit('close')") 關閉
+    p.muted {{ me.user.email }}
+    form(@submit.prevent="submit")
+      h3 修改密碼
+      label
+        | 目前的密碼 
+        input(v-model="current" type="password" autocomplete="current-password" required)
+      label
+        | 新密碼（至少 10 個字元） 
+        input(v-model="next" type="password" autocomplete="new-password" required minlength="10")
+      label
+        | 再輸入一次新密碼 
+        input(v-model="again" type="password" autocomplete="new-password" required minlength="10")
+      p.err(v-if="error" role="alert") {{ error }}
+      p.ok(v-if="done" role="status") 密碼已更新，其他裝置上的登入已被登出。
+      button.primary(type="submit" :disabled="busy") 更新密碼
 </template>
 
 <style scoped>

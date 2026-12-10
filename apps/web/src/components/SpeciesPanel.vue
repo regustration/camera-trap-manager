@@ -92,122 +92,133 @@ const remove = (s: Species) =>
   });
 </script>
 
-<template>
-  <section class="panel" aria-label="物種清單">
-    <header>
-      <h2>物種清單 <span class="muted">· {{ projectName }}</span></h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-    <p class="muted intro">
-      這個專案可以標記的物種。<strong>學名</strong>會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。<strong>稀有</strong>只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
-    </p>
-
-    <div v-if="canEdit && species.length && (unlinked || noGbif)" class="tidy" role="status">
-      <span>
-        <template v-if="unlinked">{{ unlinked }} 個物種還沒對應名錄</template><template v-if="unlinked && noGbif">，</template>
-        <template v-if="noGbif">{{ noGbif }} 個沒有 GBIF 識別碼</template>。匯出 Camtrap DP 時，有識別碼的物種資料比較完整。
-      </span>
-      <button v-if="loose" type="button" :disabled="busy" @click="linkExact">自動對應學名相同的物種</button>
-    </div>
-    <p v-if="linkNote" class="ok small" role="status">{{ linkNote }}</p>
-
-    <table>
-      <thead>
-        <tr><th>名稱</th><th>學名</th><th>名錄</th><th>稀有</th><th>使用次數</th><th v-if="canEdit"></th></tr>
-      </thead>
-      <tbody>
-        <template v-for="s in species" :key="s.id">
-        <tr>
-          <template v-if="editingId === s.id">
-            <td><input v-model="editCommon" type="text" maxlength="100" :aria-label="`${s.commonName} 的名稱`" /></td>
-            <td><input v-model="editScientific" type="text" maxlength="200" :aria-label="`${s.commonName} 的學名`" /></td>
-            <td class="muted small">{{ s.taicolId ? "名錄" : "—" }}</td>
-            <td><input v-model="editRare" type="checkbox" :aria-label="`${s.commonName} 是稀有物種`" /></td>
-            <td>{{ s.usageCount }}</td>
-            <td class="end">
-              <button class="primary" :disabled="busy || !editCommon.trim()" @click="saveEdit(s)">儲存</button>
-              <button class="link" @click="editingId = null">取消</button>
-            </td>
-          </template>
-          <template v-else>
-            <td>{{ s.commonName }}</td>
-            <td><i v-if="s.scientificName">{{ s.scientificName }}</i><span v-else class="muted">—</span></td>
-            <td class="small">
-              <template v-if="s.taicolId">
-                <span class="muted">TaiCOL</span>
-                <a v-if="s.gbifKey" :href="`https://www.gbif.org/species/${s.gbifKey}`" target="_blank" rel="noopener noreferrer" title="在 GBIF 開啟">GBIF {{ s.gbifKey }}</a>
-                <span v-else class="warn" title="這個物種在 GBIF 找不到安全的對應，匯出時不帶 GBIF 識別碼">無 GBIF</span>
-              </template>
-              <span v-else class="muted" title="手動新增，沒有對應名錄">手動</span>
-            </td>
-            <td>{{ s.rare ? "稀有" : "" }}</td>
-            <td>{{ s.usageCount }}</td>
-            <td v-if="canEdit" class="end">
-              <template v-if="confirmDelete === s.id">
-                <button class="danger" :disabled="busy" @click="remove(s)">確定刪除</button>
-                <button class="link" @click="confirmDelete = null">取消</button>
-              </template>
-              <template v-else>
-                <button class="link" :aria-expanded="openId === s.id" title="對應名錄、設定 GBIF 識別碼" @click="toggleOpen(s.id)">對應</button>
-                <button class="link" @click="startEdit(s)">編輯</button>
-                <button class="link" :disabled="s.usageCount > 0" :title="s.usageCount > 0 ? '已被標記使用' : ''" @click="confirmDelete = s.id">刪除</button>
-              </template>
-            </td>
-          </template>
-        </tr>
-        <tr v-if="openId === s.id" class="sub">
-          <td colspan="6">
-            <SpeciesLinkEditor :species="s" :all="species" @changed="emit('changed')" @close="openId = null" />
-          </td>
-        </tr>
-        </template>
-        <tr v-if="!species.length"><td colspan="6" class="muted empty">還沒有物種。標記事件時也可以直接新增。</td></tr>
-      </tbody>
-    </table>
-
-    <section v-if="canEdit" class="catalog" aria-label="從名錄加入">
-      <h3>從全台物種名錄加入</h3>
-      <input v-model="listQuery" type="search" placeholder="輸入中文名或學名搜尋，例如：石虎、水鹿、Lophura" aria-label="搜尋物種名錄" autocomplete="off" />
-      <p v-if="!listed" class="muted small">物種名錄還沒匯入。請管理員在伺服器執行 <code>pnpm cli import-taxa</code>。</p>
-      <p v-if="searchError" class="err" role="alert">搜尋失敗：{{ searchError }}</p>
-      <ul v-if="fresh.length" class="hits">
-        <li v-for="h in fresh" :key="h.taicolId">
-          <div>
-            <strong>{{ h.commonNameZh ?? h.scientificName }}</strong>
-            <i class="muted"> {{ h.scientificName }}</i>
-            <span v-if="h.rank === 'Subspecies'" class="pill">亞種</span>
-            <span v-if="h.isEndemic" class="pill">特有</span>
-            <span v-if="h.protectedLevel" class="pill warn">保育 {{ h.protectedLevel }}</span>
-            <span v-if="matchedAlias(h, listQuery)" class="muted small"> 別名：{{ matchedAlias(h, listQuery) }}</span>
-            <div class="muted small">{{ [h.className, h.orderName, h.familyName].filter(Boolean).join(" › ") }}<template v-if="!h.gbifKey"> · 無 GBIF 對應</template></div>
-          </div>
-          <button type="button" :disabled="busy || addingId === h.taicolId" @click="addFromList(h)">加入專案</button>
-        </li>
-      </ul>
-      <p v-else-if="listQuery.trim() && !searching && listed && !searchError" class="muted small">
-        {{ hiddenCount ? "符合的物種都已經在這個專案裡了。" : "名錄裡找不到這個名稱。可以用下方表單手動新增。" }}
-      </p>
-      <p v-if="searching" class="muted small">搜尋中…</p>
-    </section>
-
-    <form v-if="canEdit" class="add" @submit.prevent="add">
-      <h3 class="full">找不到時，手動新增</h3>
-      <label>
-        中文名稱
-        <input v-model="newCommon" type="text" maxlength="100" required placeholder="例如：山羌" />
-      </label>
-      <label>
-        學名
-        <input v-model="newScientific" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi" />
-      </label>
-      <label class="check">
-        <input v-model="newRare" type="checkbox" />
-        稀有物種（標記時提示備份）
-      </label>
-      <button class="primary" type="submit" :disabled="busy || !newCommon.trim()">新增物種</button>
-    </form>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-  </section>
+<template lang="pug">
+  section.panel(aria-label="物種清單")
+    header
+      h2
+        | 物種清單 
+        span.muted · {{ projectName }}
+      button.link(@click="emit('close')") 關閉
+    p.muted.intro
+      | 這個專案可以標記的物種。
+      strong 學名
+      | 會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。
+      strong 稀有
+      | 只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
+    .tidy(v-if="canEdit && species.length && (unlinked || noGbif)" role="status")
+      span
+        template(v-if="unlinked") {{ unlinked }} 個物種還沒對應名錄
+        template(v-if="unlinked && noGbif") ，
+        template(v-if="noGbif") {{ noGbif }} 個沒有 GBIF 識別碼
+        | 。匯出 Camtrap DP 時，有識別碼的物種資料比較完整。
+      button(v-if="loose" type="button" :disabled="busy" @click="linkExact") 自動對應學名相同的物種
+    p.ok.small(v-if="linkNote" role="status") {{ linkNote }}
+    table
+      thead
+        tr
+          th 名稱
+          th 學名
+          th 名錄
+          th 稀有
+          th 使用次數
+          th(v-if="canEdit")
+      tbody
+        template(v-for="s in species" :key="s.id")
+          tr
+            template(v-if="editingId === s.id")
+              td
+                input(v-model="editCommon" type="text" maxlength="100" :aria-label="`${s.commonName} 的名稱`")
+              td
+                input(v-model="editScientific" type="text" maxlength="200" :aria-label="`${s.commonName} 的學名`")
+              td.muted.small {{ s.taicolId ? "名錄" : "—" }}
+              td
+                input(v-model="editRare" type="checkbox" :aria-label="`${s.commonName} 是稀有物種`")
+              td {{ s.usageCount }}
+              td.end
+                button.primary(:disabled="busy || !editCommon.trim()" @click="saveEdit(s)") 儲存
+                button.link(@click="editingId = null") 取消
+            template(v-else)
+              td {{ s.commonName }}
+              td
+                i(v-if="s.scientificName") {{ s.scientificName }}
+                span.muted(v-else) —
+              td.small
+                template(v-if="s.taicolId")
+                  span.muted TaiCOL
+                  a(
+                    v-if="s.gbifKey"
+                    :href="`https://www.gbif.org/species/${s.gbifKey}`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="在 GBIF 開啟"
+                  ) GBIF {{ s.gbifKey }}
+                  span.warn(v-else title="這個物種在 GBIF 找不到安全的對應，匯出時不帶 GBIF 識別碼") 無 GBIF
+                span.muted(v-else title="手動新增，沒有對應名錄") 手動
+              td {{ s.rare ? "稀有" : "" }}
+              td {{ s.usageCount }}
+              td.end(v-if="canEdit")
+                template(v-if="confirmDelete === s.id")
+                  button.danger(:disabled="busy" @click="remove(s)") 確定刪除
+                  button.link(@click="confirmDelete = null") 取消
+                template(v-else)
+                  button.link(
+                    :aria-expanded="openId === s.id"
+                    title="對應名錄、設定 GBIF 識別碼"
+                    @click="toggleOpen(s.id)"
+                  ) 對應
+                  button.link(@click="startEdit(s)") 編輯
+                  button.link(
+                    :disabled="s.usageCount > 0"
+                    :title="s.usageCount > 0 ? '已被標記使用' : ''"
+                    @click="confirmDelete = s.id"
+                  ) 刪除
+          tr.sub(v-if="openId === s.id")
+            td(colspan="6")
+              SpeciesLinkEditor(:species="s" :all="species" @changed="emit('changed')" @close="openId = null")
+        tr(v-if="!species.length")
+          td.muted.empty(colspan="6") 還沒有物種。標記事件時也可以直接新增。
+    section.catalog(v-if="canEdit" aria-label="從名錄加入")
+      h3 從全台物種名錄加入
+      input(
+        v-model="listQuery"
+        type="search"
+        placeholder="輸入中文名或學名搜尋，例如：石虎、水鹿、Lophura"
+        aria-label="搜尋物種名錄"
+        autocomplete="off"
+      )
+      p.muted.small(v-if="!listed")
+        | 物種名錄還沒匯入。請管理員在伺服器執行 
+        code pnpm cli import-taxa
+        | 。
+      p.err(v-if="searchError" role="alert") 搜尋失敗：{{ searchError }}
+      ul.hits(v-if="fresh.length")
+        li(v-for="h in fresh" :key="h.taicolId")
+          div
+            strong {{ h.commonNameZh ?? h.scientificName }}
+            i.muted {{ h.scientificName }}
+            span.pill(v-if="h.rank === 'Subspecies'") 亞種
+            span.pill(v-if="h.isEndemic") 特有
+            span.pill.warn(v-if="h.protectedLevel") 保育 {{ h.protectedLevel }}
+            span.muted.small(v-if="matchedAlias(h, listQuery)") 別名：{{ matchedAlias(h, listQuery) }}
+            .muted.small
+              | {{ [h.className, h.orderName, h.familyName].filter(Boolean).join(" › ") }}
+              template(v-if="!h.gbifKey") · 無 GBIF 對應
+          button(type="button" :disabled="busy || addingId === h.taicolId" @click="addFromList(h)") 加入專案
+      p.muted.small(v-else-if="listQuery.trim() && !searching && listed && !searchError") {{ hiddenCount ? "符合的物種都已經在這個專案裡了。" : "名錄裡找不到這個名稱。可以用下方表單手動新增。" }}
+      p.muted.small(v-if="searching") 搜尋中…
+    form.add(v-if="canEdit" @submit.prevent="add")
+      h3.full 找不到時，手動新增
+      label
+        | 中文名稱 
+        input(v-model="newCommon" type="text" maxlength="100" required placeholder="例如：山羌")
+      label
+        | 學名 
+        input(v-model="newScientific" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi")
+      label.check
+        input(v-model="newRare" type="checkbox")
+        |  稀有物種（標記時提示備份）
+      button.primary(type="submit" :disabled="busy || !newCommon.trim()") 新增物種
+    p.err(v-if="error" role="alert") {{ error }}
 </template>
 
 <style scoped>

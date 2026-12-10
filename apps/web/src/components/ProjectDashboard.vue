@@ -62,53 +62,57 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
   `${x.cameraName ?? x.camera ?? "—"}${x.locationName ? ` · ${x.locationName}` : ""}`;
 </script>
 
-<template>
-  <div class="dash">
-    <p v-if="error" class="err" role="alert">無法載入：{{ error }} <button class="link" @click="load">重試</button></p>
-    <p v-else-if="loading && !data" class="muted">載入中…</p>
-
-    <template v-else-if="data">
-      <!-- ============================================ what needs doing -->
-      <section class="todo" aria-label="待辦">
-        <template v-if="todos.length">
-          <button
+<template lang="pug">
+  .dash
+    p.err(v-if="error" role="alert")
+      | 無法載入：{{ error }} 
+      button.link(@click="load") 重試
+    p.muted(v-else-if="loading && !data") 載入中…
+    template(v-else-if="data")
+      //- ============================================ what needs doing
+      section.todo(aria-label="待辦")
+        template(v-if="todos.length")
+          button.todo-item(
             v-for="t in todos"
             :key="t.key"
             type="button"
-            class="todo-item"
             :class="t.tone"
             @click="emit('go', t.page)"
-          >
-            <strong>{{ t.n }}</strong> {{ t.label }} <span aria-hidden="true">→</span>
-          </button>
-        </template>
-        <p v-else-if="data.mediaCount" class="all-good">目前沒有待辦：事件都標記完了，時間也沒有問題。</p>
-        <p v-else class="muted">
-          這個專案還沒有資料。
-          <button v-if="canUpload && data.deploymentCount" class="link" @click="emit('go', 'upload')">匯入第一批檔案</button>
-          <button v-else-if="!data.deploymentCount" class="link" @click="emit('go', 'manage')">先建立相機與布設</button>
-        </p>
-      </section>
-
-      <!-- ============================================ numbers -->
-      <section class="tiles" aria-label="概況">
-        <div class="tile"><span class="v">{{ data.mediaCount.toLocaleString() }}</span><span class="k">檔案</span></div>
-        <div class="tile"><span class="v">{{ data.eventCount.toLocaleString() }}</span><span class="k">事件</span></div>
-        <div class="tile">
-          <span class="v">{{ progressPct(data.eventCount, data.untaggedEventCount) }}%</span>
-          <span class="k">標記完成度</span>
-        </div>
-        <div class="tile"><span class="v">{{ data.deploymentCount }}</span><span class="k">布設 · {{ data.cameraCount }} 台相機</span></div>
-        <div class="tile"><span class="v small">{{ ago(data.lastImportAt) }}</span><span class="k">最近匯入</span></div>
-        <div class="tile"><span class="v small">{{ ago(data.lastTaggedAt) }}</span><span class="k">最近標記</span></div>
-      </section>
-
-      <!-- ============================================ calendar -->
-      <section class="card" aria-label="活動紀錄">
-        <header>
-          <h2>活動紀錄</h2>
-          <div class="modes" role="tablist" aria-label="活動類型">
-            <button
+          )
+            strong {{ t.n }}
+            |  {{ t.label }} 
+            span(aria-hidden="true") →
+        p.all-good(v-else-if="data.mediaCount") 目前沒有待辦：事件都標記完了，時間也沒有問題。
+        p.muted(v-else)
+          | 這個專案還沒有資料。 
+          button.link(v-if="canUpload && data.deploymentCount" @click="emit('go', 'upload')") 匯入第一批檔案
+          button.link(v-else-if="!data.deploymentCount" @click="emit('go', 'manage')") 先建立相機與布設
+      //- ============================================ numbers
+      section.tiles(aria-label="概況")
+        .tile
+          span.v {{ data.mediaCount.toLocaleString() }}
+          span.k 檔案
+        .tile
+          span.v {{ data.eventCount.toLocaleString() }}
+          span.k 事件
+        .tile
+          span.v {{ progressPct(data.eventCount, data.untaggedEventCount) }}%
+          span.k 標記完成度
+        .tile
+          span.v {{ data.deploymentCount }}
+          span.k 布設 · {{ data.cameraCount }} 台相機
+        .tile
+          span.v.small {{ ago(data.lastImportAt) }}
+          span.k 最近匯入
+        .tile
+          span.v.small {{ ago(data.lastTaggedAt) }}
+          span.k 最近標記
+      //- ============================================ calendar
+      section.card(aria-label="活動紀錄")
+        header
+          h2 活動紀錄
+          .modes(role="tablist" aria-label="活動類型")
+            button(
               v-for="m in MODES"
               :key="m.key"
               type="button"
@@ -117,88 +121,59 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
               :class="{ on: mode === m.key }"
               :title="m.hint"
               @click="mode = m.key"
-            >
-              {{ m.label }}
-            </button>
-          </div>
-        </header>
-        <p class="muted hint">{{ modeInfo.hint }}。日期依你的時區（{{ data.tz }}）。</p>
-        <ActivityCalendar :counts="counts" :end-day="data.today" :days="data.calendarDays" :unit="modeInfo.unit" />
-      </section>
-
-      <!-- ============================================ deployments -->
-      <section class="card" aria-label="各布設進度">
-        <header><h2>各布設進度</h2></header>
-        <table v-if="data.deployments.length">
-          <thead>
-            <tr>
-              <th>相機 · 樣區</th>
-              <th class="num">檔案</th>
-              <th>標記進度</th>
-              <th class="num">時間可疑</th>
-              <th>最後一個檔案</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="d in data.deployments" :key="d.id">
-              <td>{{ place(d) }}</td>
-              <td class="num">{{ d.mediaCount }}</td>
-              <td>
-                <div class="bar" :title="`${d.eventCount - d.untaggedEventCount} / ${d.eventCount} 個事件已標記`">
-                  <span :style="{ width: progressPct(d.eventCount, d.untaggedEventCount) + '%' }" />
-                </div>
-                <span class="muted small">
-                  {{ d.untaggedEventCount ? `還有 ${d.untaggedEventCount} 個未標記` : d.eventCount ? "全部標記完" : "沒有事件" }}
-                </span>
-              </td>
-              <td class="num" :class="{ warn: d.suspectCount }">{{ d.suspectCount || "—" }}</td>
-              <td class="muted">{{ d.lastMediaAt ? formatInstant(d.lastMediaAt, d.timezone).slice(0, 10) : "—" }}</td>
-              <td class="end">
-                <button v-if="d.untaggedEventCount" type="button" class="primary" @click="emit('go', 'events', d.id)">標記</button>
-                <button v-else type="button" class="link" @click="emit('go', 'files', d.id)">檔案</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">還沒有布設。</p>
-      </section>
-
-      <div class="two">
-        <section class="card" aria-label="最近匯入">
-          <header><h2>最近匯入</h2></header>
-          <ul v-if="data.recentBatches.length" class="list">
-            <li v-for="b in data.recentBatches" :key="b.id">
-              <div>
-                <strong>{{ b.name ?? `${b.fileCount} 個檔案` }}</strong>
-                <span class="muted"> · {{ b.name ? `${b.fileCount} 個檔案 · ` : "" }}{{ place(b) }}</span>
-                <div v-if="b.eventCount" class="muted small">
-                  {{ b.untaggedEventCount ? `還有 ${b.untaggedEventCount} 個事件待標記` : "事件都標記完了" }}（共 {{ b.eventCount }} 個）
-                </div>
-                <div class="muted small">{{ b.uploadedBy }} · {{ ago(b.createdAt) }}</div>
-              </div>
-              <span class="status" :class="b.status">{{ STATUS[b.status] ?? b.status }}</span>
-            </li>
-          </ul>
-          <p v-else class="muted">還沒有匯入紀錄。</p>
-        </section>
-
-        <section class="card" aria-label="誰在標記">
-          <header><h2>近 {{ data.contributorDays }} 天誰在標記</h2></header>
-          <ul v-if="data.contributors.length" class="list">
-            <li v-for="c in data.contributors" :key="c.name">
-              <div>
-                <strong>{{ c.name }}</strong>
-                <div class="muted small">最後一次 {{ ago(c.lastAt) }}</div>
-              </div>
-              <span class="num">{{ c.count }} 筆</span>
-            </li>
-          </ul>
-          <p v-else class="muted">這段期間沒有人標記。</p>
-        </section>
-      </div>
-    </template>
-  </div>
+            ) {{ m.label }}
+        p.muted.hint {{ modeInfo.hint }}。日期依你的時區（{{ data.tz }}）。
+        ActivityCalendar(:counts="counts" :end-day="data.today" :days="data.calendarDays" :unit="modeInfo.unit")
+      //- ============================================ deployments
+      section.card(aria-label="各布設進度")
+        header
+          h2 各布設進度
+        table(v-if="data.deployments.length")
+          thead
+            tr
+              th 相機 · 樣區
+              th.num 檔案
+              th 標記進度
+              th.num 時間可疑
+              th 最後一個檔案
+              th
+          tbody
+            tr(v-for="d in data.deployments" :key="d.id")
+              td {{ place(d) }}
+              td.num {{ d.mediaCount }}
+              td
+                .bar(:title="`${d.eventCount - d.untaggedEventCount} / ${d.eventCount} 個事件已標記`")
+                  span(:style="{ width: progressPct(d.eventCount, d.untaggedEventCount) + '%' }")
+                span.muted.small {{ d.untaggedEventCount ? `還有 ${d.untaggedEventCount} 個未標記` : d.eventCount ? "全部標記完" : "沒有事件" }}
+              td.num(:class="{ warn: d.suspectCount }") {{ d.suspectCount || "—" }}
+              td.muted {{ d.lastMediaAt ? formatInstant(d.lastMediaAt, d.timezone).slice(0, 10) : "—" }}
+              td.end
+                button.primary(v-if="d.untaggedEventCount" type="button" @click="emit('go', 'events', d.id)") 標記
+                button.link(v-else type="button" @click="emit('go', 'files', d.id)") 檔案
+        p.muted(v-else) 還沒有布設。
+      .two
+        section.card(aria-label="最近匯入")
+          header
+            h2 最近匯入
+          ul.list(v-if="data.recentBatches.length")
+            li(v-for="b in data.recentBatches" :key="b.id")
+              div
+                strong {{ b.name ?? `${b.fileCount} 個檔案` }}
+                span.muted · {{ b.name ? `${b.fileCount} 個檔案 · ` : "" }}{{ place(b) }}
+                .muted.small(v-if="b.eventCount") {{ b.untaggedEventCount ? `還有 ${b.untaggedEventCount} 個事件待標記` : "事件都標記完了" }}（共 {{ b.eventCount }} 個）
+                .muted.small {{ b.uploadedBy }} · {{ ago(b.createdAt) }}
+              span.status(:class="b.status") {{ STATUS[b.status] ?? b.status }}
+          p.muted(v-else) 還沒有匯入紀錄。
+        section.card(aria-label="誰在標記")
+          header
+            h2 近 {{ data.contributorDays }} 天誰在標記
+          ul.list(v-if="data.contributors.length")
+            li(v-for="c in data.contributors" :key="c.name")
+              div
+                strong {{ c.name }}
+                .muted.small 最後一次 {{ ago(c.lastAt) }}
+              span.num {{ c.count }} 筆
+          p.muted(v-else) 這段期間沒有人標記。
 </template>
 
 <style scoped>

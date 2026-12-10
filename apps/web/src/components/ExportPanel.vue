@@ -100,98 +100,82 @@ async function download() {
 }
 </script>
 
-<template>
-  <section class="panel" aria-label="匯出 Camtrap DP">
-    <header>
-      <h2>匯出 Camtrap DP <span class="muted">· {{ projectName }}</span></h2>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-    <p class="muted intro">
-      產生符合 <a href="https://camtrap-dp.tdwg.org/" target="_blank" rel="noopener">Camtrap DP 1.0</a>
-      的壓縮檔（deployments / media / observations 三個 CSV 加 datapackage.json）。只包含資料與標記，不含影片檔本身。
-    </p>
-
-    <fieldset>
-      <legend>要匯出的布設</legend>
-      <label v-for="d in deployments" :key="d.id" class="check">
-        <input v-model="selected" type="checkbox" :value="d.id" />
-        {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}
-        <span class="muted">（{{ d.mediaCount }} 個檔案）</span>
-      </label>
-    </fieldset>
-
-    <div class="fields">
-      <label>
-        資料集名稱
-        <input v-model="title" type="text" maxlength="200" />
-      </label>
-      <label>
-        貢獻者
-        <input v-model="contributor" type="text" maxlength="200" placeholder="姓名" />
-      </label>
-      <label>
-        角色
-        <select v-model="role">
-          <option v-for="(label, k) in CONTRIBUTOR_ROLE_LABEL" :key="k" :value="k">{{ label }}</option>
-        </select>
-      </label>
-      <label>
-        取樣設計
-        <select v-model="sampling">
-          <option v-for="(label, k) in SAMPLING_LABEL" :key="k" :value="k">{{ label }}</option>
-        </select>
-      </label>
-      <label class="wide">
-        說明（選填）
-        <input v-model="description" type="text" maxlength="2000" />
-      </label>
-      <label>
-        資料授權
-        <select v-model="dataLicense">
-          <option value="">不指定</option>
-          <option v-for="l in LICENSES" :key="l" :value="l">{{ l }}</option>
-        </select>
-      </label>
-      <label>
-        影像授權
-        <select v-model="mediaLicense">
-          <option value="">不指定</option>
-          <option v-for="l in LICENSES" :key="l" :value="l">{{ l }}</option>
-        </select>
-      </label>
-    </div>
-    <p v-if="licenseMismatch" class="warn" role="status">資料與影像的授權要一起設定，或兩個都選「不指定」（匯出檔才不會寫入授權）。</p>
-
-    <label class="check">
-      <input v-model="includeUnclassified" type="checkbox" />
-      把還沒標記的事件匯出為「尚未分類」（建議，這樣每個檔案都有對應的紀錄）
-    </label>
-
-    <div class="result" aria-live="polite">
-      <p v-if="checking" class="muted">檢查中…</p>
-      <template v-else-if="check">
-        <p>
-          將匯出 <strong>{{ check.counts.deployments }}</strong> 個布設、<strong>{{ check.counts.media }}</strong> 個檔案、
-          <strong>{{ check.counts.events }}</strong> 個事件、<strong>{{ check.counts.observations }}</strong> 筆觀察紀錄。
-        </p>
-        <div v-if="errors.length" class="issues err">
-          <strong>必須先處理（{{ errors.length }}）</strong>
-          <ul><li v-for="(i, k) in errors" :key="k">{{ i.message }} <span class="muted">· {{ where(i) }}</span></li></ul>
-        </div>
-        <div v-if="warnings.length" class="issues warn">
-          <strong>提醒（{{ warnings.length }}）</strong>
-          <ul><li v-for="(i, k) in warnings" :key="k">{{ i.message }}</li></ul>
-        </div>
-        <p v-if="check.ok && !warnings.length" class="ok">資料完整，沒有發現問題。</p>
-      </template>
-    </div>
-
-    <p v-if="failure" class="err" role="alert">{{ failure }}</p>
-    <p v-if="downloadNote" class="ok" role="status">{{ downloadNote }}</p>
-    <button class="primary" :disabled="!canDownload || downloading" @click="download">
-      {{ downloading ? "產生中…" : "下載 ZIP" }}
-    </button>
-  </section>
+<template lang="pug">
+  section.panel(aria-label="匯出 Camtrap DP")
+    header
+      h2
+        | 匯出 Camtrap DP 
+        span.muted · {{ projectName }}
+      button.link(@click="emit('close')") 關閉
+    p.muted.intro
+      | 產生符合 
+      a(href="https://camtrap-dp.tdwg.org/" target="_blank" rel="noopener") Camtrap DP 1.0
+      |  的壓縮檔（deployments / media / observations 三個 CSV 加 datapackage.json）。只包含資料與標記，不含影片檔本身。
+    fieldset
+      legend 要匯出的布設
+      label.check(v-for="d in deployments" :key="d.id")
+        input(v-model="selected" type="checkbox" :value="d.id")
+        |  {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }} 
+        span.muted （{{ d.mediaCount }} 個檔案）
+    .fields
+      label
+        | 資料集名稱 
+        input(v-model="title" type="text" maxlength="200")
+      label
+        | 貢獻者 
+        input(v-model="contributor" type="text" maxlength="200" placeholder="姓名")
+      label
+        | 角色 
+        select(v-model="role")
+          option(v-for="(label, k) in CONTRIBUTOR_ROLE_LABEL" :key="k" :value="k") {{ label }}
+      label
+        | 取樣設計 
+        select(v-model="sampling")
+          option(v-for="(label, k) in SAMPLING_LABEL" :key="k" :value="k") {{ label }}
+      label.wide
+        | 說明（選填） 
+        input(v-model="description" type="text" maxlength="2000")
+      label
+        | 資料授權 
+        select(v-model="dataLicense")
+          option(value="") 不指定
+          option(v-for="l in LICENSES" :key="l" :value="l") {{ l }}
+      label
+        | 影像授權 
+        select(v-model="mediaLicense")
+          option(value="") 不指定
+          option(v-for="l in LICENSES" :key="l" :value="l") {{ l }}
+    p.warn(v-if="licenseMismatch" role="status") 資料與影像的授權要一起設定，或兩個都選「不指定」（匯出檔才不會寫入授權）。
+    label.check
+      input(v-model="includeUnclassified" type="checkbox")
+      |  把還沒標記的事件匯出為「尚未分類」（建議，這樣每個檔案都有對應的紀錄）
+    .result(aria-live="polite")
+      p.muted(v-if="checking") 檢查中…
+      template(v-else-if="check")
+        p
+          | 將匯出 
+          strong {{ check.counts.deployments }}
+          |  個布設、
+          strong {{ check.counts.media }}
+          |  個檔案、 
+          strong {{ check.counts.events }}
+          |  個事件、
+          strong {{ check.counts.observations }}
+          |  筆觀察紀錄。
+        .issues.err(v-if="errors.length")
+          strong 必須先處理（{{ errors.length }}）
+          ul
+            li(v-for="(i, k) in errors" :key="k")
+              | {{ i.message }} 
+              span.muted · {{ where(i) }}
+        .issues.warn(v-if="warnings.length")
+          strong 提醒（{{ warnings.length }}）
+          ul
+            li(v-for="(i, k) in warnings" :key="k") {{ i.message }}
+        p.ok(v-if="check.ok && !warnings.length") 資料完整，沒有發現問題。
+    p.err(v-if="failure" role="alert") {{ failure }}
+    p.ok(v-if="downloadNote" role="status") {{ downloadNote }}
+    button.primary(:disabled="!canDownload || downloading" @click="download") {{ downloading ? "產生中…" : "下載 ZIP" }}
 </template>
 
 <style scoped>

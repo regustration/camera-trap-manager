@@ -115,96 +115,83 @@ function confirmBlank() {
 }
 </script>
 
-<template>
-  <div class="col">
-    <!-- stays at the top of the scrolling column: progress and filters remain in view while the list moves -->
-    <div class="head">
-    <BatchBar
-      v-if="batches.length"
-      :batch="batch"
-      :events="events"
-      :batch-count="batches.length"
-      :can-edit="canEdit"
-      :busy="batchBusy"
-      :tz="tz"
-      @act="emit('batch-action', $event)"
-    />
-
-    <nav class="filters" aria-label="事件篩選">
-      <button
-        v-for="f in FILTERS"
-        :key="f.key"
-        :class="{ on: filter === f.key }"
-        :aria-pressed="filter === f.key"
-        @click="filter = f.key"
-      >
-        {{ f.label }} <span class="n">{{ counts[f.key] }}</span>
-      </button>
-    </nav>
-
-    <div v-if="canEdit && pickable.length && (pickedCount || filter === 'UNTAGGED')" class="bulk" role="toolbar" aria-label="批次標記">
-      <template v-if="!pickedCount">
-        <button type="button" @click="pickAll">全選 {{ pickable.length }} 個</button>
-        <span class="muted small">Shift 連選；已標記的不會被覆蓋</span>
-      </template>
-      <template v-else-if="!confirming">
-        <strong>已選 {{ pickedCount }} 個</strong>
-        <button type="button" class="primary" @click="confirming = true">標為空拍</button>
-        <button type="button" @click="pickAll">全選未標記</button>
-        <button type="button" class="link" @click="clearPicked">取消</button>
-      </template>
-      <template v-else>
-        <strong>把這 {{ pickedCount }} 個都標為空拍？</strong>
-        <button type="button" class="primary" @click="confirmBlank">確定</button>
-        <button type="button" @click="confirming = false">取消</button>
-        <span class="muted small">標錯可在各事件裡刪除標記。</span>
-      </template>
-    </div>
-    </div>
-
-    <ul ref="listEl" class="events" aria-label="事件清單">
-      <template v-for="(e, i) in shown" :key="e.id">
-      <li v-if="startsBatch(i)" class="divider" role="presentation">{{ (e.batchId && batchName.get(e.batchId)) || "（未分批）" }}</li>
-      <li
-        :data-event-id="e.id"
-        :class="{ untagged: !isTagged(e), active: e.id === activeEventId, picked: picked.has(e.id) }"
-      >
-        <!-- the checkbox sits beside the card button, not inside it: a button must not contain another control -->
-        <label v-if="canEdit && !isTagged(e) && !isLocked(e)" class="pick" title="選取（批次標為空拍）">
-          <input
-            type="checkbox"
-            :checked="picked.has(e.id)"
-            :aria-label="`選取 ${eventSummary(e, tz).date} ${eventSummary(e, tz).time} 的事件`"
-            @click="toggle($event, e)"
-          />
-        </label>
-
-        <button type="button" class="card" :aria-current="e.id === activeEventId" @click="emit('select', e)">
-          <span class="thumb">
-            <img v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy" />
-            <span v-else class="ph">{{ e.media.length ? "處理中…" : "沒有檔案" }}</span>
-            <span v-if="e.media.length > 1" class="count">+{{ e.media.length - 1 }}</span>
-            <span v-if="e.keepBackup" class="keep" :title="e.media.every((m) => m.backedUp) ? '原始檔已備份' : '已標為需備份，尚未全部複製'">
-              {{ e.media.length && e.media.every((m) => m.backedUp) ? "已備份" : "需備份" }}
-            </span>
-          </span>
-          <span class="info">
-            <span class="when mono">{{ eventSummary(e, tz).date }} {{ eventSummary(e, tz).time }}</span>
-            <span class="meta">
-              {{ eventSummary(e, tz).files }} 個檔案<template v-if="eventSummary(e, tz).durationSec"> · {{ formatDuration(eventSummary(e, tz).durationSec) }}</template>
-            </span>
-            <span v-if="e.observations.length" class="chips">
-              <span v-for="o in e.observations" :key="o.id" class="chip" :class="o.type">{{ describeObservation(o) }}</span>
-            </span>
-            <!-- not drawn, but a screen reader still hears which cards are left to do -->
-            <span v-if="!isTagged(e) && !e.observations.length" class="sr">未標記</span>
-          </span>
-        </button>
-      </li>
-      </template>
-      <li v-if="shown.length === 0" class="empty muted">沒有符合的事件</li>
-    </ul>
-  </div>
+<template lang="pug">
+  .col
+    //- stays at the top of the scrolling column: progress and filters remain in view while the list moves
+    .head
+      BatchBar(
+        v-if="batches.length"
+        :batch="batch"
+        :events="events"
+        :batch-count="batches.length"
+        :can-edit="canEdit"
+        :busy="batchBusy"
+        :tz="tz"
+        @act="emit('batch-action', $event)"
+      )
+      nav.filters(aria-label="事件篩選")
+        button(
+          v-for="f in FILTERS"
+          :key="f.key"
+          :class="{ on: filter === f.key }"
+          :aria-pressed="filter === f.key"
+          @click="filter = f.key"
+        )
+          | {{ f.label }} 
+          span.n {{ counts[f.key] }}
+      .bulk(
+        v-if="canEdit && pickable.length && (pickedCount || filter === 'UNTAGGED')"
+        role="toolbar"
+        aria-label="批次標記"
+      )
+        template(v-if="!pickedCount")
+          button(type="button" @click="pickAll") 全選 {{ pickable.length }} 個
+          span.muted.small Shift 連選；已標記的不會被覆蓋
+        template(v-else-if="!confirming")
+          strong 已選 {{ pickedCount }} 個
+          button.primary(type="button" @click="confirming = true") 標為空拍
+          button(type="button" @click="pickAll") 全選未標記
+          button.link(type="button" @click="clearPicked") 取消
+        template(v-else)
+          strong 把這 {{ pickedCount }} 個都標為空拍？
+          button.primary(type="button" @click="confirmBlank") 確定
+          button(type="button" @click="confirming = false") 取消
+          span.muted.small 標錯可在各事件裡刪除標記。
+    ul.events(ref="listEl" aria-label="事件清單")
+      template(v-for="(e, i) in shown" :key="e.id")
+        li.divider(v-if="startsBatch(i)" role="presentation") {{ (e.batchId && batchName.get(e.batchId)) || "（未分批）" }}
+        li(
+          :data-event-id="e.id"
+          :class="{ untagged: !isTagged(e), active: e.id === activeEventId, picked: picked.has(e.id) }"
+        )
+          //- the checkbox sits beside the card button, not inside it: a button must not contain another control
+          label.pick(v-if="canEdit && !isTagged(e) && !isLocked(e)" title="選取（批次標為空拍）")
+            input(
+              type="checkbox"
+              :checked="picked.has(e.id)"
+              :aria-label="`選取 ${eventSummary(e, tz).date} ${eventSummary(e, tz).time} 的事件`"
+              @click="toggle($event, e)"
+            )
+          button.card(type="button" :aria-current="e.id === activeEventId" @click="emit('select', e)")
+            span.thumb
+              img(v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy")
+              span.ph(v-else) {{ e.media.length ? "處理中…" : "沒有檔案" }}
+              span.count(v-if="e.media.length > 1")
+                | +{{ e.media.length - 1 }}
+              span.keep(
+                v-if="e.keepBackup"
+                :title="e.media.every((m) => m.backedUp) ? '原始檔已備份' : '已標為需備份，尚未全部複製'"
+              ) {{ e.media.length && e.media.every((m) => m.backedUp) ? "已備份" : "需備份" }}
+            span.info
+              span.when.mono {{ eventSummary(e, tz).date }} {{ eventSummary(e, tz).time }}
+              span.meta
+                | {{ eventSummary(e, tz).files }} 個檔案
+                template(v-if="eventSummary(e, tz).durationSec") · {{ formatDuration(eventSummary(e, tz).durationSec) }}
+              span.chips(v-if="e.observations.length")
+                span.chip(v-for="o in e.observations" :key="o.id" :class="o.type") {{ describeObservation(o) }}
+              //- not drawn, but a screen reader still hears which cards are left to do
+              span.sr(v-if="!isTagged(e) && !e.observations.length") 未標記
+      li.empty.muted(v-if="shown.length === 0") 沒有符合的事件
 </template>
 
 <style scoped>

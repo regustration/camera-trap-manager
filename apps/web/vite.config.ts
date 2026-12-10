@@ -5,7 +5,8 @@ import { defineConfig } from "vite";
 // state-changing requests whose Origin host differs from the Host header (CSRF defence), and
 // rewriting Host to 127.0.0.1:3000 would make every browser POST look cross-origin.
 export default defineConfig({
-  plugins: [vue()],
+  // doctype html: pug otherwise renders bare attributes as v-else="v-else" and breaks Vue directives.
+  plugins: [vue({ template: { preprocessOptions: { doctype: "html" } } })],
   server: {
     port: 5173,
     proxy: { "/api": { target: "http://127.0.0.1:3000", changeOrigin: false } },

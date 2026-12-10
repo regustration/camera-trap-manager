@@ -176,160 +176,124 @@ const period = (d: DeploymentSummary) =>
 reset();
 </script>
 
-<template>
-  <div>
-    <table>
-      <thead>
-        <tr>
-          <th>相機</th>
-          <th>地點</th>
-          <th title="Camtrap DP 匯出需要座標">座標</th>
-          <th>期間（當地時間）</th>
-          <th>檔案</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="d in mine" :key="d.id" :class="{ editing: d.id === editing?.id, current: d.id === selectedId }">
-          <td>{{ d.cameraName }}</td>
-          <td>{{ d.locationName ?? "—" }}</td>
-          <td class="mono">
-            <template v-if="d.latitude !== null">{{ formatCoords(d.latitude, d.longitude) }}</template>
-            <span v-else class="warn" title="沒有座標就無法匯出 Camtrap DP">缺座標</span>
-          </td>
-          <td class="mono nw">{{ period(d) }}<div class="muted tz">{{ d.timezone }}</div></td>
-          <td>{{ d.mediaCount }}</td>
-          <td class="end">
-            <button class="link" :title="`布設 ID：${d.id}`" @click="copyId(d.id)">
-              {{ copied === d.id ? "已複製" : "複製 ID" }}
-            </button>
-            <template v-if="canEdit">
-              <template v-if="confirmDelete === d.id">
-                <button class="danger" :disabled="busy" @click="remove(d)">確定刪除</button>
-                <button class="link" @click="confirmDelete = null">取消</button>
-              </template>
-              <template v-else>
-                <button class="link" @click="startEdit(d)">編輯</button>
-                <button
-                  class="link"
+<template lang="pug">
+  div
+    table
+      thead
+        tr
+          th 相機
+          th 地點
+          th(title="Camtrap DP 匯出需要座標") 座標
+          th 期間（當地時間）
+          th 檔案
+          th
+      tbody
+        tr(
+          v-for="d in mine"
+          :key="d.id"
+          :class="{ editing: d.id === editing?.id, current: d.id === selectedId }"
+        )
+          td {{ d.cameraName }}
+          td {{ d.locationName ?? "—" }}
+          td.mono
+            template(v-if="d.latitude !== null") {{ formatCoords(d.latitude, d.longitude) }}
+            span.warn(v-else title="沒有座標就無法匯出 Camtrap DP") 缺座標
+          td.mono.nw
+            | {{ period(d) }}
+            .muted.tz {{ d.timezone }}
+          td {{ d.mediaCount }}
+          td.end
+            button.link(:title="`布設 ID：${d.id}`" @click="copyId(d.id)") {{ copied === d.id ? "已複製" : "複製 ID" }}
+            template(v-if="canEdit")
+              template(v-if="confirmDelete === d.id")
+                button.danger(:disabled="busy" @click="remove(d)") 確定刪除
+                button.link(@click="confirmDelete = null") 取消
+              template(v-else)
+                button.link(@click="startEdit(d)") 編輯
+                button.link(
                   :disabled="d.mediaCount > 0"
                   :title="d.mediaCount > 0 ? '還有檔案，無法刪除' : ''"
                   @click="confirmDelete = d.id"
-                >
-                  刪除
-                </button>
-              </template>
-            </template>
-          </td>
-        </tr>
-        <tr v-if="!mine.length">
-          <td colspan="6" class="muted empty">還沒有布設。</td>
-        </tr>
-      </tbody>
-    </table>
-    <p class="muted hint">
-      匯入影片需要布設 ID：<code>pnpm cli import &lt;資料夾&gt; &lt;布設ID&gt; &lt;使用者ID&gt;</code>（「複製 ID」可以複製）。
-    </p>
-
-    <template v-if="canEdit">
-      <p v-if="!cameras.length" class="warnbox">
-        建立布設前要先有相機。
-        <button class="link" @click="emit('needCamera')">去新增相機</button>
-      </p>
-      <form v-else @submit.prevent="save">
-        <h3>{{ editing ? "編輯布設" : "新增布設" }}</h3>
-        <div class="fields">
-          <label>
-            相機
-            <select v-model="form.cameraId" required>
-              <option v-for="c in cameras" :key="c.id" :value="c.id">{{ c.name }}（{{ c.brand }}）</option>
-            </select>
-          </label>
-          <label>
-            地點名稱
-            <input v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔" />
-          </label>
-          <label>
-            時區
-            <input v-model="form.timezone" type="text" list="zones" maxlength="64" required />
-            <datalist id="zones"><option v-for="z in zones" :key="z" :value="z" /></datalist>
-          </label>
-          <label>
-            開始時間（該時區當地時間）
-            <input v-model="form.startLocal" type="datetime-local" />
-          </label>
-          <label>
-            結束時間（該時區當地時間）
-            <input v-model="form.endLocal" type="datetime-local" />
-          </label>
-        </div>
-
-        <div class="fields">
-          <label class="paste">
-            貼上座標（緯度, 經度）
-            <input v-model="form.paste" type="text" placeholder="24.12345, 121.54321" :aria-invalid="pasteState === 'bad'" />
-            <span v-if="pasteState === 'bad'" class="err small">看不懂這組座標，請用十進位度數「緯度, 經度」。</span>
-          </label>
-          <label class="num">
-            緯度
-            <input v-model="form.latitude" type="number" step="any" min="-90" max="90" />
-          </label>
-          <label class="num">
-            經度
-            <input v-model="form.longitude" type="number" step="any" min="-180" max="180" />
-          </label>
-          <label class="num">
-            座標誤差（公尺）
-            <input v-model="form.coordinateUncertainty" type="number" step="1" min="1" />
-          </label>
-        </div>
-
-        <div class="fields">
-          <label class="num">
-            架設高度（公尺）
-            <input v-model="form.cameraHeight" type="number" step="any" min="0" max="100" />
-          </label>
-          <label class="num">
-            俯仰角（度，-90～90）
-            <input v-model="form.cameraTilt" type="number" step="1" min="-90" max="90" />
-          </label>
-          <label class="num">
-            偵測距離（公尺）
-            <input v-model="form.detectionDistance" type="number" step="any" min="0" max="1000" />
-          </label>
-          <label class="num">
-            誘餌
-            <select v-model="form.baitUse">
-              <option value="">未記錄</option>
-              <option value="no">無</option>
-              <option value="yes">有</option>
-            </select>
-          </label>
-          <label>
-            棲地
-            <input v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林" />
-          </label>
-          <label class="wide">
-            備註
-            <input v-model="form.note" type="text" maxlength="1000" />
-          </label>
-        </div>
-
-        <p v-if="timeWillChange" class="warnbox" role="status">
-          改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
-        </p>
-        <p v-if="error" class="err" role="alert">{{ error }}</p>
-        <p v-if="notice" class="ok" role="status">{{ notice }}</p>
-        <div class="actions">
-          <button class="primary" type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()">
-            {{ editing ? "儲存變更" : "新增布設" }}
-          </button>
-          <button v-if="editing" type="button" @click="reset">取消編輯</button>
-        </div>
-      </form>
-    </template>
-    <p v-else class="muted">你是檢視者，只能查看。</p>
-  </div>
+                ) 刪除
+        tr(v-if="!mine.length")
+          td.muted.empty(colspan="6") 還沒有布設。
+    p.muted.hint
+      | 匯入影片需要布設 ID：
+      code pnpm cli import &lt;資料夾&gt; &lt;布設ID&gt; &lt;使用者ID&gt;
+      | （「複製 ID」可以複製）。
+    template(v-if="canEdit")
+      p.warnbox(v-if="!cameras.length")
+        | 建立布設前要先有相機。 
+        button.link(@click="emit('needCamera')") 去新增相機
+      form(v-else @submit.prevent="save")
+        h3 {{ editing ? "編輯布設" : "新增布設" }}
+        .fields
+          label
+            | 相機 
+            select(v-model="form.cameraId" required)
+              option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}（{{ c.brand }}）
+          label
+            | 地點名稱 
+            input(v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔")
+          label
+            | 時區 
+            input(v-model="form.timezone" type="text" list="zones" maxlength="64" required)
+            datalist#zones
+              option(v-for="z in zones" :key="z" :value="z")
+          label
+            | 開始時間（該時區當地時間） 
+            input(v-model="form.startLocal" type="datetime-local")
+          label
+            | 結束時間（該時區當地時間） 
+            input(v-model="form.endLocal" type="datetime-local")
+        .fields
+          label.paste
+            | 貼上座標（緯度, 經度） 
+            input(
+              v-model="form.paste"
+              type="text"
+              placeholder="24.12345, 121.54321"
+              :aria-invalid="pasteState === 'bad'"
+            )
+            span.err.small(v-if="pasteState === 'bad'") 看不懂這組座標，請用十進位度數「緯度, 經度」。
+          label.num
+            | 緯度 
+            input(v-model="form.latitude" type="number" step="any" min="-90" max="90")
+          label.num
+            | 經度 
+            input(v-model="form.longitude" type="number" step="any" min="-180" max="180")
+          label.num
+            | 座標誤差（公尺） 
+            input(v-model="form.coordinateUncertainty" type="number" step="1" min="1")
+        .fields
+          label.num
+            | 架設高度（公尺） 
+            input(v-model="form.cameraHeight" type="number" step="any" min="0" max="100")
+          label.num
+            | 俯仰角（度，-90～90） 
+            input(v-model="form.cameraTilt" type="number" step="1" min="-90" max="90")
+          label.num
+            | 偵測距離（公尺） 
+            input(v-model="form.detectionDistance" type="number" step="any" min="0" max="1000")
+          label.num
+            | 誘餌 
+            select(v-model="form.baitUse")
+              option(value="") 未記錄
+              option(value="no") 無
+              option(value="yes") 有
+          label
+            | 棲地 
+            input(v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林")
+          label.wide
+            | 備註 
+            input(v-model="form.note" type="text" maxlength="1000")
+        p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
+        p.err(v-if="error" role="alert") {{ error }}
+        p.ok(v-if="notice" role="status") {{ notice }}
+        .actions
+          button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
+          button(v-if="editing" type="button" @click="reset") 取消編輯
+    p.muted(v-else) 你是檢視者，只能查看。
 </template>
 
 <style scoped>

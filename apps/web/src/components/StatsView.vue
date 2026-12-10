@@ -64,70 +64,67 @@ const clear = () => Object.assign(f, { from: "", to: "", deployment: "", gap: 30
 const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !== "" || f.gap !== 30);
 </script>
 
-<template>
-  <div>
-    <form class="filters" aria-label="統計條件" @submit.prevent="load">
-      <label>
-        從
-        <input v-model="f.from" type="date" :max="f.to || undefined" />
-      </label>
-      <label>
-        到
-        <input v-model="f.to" type="date" :min="f.from || undefined" />
-      </label>
-      <label>
-        布設
-        <select v-model="f.deployment">
-          <option value="">全部</option>
-          <option v-for="d in deployments" :key="d.id" :value="d.id">{{ label(d) }}</option>
-        </select>
-      </label>
-      <label title="同一個布設、同一個物種的紀錄，彼此間隔在這段時間內就算同一次偵測">
-        獨立偵測間隔（分鐘）
-        <input v-model.number="f.gap" type="number" min="1" max="1440" step="1" required />
-      </label>
-      <button type="button" class="link" :disabled="!filtered" @click="clear">還原預設</button>
-    </form>
-    <p v-if="dateProblem" class="err" role="alert">{{ dateProblem }}</p>
-    <p v-if="!gapOk" class="err" role="alert">間隔請填 1 到 1440 分鐘</p>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-    <p v-if="loading && !stats" class="muted">計算中…</p>
-
-    <template v-if="stats">
-      <p v-if="stats.summary.untaggedEvents" class="banner" role="status">
-        還有 {{ stats.summary.untaggedEvents }} 個事件沒有標記，統計只算已標記為動物的紀錄；標記完成後數字才完整。
-      </p>
-
-      <section class="tiles" aria-label="摘要">
-        <div class="tile"><span class="v">{{ stats.summary.deployments }}</span><span class="l">布設</span></div>
-        <div class="tile"><span class="v">{{ num(stats.summary.cameraDays) }}</span><span class="l" title="每台相機放出去的天數加總">攝影日數</span></div>
-        <div class="tile"><span class="v">{{ stats.summary.files.toLocaleString("en-US") }}</span><span class="l">檔案</span></div>
-        <div class="tile"><span class="v">{{ stats.summary.detections.toLocaleString("en-US") }}</span><span class="l" title="同一布設同一物種，間隔不超過設定時間的紀錄只算一次">獨立偵測</span></div>
-        <div class="tile"><span class="v">{{ stats.summary.speciesCount }}</span><span class="l">物種</span></div>
-        <div class="tile"><span class="v">{{ num(stats.summary.rai) }}</span><span class="l" title="每 100 個攝影日的獨立偵測數">相對豐度指數</span></div>
-      </section>
-
-      <p v-if="stats.summary.humanEvents || stats.summary.vehicleEvents || stats.summary.blankEvents" class="muted small others">
-        另外：人 {{ stats.summary.humanEvents }} 個事件、車輛 {{ stats.summary.vehicleEvents }} 個、空拍 {{ stats.summary.blankEvents }} 個（不列入物種統計）。
-      </p>
-
-      <h3>物種</h3>
-      <div v-if="stats.species.length" class="scroll">
-        <table class="species">
-          <thead>
-            <tr>
-              <th>物種</th>
-              <th class="num" title="同一布設同一物種，間隔不超過設定時間的紀錄只算一次">獨立偵測</th>
-              <th class="num" title="每 100 個攝影日的獨立偵測數">相對豐度</th>
-              <th class="bar"></th>
-              <th class="num" title="事件是 60 秒內的檔案分組，同一隻動物停留久一點就會有很多個">事件</th>
-              <th class="num" title="事件上記錄的數量加總；沒填數量的事件以 1 計，所以是最少的估計">個體數</th>
-              <th class="num">出現的布設</th>
-              <th>首次／最近</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
+<template lang="pug">
+  div
+    form.filters(aria-label="統計條件" @submit.prevent="load")
+      label
+        | 從 
+        input(v-model="f.from" type="date" :max="f.to || undefined")
+      label
+        | 到 
+        input(v-model="f.to" type="date" :min="f.from || undefined")
+      label
+        | 布設 
+        select(v-model="f.deployment")
+          option(value="") 全部
+          option(v-for="d in deployments" :key="d.id" :value="d.id") {{ label(d) }}
+      label(title="同一個布設、同一個物種的紀錄，彼此間隔在這段時間內就算同一次偵測")
+        | 獨立偵測間隔（分鐘） 
+        input(v-model.number="f.gap" type="number" min="1" max="1440" step="1" required)
+      button.link(type="button" :disabled="!filtered" @click="clear") 還原預設
+    p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
+    p.err(v-if="!gapOk" role="alert") 間隔請填 1 到 1440 分鐘
+    p.err(v-if="error" role="alert") {{ error }}
+    p.muted(v-if="loading && !stats") 計算中…
+    template(v-if="stats")
+      p.banner(v-if="stats.summary.untaggedEvents" role="status") 還有 {{ stats.summary.untaggedEvents }} 個事件沒有標記，統計只算已標記為動物的紀錄；標記完成後數字才完整。
+      section.tiles(aria-label="摘要")
+        .tile
+          span.v {{ stats.summary.deployments }}
+          span.l 布設
+        .tile
+          span.v {{ num(stats.summary.cameraDays) }}
+          span.l(title="每台相機放出去的天數加總") 攝影日數
+        .tile
+          span.v {{ stats.summary.files.toLocaleString("en-US") }}
+          span.l 檔案
+        .tile
+          span.v {{ stats.summary.detections.toLocaleString("en-US") }}
+          span.l(title="同一布設同一物種，間隔不超過設定時間的紀錄只算一次") 獨立偵測
+        .tile
+          span.v {{ stats.summary.speciesCount }}
+          span.l 物種
+        .tile
+          span.v {{ num(stats.summary.rai) }}
+          span.l(title="每 100 個攝影日的獨立偵測數") 相對豐度指數
+      p.muted.small.others(
+        v-if="stats.summary.humanEvents || stats.summary.vehicleEvents || stats.summary.blankEvents"
+      ) 另外：人 {{ stats.summary.humanEvents }} 個事件、車輛 {{ stats.summary.vehicleEvents }} 個、空拍 {{ stats.summary.blankEvents }} 個（不列入物種統計）。
+      h3 物種
+      .scroll(v-if="stats.species.length")
+        table.species
+          thead
+            tr
+              th 物種
+              th.num(title="同一布設同一物種，間隔不超過設定時間的紀錄只算一次") 獨立偵測
+              th.num(title="每 100 個攝影日的獨立偵測數") 相對豐度
+              th.bar
+              th.num(title="事件是 60 秒內的檔案分組，同一隻動物停留久一點就會有很多個") 事件
+              th.num(title="事件上記錄的數量加總；沒填數量的事件以 1 計，所以是最少的估計") 個體數
+              th.num 出現的布設
+              th 首次／最近
+          tbody
+            tr(
               v-for="s in stats.species"
               :key="key(s)"
               :class="{ on: picked === key(s) }"
@@ -136,80 +133,71 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
               :title="'點一下在下方看這個物種的活動時段'"
               @click="picked = picked === key(s) ? null : key(s)"
               @keydown.enter="picked = picked === key(s) ? null : key(s)"
-            >
-              <td>
-                {{ s.name }}
-                <div v-if="s.scientificName" class="sci">{{ s.scientificName }}</div>
-              </td>
-              <td class="num">{{ s.detections }}</td>
-              <td class="num">{{ num(s.rai) }}</td>
-              <td class="bar" aria-hidden="true">
-                <span class="meter"><span class="fill" :style="{ width: maxRai ? `${((s.rai ?? 0) / maxRai) * 100}%` : '0%' }" /></span>
-              </td>
-              <td class="num">{{ s.events }}</td>
-              <td class="num">{{ s.individuals }}</td>
-              <td class="num">{{ s.deployments }}</td>
-              <td class="small nw">{{ when(s.firstSeen) }} ～ {{ when(s.lastSeen) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="muted">這個條件下還沒有已標記的動物紀錄。</p>
-
-      <div class="charts">
-        <BarChart
+            )
+              td
+                | {{ s.name }} 
+                .sci(v-if="s.scientificName") {{ s.scientificName }}
+              td.num {{ s.detections }}
+              td.num {{ num(s.rai) }}
+              td.bar(aria-hidden="true")
+                span.meter
+                  span.fill(:style="{ width: maxRai ? `${((s.rai ?? 0) / maxRai) * 100}%` : '0%' }")
+              td.num {{ s.events }}
+              td.num {{ s.individuals }}
+              td.num {{ s.deployments }}
+              td.small.nw {{ when(s.firstSeen) }} ～ {{ when(s.lastSeen) }}
+      p.muted(v-else) 這個條件下還沒有已標記的動物紀錄。
+      .charts
+        BarChart(
           :title="chosen ? `活動時段：${chosen.name}` : '活動時段：全部物種'"
           unit="獨立偵測"
           label-header="時段（當地時間）"
           :bars="hourlyBars"
           :label-every="3"
-        />
-        <BarChart title="每月獨立偵測" unit="獨立偵測" label-header="月份" :bars="monthlyBars" />
-      </div>
-      <p class="muted small">活動時段用各布設自己的時區的當地時間。點上面的物種可以只看該物種，再點一次取消。</p>
-
-      <h3>各布設</h3>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>布設</th>
-              <th class="num">攝影日數</th>
-              <th class="num">檔案</th>
-              <th class="num">事件</th>
-              <th class="num">獨立偵測</th>
-              <th class="num">相對豐度</th>
-              <th class="num">物種數</th>
-              <th>最常出現</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="d in stats.deployments" :key="d.id">
-              <td>{{ d.cameraName }}<span v-if="d.locationName" class="muted"> · {{ d.locationName }}</span></td>
-              <td class="num">{{ num(d.cameraDays) }}</td>
-              <td class="num">{{ d.files }}</td>
-              <td class="num">{{ d.events }}</td>
-              <td class="num">{{ d.detections }}</td>
-              <td class="num">{{ num(d.rai) }}</td>
-              <td class="num">{{ d.speciesCount }}</td>
-              <td class="small">{{ d.top.map((t) => `${t.name} ${t.detections}`).join("、") || "—" }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <details class="help">
-        <summary>這些數字怎麼算？</summary>
-        <ul>
-          <li><strong>攝影日數</strong>：每個布設從開始到結束的天數加總（沒填結束時間就用最後一個檔案；還沒結束的布設算到今天）。有選日期時只算期間內的部分。</li>
-          <li><strong>獨立偵測</strong>：同一個布設、同一個物種的紀錄，彼此間隔不超過設定的分鐘數（預設 30 分鐘，生態調查常用）就當作同一次，只算一次。</li>
-          <li><strong>事件</strong>是 60 秒內的檔案分組，不等於偵測次數：一隻動物在鏡頭前待十分鐘會產生很多個事件，所以不用事件數計算豐度。</li>
-          <li><strong>相對豐度指數（RAI）</strong>：獨立偵測數 ÷ 攝影日數 × 100。它是比較用的指標，不是族群數量。</li>
-          <li>只計算標記為「動物」的紀錄；人、車輛、空拍、尚未分類不列入物種統計。</li>
-        </ul>
-      </details>
-    </template>
-  </div>
+        )
+        BarChart(title="每月獨立偵測" unit="獨立偵測" label-header="月份" :bars="monthlyBars")
+      p.muted.small 活動時段用各布設自己的時區的當地時間。點上面的物種可以只看該物種，再點一次取消。
+      h3 各布設
+      .scroll
+        table
+          thead
+            tr
+              th 布設
+              th.num 攝影日數
+              th.num 檔案
+              th.num 事件
+              th.num 獨立偵測
+              th.num 相對豐度
+              th.num 物種數
+              th 最常出現
+          tbody
+            tr(v-for="d in stats.deployments" :key="d.id")
+              td
+                | {{ d.cameraName }}
+                span.muted(v-if="d.locationName") · {{ d.locationName }}
+              td.num {{ num(d.cameraDays) }}
+              td.num {{ d.files }}
+              td.num {{ d.events }}
+              td.num {{ d.detections }}
+              td.num {{ num(d.rai) }}
+              td.num {{ d.speciesCount }}
+              td.small {{ d.top.map((t) => `${t.name} ${t.detections}`).join("、") || "—" }}
+      details.help
+        summary 這些數字怎麼算？
+        ul
+          li
+            strong 攝影日數
+            | ：每個布設從開始到結束的天數加總（沒填結束時間就用最後一個檔案；還沒結束的布設算到今天）。有選日期時只算期間內的部分。
+          li
+            strong 獨立偵測
+            | ：同一個布設、同一個物種的紀錄，彼此間隔不超過設定的分鐘數（預設 30 分鐘，生態調查常用）就當作同一次，只算一次。
+          li
+            strong 事件
+            | 是 60 秒內的檔案分組，不等於偵測次數：一隻動物在鏡頭前待十分鐘會產生很多個事件，所以不用事件數計算豐度。
+          li
+            strong 相對豐度指數（RAI）
+            | ：獨立偵測數 ÷ 攝影日數 × 100。它是比較用的指標，不是族群數量。
+          li 只計算標記為「動物」的紀錄；人、車輛、空拍、尚未分類不列入物種統計。
 </template>
 
 <style scoped>

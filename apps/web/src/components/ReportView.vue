@@ -184,145 +184,111 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 onMounted(loadList);
 </script>
 
-<template>
-  <section class="report">
-    <p v-if="localOnly" class="banner" role="status">「製作報告」只在本機提供，這台伺服器沒有開啟這個功能。</p>
-    <p v-if="error" class="banner error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="banner" role="status">{{ notice }}</p>
-
-    <!-- ===== list + new ===== -->
-    <template v-if="!report && !localOnly">
-      <div class="card">
-        <h3>製作新報告</h3>
-        <p class="muted small">
-          會產生統計圖表與報告文字，並自動為每個物種挑出評星最高的 {{ form.perSpecies }} 個檔案。之後可以修改，確認後才會發佈。
-        </p>
-        <form class="row" @submit.prevent="create">
-          <label>標題（可留白）<input v-model="form.title" maxlength="200" placeholder="預設：專案名稱 調查報告" /></label>
-          <label>起始日 <input v-model="form.from" type="date" /></label>
-          <label>結束日 <input v-model="form.to" type="date" /></label>
-          <label>每物種精選數 <input v-model.number="form.perSpecies" type="number" min="1" max="10" /></label>
-          <button class="primary" :disabled="busy || (!!form.from && !!form.to && form.from > form.to)">產生預覽</button>
-        </form>
-        <p v-if="!ready.notion || !ready.share" class="muted small">
-          尚未設定：{{ !ready.notion ? "Notion（NOTION_TOKEN、NOTION_PARENT_PAGE_ID）" : "" }}
-          {{ !ready.share ? "pCloud 分享（PCLOUD_ACCESS_TOKEN、PCLOUD_STORAGE_PATH）" : "" }}。可以先做草稿，設定好才能發佈。
-        </p>
-      </div>
-
-      <h3>歷史報告</h3>
-      <p v-if="!list.length" class="muted">還沒有報告。</p>
-      <ul v-else class="reports">
-        <li v-for="r in list" :key="r.id">
-          <button class="link" @click="open(r.id)">{{ r.title }}</button>
-          <span class="badge" :class="r.status">{{ STATUS[r.status] }}</span>
-          <span class="muted small">{{ day(r.createdAt) }}</span>
-          <a v-if="r.notionUrl" :href="r.notionUrl" target="_blank" rel="noopener noreferrer">Notion</a>
-        </li>
-      </ul>
-    </template>
-
-    <!-- ===== editor ===== -->
-    <template v-else-if="report">
-      <p>
-        <button class="link" @click="back">← 回到報告列表</button>
-        <span class="badge" :class="report.status">{{ STATUS[report.status] }}</span>
-      </p>
-      <p v-if="report.error" class="banner error">{{ report.error }}</p>
-      <p v-if="!editable" class="muted small">
-        這份報告已{{ report.status === "PUBLISHING" ? "在發佈中" : "發佈" }}，內容不能再修改；要改請重新製作一份。
-      </p>
-
-      <div class="card">
-        <label class="block">標題<input v-model="title" maxlength="200" :disabled="!editable" /></label>
-        <label class="block"
-          >報告文字（第一版由統計自動產生，請自行修改）
-          <textarea v-model="body" rows="12" maxlength="20000" :disabled="!editable"></textarea>
-        </label>
-        <button class="primary" :disabled="!dirty || busy || !editable" @click="saveText">儲存文字</button>
-        <span v-if="dirty" class="muted small"> 有未儲存的修改</span>
-      </div>
-
-      <h3>統計圖表</h3>
-      <div class="charts">
-        <!-- the same SVG that is uploaded to Notion; built by our own code from numbers, names are escaped there -->
-        <figure v-for="c in report.charts" :key="c.key" :aria-label="c.caption" v-html="c.svg"></figure>
-      </div>
-
-      <h3>精選影像（{{ report.items.length }} 個，原始檔共 {{ formatBytes(totalBytes) }}）</h3>
-      <p v-if="!report.items.length" class="muted">沒有已評星的檔案。到「標記事件」為檔案評星，或從下方加入。</p>
-      <div v-for="g in groups" :key="g.name" class="group">
-        <h4>{{ g.name }}</h4>
-        <div class="grid">
-          <figure v-for="i in g.items" :key="i.id" class="item" :class="{ gone: i.deleted }">
-            <img v-if="i.hasThumb" :src="api.thumbUrl(i.mediaId)" :alt="i.filename" loading="lazy" />
-            <div v-else class="nothumb">{{ i.type === "VIDEO" ? "影片" : "照片" }}</div>
-            <figcaption>
-              <span class="fn" :title="i.filename">{{ i.filename }}</span>
-              <StarRating :model-value="i.rating" readonly />
-              <span class="muted small">{{ i.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(i.sizeBytes) }}</span>
-              <button v-if="editable" class="link danger" :disabled="busy" @click="remove(i.mediaId)">移除</button>
-              <span v-if="i.shared" class="badge OK">已分享</span>
-            </figcaption>
-          </figure>
-        </div>
-      </div>
-
-      <div v-if="editable">
-        <button :disabled="busy" @click="toggleCandidates">{{ showCandidates ? "收起" : "加入其他已評星的檔案" }}</button>
-        <div v-if="showCandidates" class="grid cands">
-          <p v-if="!candidates.length" class="muted">沒有其他已評星的檔案。</p>
-          <figure v-for="c in candidates" :key="c.mediaId + (c.speciesId ?? '')" class="item">
-            <img v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy" />
-            <div v-else class="nothumb">{{ c.type === "VIDEO" ? "影片" : "照片" }}</div>
-            <figcaption>
-              <span class="fn" :title="c.filename">{{ c.filename }}</span>
-              <span class="muted small">{{ c.speciesName }}</span>
-              <StarRating :model-value="c.rating" readonly />
-              <button class="link" :disabled="busy" @click="add(c)">加入</button>
-            </figcaption>
-          </figure>
-        </div>
-      </div>
-
-      <!-- ===== publish ===== -->
-      <div class="card publish">
-        <template v-if="report.status === 'PUBLISHED'">
-          <p>
-            已發佈：<a :href="report.notionUrl ?? '#'" target="_blank" rel="noopener noreferrer">開啟 Notion 頁面</a>。
-            頁面預設只有你自己看得到，要讓別人看請在 Notion 用 Share → Publish。
-          </p>
-          <button v-if="isAdmin" class="danger" :disabled="busy" @click="unshare">撤銷原始檔分享連結</button>
-        </template>
-        <template v-else>
-          <p v-if="!isAdmin" class="muted">發佈會公開分享原始檔，只有專案管理員能執行。</p>
-          <p v-else-if="!report.notionReady || !report.shareReady" class="muted">尚未設定 Notion 或 pCloud 分享，目前只能編輯草稿。</p>
-          <template v-if="!confirming">
-            <button
-              class="primary"
+<template lang="pug">
+  section.report
+    p.banner(v-if="localOnly" role="status") 「製作報告」只在本機提供，這台伺服器沒有開啟這個功能。
+    p.banner.error(v-if="error" role="alert") {{ error }}
+    p.banner(v-if="notice" role="status") {{ notice }}
+    //- ===== list + new =====
+    template(v-if="!report && !localOnly")
+      .card
+        h3 製作新報告
+        p.muted.small 會產生統計圖表與報告文字，並自動為每個物種挑出評星最高的 {{ form.perSpecies }} 個檔案。之後可以修改，確認後才會發佈。
+        form.row(@submit.prevent="create")
+          label
+            | 標題（可留白）
+            input(v-model="form.title" maxlength="200" placeholder="預設：專案名稱 調查報告")
+          label
+            | 起始日 
+            input(v-model="form.from" type="date")
+          label
+            | 結束日 
+            input(v-model="form.to" type="date")
+          label
+            | 每物種精選數 
+            input(v-model.number="form.perSpecies" type="number" min="1" max="10")
+          button.primary(:disabled="busy || (!!form.from && !!form.to && form.from > form.to)") 產生預覽
+        p.muted.small(v-if="!ready.notion || !ready.share") 尚未設定：{{ !ready.notion ? "Notion（NOTION_TOKEN、NOTION_PARENT_PAGE_ID）" : "" }} {{ !ready.share ? "pCloud 分享（PCLOUD_ACCESS_TOKEN、PCLOUD_STORAGE_PATH）" : "" }}。可以先做草稿，設定好才能發佈。
+      h3 歷史報告
+      p.muted(v-if="!list.length") 還沒有報告。
+      ul.reports(v-else)
+        li(v-for="r in list" :key="r.id")
+          button.link(@click="open(r.id)") {{ r.title }}
+          span.badge(:class="r.status") {{ STATUS[r.status] }}
+          span.muted.small {{ day(r.createdAt) }}
+          a(v-if="r.notionUrl" :href="r.notionUrl" target="_blank" rel="noopener noreferrer") Notion
+    //- ===== editor =====
+    template(v-else-if="report")
+      p
+        button.link(@click="back") ← 回到報告列表
+        span.badge(:class="report.status") {{ STATUS[report.status] }}
+      p.banner.error(v-if="report.error") {{ report.error }}
+      p.muted.small(v-if="!editable") 這份報告已{{ report.status === "PUBLISHING" ? "在發佈中" : "發佈" }}，內容不能再修改；要改請重新製作一份。
+      .card
+        label.block
+          | 標題
+          input(v-model="title" maxlength="200" :disabled="!editable")
+        label.block
+          | 報告文字（第一版由統計自動產生，請自行修改） 
+          textarea(v-model="body" rows="12" maxlength="20000" :disabled="!editable")
+        button.primary(:disabled="!dirty || busy || !editable" @click="saveText") 儲存文字
+        span.muted.small(v-if="dirty") 有未儲存的修改
+      h3 統計圖表
+      .charts
+        //- the same SVG that is uploaded to Notion; built by our own code from numbers, names are escaped there
+        figure(v-for="c in report.charts" :key="c.key" :aria-label="c.caption" v-html="c.svg")
+      h3 精選影像（{{ report.items.length }} 個，原始檔共 {{ formatBytes(totalBytes) }}）
+      p.muted(v-if="!report.items.length") 沒有已評星的檔案。到「標記事件」為檔案評星，或從下方加入。
+      .group(v-for="g in groups" :key="g.name")
+        h4 {{ g.name }}
+        .grid
+          figure.item(v-for="i in g.items" :key="i.id" :class="{ gone: i.deleted }")
+            img(v-if="i.hasThumb" :src="api.thumbUrl(i.mediaId)" :alt="i.filename" loading="lazy")
+            .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
+            figcaption
+              span.fn(:title="i.filename") {{ i.filename }}
+              StarRating(:model-value="i.rating" readonly)
+              span.muted.small {{ i.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(i.sizeBytes) }}
+              button.link.danger(v-if="editable" :disabled="busy" @click="remove(i.mediaId)") 移除
+              span.badge.OK(v-if="i.shared") 已分享
+      div(v-if="editable")
+        button(:disabled="busy" @click="toggleCandidates") {{ showCandidates ? "收起" : "加入其他已評星的檔案" }}
+        .grid.cands(v-if="showCandidates")
+          p.muted(v-if="!candidates.length") 沒有其他已評星的檔案。
+          figure.item(v-for="c in candidates" :key="c.mediaId + (c.speciesId ?? '')")
+            img(v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy")
+            .nothumb(v-else) {{ c.type === "VIDEO" ? "影片" : "照片" }}
+            figcaption
+              span.fn(:title="c.filename") {{ c.filename }}
+              span.muted.small {{ c.speciesName }}
+              StarRating(:model-value="c.rating" readonly)
+              button.link(:disabled="busy" @click="add(c)") 加入
+      //- ===== publish =====
+      .card.publish
+        template(v-if="report.status === 'PUBLISHED'")
+          p
+            | 已發佈：
+            a(:href="report.notionUrl ?? '#'" target="_blank" rel="noopener noreferrer") 開啟 Notion 頁面
+            | 。 頁面預設只有你自己看得到，要讓別人看請在 Notion 用 Share → Publish。
+          button.danger(v-if="isAdmin" :disabled="busy" @click="unshare") 撤銷原始檔分享連結
+        template(v-else)
+          p.muted(v-if="!isAdmin") 發佈會公開分享原始檔，只有專案管理員能執行。
+          p.muted(v-else-if="!report.notionReady || !report.shareReady") 尚未設定 Notion 或 pCloud 分享，目前只能編輯草稿。
+          template(v-if="!confirming")
+            button.primary(
               :disabled="!canPublish || busy || !report.notionReady || !report.shareReady"
               @click="confirming = true"
-            >
-              確認內容並發佈…
-            </button>
-            <span v-if="dirty" class="muted small"> 請先儲存文字</span>
-          </template>
-          <div v-else class="confirm" role="alertdialog" aria-label="確認發佈">
-            <p>
-              <strong>即將公開分享 {{ report.items.length }} 個原始檔（共 {{ formatBytes(totalBytes) }}）</strong>：
-              每個檔案會建立一個 pCloud 公開連結，知道連結的人都能下載，流量算在你的 pCloud 帳號。之後可以撤銷。
-            </p>
-            <ul class="small">
-              <li v-for="i in report.items" :key="i.id">{{ i.speciesName }} · {{ i.filename }}（{{ formatBytes(i.sizeBytes) }}）</li>
-            </ul>
-            <button class="primary" :disabled="busy" @click="publish">{{ busy ? "發佈中…（檔案多時需要幾分鐘）" : "確定發佈" }}</button>
-            <button :disabled="busy" @click="confirming = false">取消</button>
-          </div>
-        </template>
-      </div>
-    </template>
-    <p v-if="loading" class="muted">載入中…</p>
-  </section>
+            ) 確認內容並發佈…
+            span.muted.small(v-if="dirty") 請先儲存文字
+          .confirm(v-else role="alertdialog" aria-label="確認發佈")
+            p
+              strong 即將公開分享 {{ report.items.length }} 個原始檔（共 {{ formatBytes(totalBytes) }}）
+              | ： 每個檔案會建立一個 pCloud 公開連結，知道連結的人都能下載，流量算在你的 pCloud 帳號。之後可以撤銷。
+            ul.small
+              li(v-for="i in report.items" :key="i.id") {{ i.speciesName }} · {{ i.filename }}（{{ formatBytes(i.sizeBytes) }}）
+            button.primary(:disabled="busy" @click="publish") {{ busy ? "發佈中…（檔案多時需要幾分鐘）" : "確定發佈" }}
+            button(:disabled="busy" @click="confirming = false") 取消
+    p.muted(v-if="loading") 載入中…
 </template>
 
 <style scoped>

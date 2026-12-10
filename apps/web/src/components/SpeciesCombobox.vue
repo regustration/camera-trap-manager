@@ -123,21 +123,23 @@ const optId = (i: number) => `${listId}-${i}`;
 const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 </script>
 
-<template>
-  <div class="combo" @focusout="(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) close(); }">
-    <!-- chosen: a chip, with a way to choose again -->
-    <div v-if="selected || isManual" class="chosen">
-      <span v-if="selected">
-        <strong>{{ selected.commonName }}</strong>
-        <i v-if="selected.scientificName" class="muted"> {{ selected.scientificName }}</i>
-        <span v-if="selected.taicolId" class="tag" title="來自物種名錄">名錄</span>
-      </span>
-      <span v-else><strong>手動新增</strong> <span class="muted">（不在名錄裡，請填下方名稱）</span></span>
-      <button type="button" class="link" @click="reset">更換</button>
-    </div>
-
-    <template v-else>
-      <input
+<template lang="pug">
+  .combo(
+    @focusout="(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) close(); }"
+  )
+    //- chosen: a chip, with a way to choose again
+    .chosen(v-if="selected || isManual")
+      span(v-if="selected")
+        strong {{ selected.commonName }}
+        i.muted(v-if="selected.scientificName") {{ selected.scientificName }}
+        span.tag(v-if="selected.taicolId" title="來自物種名錄") 名錄
+      span(v-else)
+        strong 手動新增
+        | #{' '}
+        span.muted （不在名錄裡，請填下方名稱）
+      button.link(type="button" @click="reset") 更換
+    template(v-else)
+      input(
         :id="id"
         ref="inputEl"
         v-model="query"
@@ -153,12 +155,11 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         @focus="show"
         @input="show"
         @keydown="onKey"
-      />
-      <ul v-if="open" :id="listId" class="menu" role="listbox" aria-label="物種">
-        <li v-if="!query.trim() && !species.length" class="note muted">還沒有物種。輸入名稱，從全台名錄加入。</li>
-        <li v-if="!query.trim() && species.length" class="note muted">專案物種（依使用次數）。輸入名稱可搜尋全台名錄。</li>
-
-        <li
+      )
+      ul.menu(v-if="open" :id="listId" role="listbox" aria-label="物種")
+        li.note.muted(v-if="!query.trim() && !species.length") 還沒有物種。輸入名稱，從全台名錄加入。
+        li.note.muted(v-if="!query.trim() && species.length") 專案物種（依使用次數）。輸入名稱可搜尋全台名錄。
+        li(
           v-for="(o, i) in options"
           :id="optId(i)"
           :key="o.kind === 'project' ? o.species.id : o.taxon.taicolId"
@@ -168,30 +169,30 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
           @mousedown.prevent
           @click="pick(o)"
           @mousemove="active = i"
-        >
-          <template v-if="o.kind === 'project'">
-            <span class="name">{{ o.species.commonName }}</span>
-            <i v-if="o.species.scientificName" class="sci">{{ o.species.scientificName }}</i>
-            <span class="meta">專案物種<template v-if="o.species.usageCount"> · 已標 {{ o.species.usageCount }}</template></span>
-          </template>
-          <template v-else>
-            <span class="name">{{ o.taxon.commonNameZh ?? o.taxon.scientificName }}</span>
-            <i class="sci">{{ o.taxon.scientificName }}</i>
-            <span v-if="RANK_LABEL[o.taxon.rank]" class="tag">{{ RANK_LABEL[o.taxon.rank] }}</span>
-            <span v-if="o.taxon.isEndemic" class="tag">特有</span>
-            <span v-if="o.taxon.protectedLevel" class="tag warn" :title="`保育類第 ${o.taxon.protectedLevel} 級`">保育 {{ o.taxon.protectedLevel }}</span>
-            <span v-if="matchedAlias(o.taxon, query)" class="meta">別名：{{ matchedAlias(o.taxon, query) }}</span>
-            <span class="meta add">{{ busy ? "加入中…" : "名錄 · 加入專案並選取" }}</span>
-          </template>
-        </li>
-
-        <li v-if="loading && query.trim()" class="note muted">搜尋名錄中…</li>
-        <li v-else-if="query.trim() && !options.length && listed && !error" class="note muted">名錄裡找不到「{{ query.trim() }}」。</li>
-        <li v-if="query.trim() && !listed" class="note muted">物種名錄還沒匯入（管理員執行 <code>pnpm cli import-taxa</code>），目前只能選專案物種或手動新增。</li>
-        <li v-if="error" class="note err">名錄搜尋失敗：{{ error }}</li>
-        <li v-if="failure" class="note err">{{ failure }}</li>
-
-        <li
+        )
+          template(v-if="o.kind === 'project'")
+            span.name {{ o.species.commonName }}
+            i.sci(v-if="o.species.scientificName") {{ o.species.scientificName }}
+            span.meta
+              | 專案物種
+              template(v-if="o.species.usageCount") · 已標 {{ o.species.usageCount }}
+          template(v-else)
+            span.name {{ o.taxon.commonNameZh ?? o.taxon.scientificName }}
+            i.sci {{ o.taxon.scientificName }}
+            span.tag(v-if="RANK_LABEL[o.taxon.rank]") {{ RANK_LABEL[o.taxon.rank] }}
+            span.tag(v-if="o.taxon.isEndemic") 特有
+            span.tag.warn(v-if="o.taxon.protectedLevel" :title="`保育類第 ${o.taxon.protectedLevel} 級`") 保育 {{ o.taxon.protectedLevel }}
+            span.meta(v-if="matchedAlias(o.taxon, query)") 別名：{{ matchedAlias(o.taxon, query) }}
+            span.meta.add {{ busy ? "加入中…" : "名錄 · 加入專案並選取" }}
+        li.note.muted(v-if="loading && query.trim()") 搜尋名錄中…
+        li.note.muted(v-else-if="query.trim() && !options.length && listed && !error") 名錄裡找不到「{{ query.trim() }}」。
+        li.note.muted(v-if="query.trim() && !listed")
+          | 物種名錄還沒匯入（管理員執行 
+          code pnpm cli import-taxa
+          | ），目前只能選專案物種或手動新增。
+        li.note.err(v-if="error") 名錄搜尋失敗：{{ error }}
+        li.note.err(v-if="failure") {{ failure }}
+        li(
           v-if="query.trim()"
           :id="optId(options.length)"
           role="option"
@@ -200,13 +201,9 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
           @mousedown.prevent
           @click="addByHand"
           @mousemove="active = options.length"
-        >
-          <span class="name">＋ 手動新增「{{ query.trim() }}」</span>
-          <span class="meta">不在名錄裡時使用</span>
-        </li>
-      </ul>
-    </template>
-  </div>
+        )
+          span.name ＋ 手動新增「{{ query.trim() }}」
+          span.meta 不在名錄裡時使用
 </template>
 
 <style scoped>

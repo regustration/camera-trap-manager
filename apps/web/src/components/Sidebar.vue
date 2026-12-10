@@ -172,134 +172,108 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<template>
-  <div v-if="open" class="backdrop" @click="emit('close')" />
-  <aside class="sidebar" :class="{ collapsed, open }" aria-label="主導覽">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS.camera" :key="d" :d="d" /></svg>
-      <span v-if="!collapsed" class="app-name">自動相機</span>
-      <button
+<template lang="pug">
+  .backdrop(v-if="open" @click="emit('close')")
+  aside.sidebar(:class="{ collapsed, open }" aria-label="主導覽")
+    .brand
+      svg.logo(viewBox="0 0 24 24" aria-hidden="true")
+        path(v-for="d in ICONS.camera" :key="d" :d="d")
+      span.app-name(v-if="!collapsed") 自動相機
+      button.toggle(
         type="button"
-        class="toggle"
         :title="collapsed ? '展開側邊欄' : '收合側邊欄'"
         :aria-label="collapsed ? '展開側邊欄' : '收合側邊欄'"
         @click="emit('toggle')"
-      >
-        {{ collapsed ? "»" : "«" }}
-      </button>
-    </div>
-
-    <div ref="switcherEl" class="switcher">
-      <button
+      ) {{ collapsed ? "»" : "«" }}
+    .switcher(ref="switcherEl")
+      button.sw-btn(
         type="button"
-        class="sw-btn"
         aria-haspopup="listbox"
         :aria-expanded="menuOpen"
         :title="activeProject ? `目前專案：${activeProject.name}（點一下切換）` : '尚無專案'"
         @click="menuOpen = !menuOpen"
-      >
-        <span class="avatar" aria-hidden="true">{{ initial }}</span>
-        <span v-if="!collapsed" class="sw-text">
-          <span class="sw-label">目前專案</span>
-          <span class="sw-name">{{ activeProject?.name ?? "尚無專案" }}</span>
-        </span>
-        <span v-if="!collapsed" class="chev" aria-hidden="true">▾</span>
-      </button>
-
-      <ul v-if="menuOpen" class="menu" role="listbox" aria-label="切換專案">
-        <li v-for="p in me.projects" :key="p.id" role="none">
-          <button
+      )
+        span.avatar(aria-hidden="true") {{ initial }}
+        span.sw-text(v-if="!collapsed")
+          span.sw-label 目前專案
+          span.sw-name {{ activeProject?.name ?? "尚無專案" }}
+        span.chev(v-if="!collapsed" aria-hidden="true") ▾
+      ul.menu(v-if="menuOpen" role="listbox" aria-label="切換專案")
+        li(v-for="p in me.projects" :key="p.id" role="none")
+          button(
             type="button"
             role="option"
             :aria-selected="p.id === activeProject?.id"
             :class="{ on: p.id === activeProject?.id }"
             @click="choose(p.id)"
-          >
-            <span class="mark" aria-hidden="true">{{ p.id === activeProject?.id ? "✓" : "" }}</span>
-            <span class="p-name">{{ p.name }}</span>
-            <span class="p-role">{{ ROLE_LABEL[p.role] }}</span>
-          </button>
-        </li>
-        <li v-if="!me.projects.length" class="none muted">你還不屬於任何專案</li>
-        <li class="sep" role="separator" />
-        <li role="none">
-          <button
+          )
+            span.mark(aria-hidden="true") {{ p.id === activeProject?.id ? "✓" : "" }}
+            span.p-name {{ p.name }}
+            span.p-role {{ ROLE_LABEL[p.role] }}
+        li.none.muted(v-if="!me.projects.length") 你還不屬於任何專案
+        li.sep(role="separator")
+        li(role="none")
+          button(
             type="button"
-            @click="
-              menuOpen = false;
-              emit('go', 'projects');
-              emit('close');
-            "
-          >
-            <span class="mark" aria-hidden="true" />
-            管理所有專案…
-          </button>
-        </li>
-      </ul>
-    </div>
-
-    <label v-if="!collapsed && deployments.length" class="dep">
-      <span class="sw-label">布設</span>
-      <select :value="deploymentId" @change="emit('select-deployment', ($event.target as HTMLSelectElement).value)">
-        <option v-for="d in deployments" :key="d.id" :value="d.id">
-          {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }}）
-        </option>
-      </select>
-    </label>
-
-    <label v-if="!collapsed && batches.length" class="dep">
-      <span class="sw-label">批次（SD 卡）</span>
-      <select :value="batchId" aria-label="批次" @change="emit('select-batch', ($event.target as HTMLSelectElement).value)">
-        <option :value="ALL_BATCHES">全部批次（{{ batches.length }}）</option>
-        <option v-for="b in batches" :key="b.id" :value="b.id">{{ batchOption(b) }}</option>
-      </select>
-    </label>
-
-    <nav class="nav">
-      <template v-for="g in groups" :key="g.label">
-        <section v-if="g.items.some((i) => i.show)" class="group" :aria-label="g.label">
-          <h2 v-if="!collapsed">{{ g.label }}</h2>
-          <hr v-else />
-          <template v-for="it in g.items" :key="it.key">
-            <button
+            @click=`
+                menuOpen = false;
+                emit('go', 'projects');
+                emit('close');
+              `
+          )
+            span.mark(aria-hidden="true")
+            |  管理所有專案…
+    label.dep(v-if="!collapsed && deployments.length")
+      span.sw-label 布設
+      select(
+        :value="deploymentId"
+        @change="emit('select-deployment', ($event.target as HTMLSelectElement).value)"
+      )
+        option(v-for="d in deployments" :key="d.id" :value="d.id") {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }}）
+    label.dep(v-if="!collapsed && batches.length")
+      span.sw-label 批次（SD 卡）
+      select(
+        :value="batchId"
+        aria-label="批次"
+        @change="emit('select-batch', ($event.target as HTMLSelectElement).value)"
+      )
+        option(:value="ALL_BATCHES") 全部批次（{{ batches.length }}）
+        option(v-for="b in batches" :key="b.id" :value="b.id") {{ batchOption(b) }}
+    nav.nav
+      template(v-for="g in groups" :key="g.label")
+        section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
+          h2(v-if="!collapsed") {{ g.label }}
+          hr(v-else)
+          template(v-for="it in g.items" :key="it.key")
+            button.item(
               v-if="it.show"
               type="button"
-              class="item"
               :class="{ on: page === it.key }"
               :aria-current="page === it.key ? 'page' : undefined"
               :disabled="!!it.needsDeployment && !hasDeployment"
               :title="collapsed ? it.label : !hasDeployment && it.needsDeployment ? '這個專案還沒有布設' : ''"
               @click="pick(it)"
-            >
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS[it.icon]" :key="d" :d="d" /></svg>
-              <span v-if="!collapsed" class="lbl">{{ it.label }}</span>
-              <span v-if="badges[it.key]" class="count" :class="{ dot: collapsed }">{{ collapsed ? "" : badges[it.key] }}</span>
-            </button>
-          </template>
-        </section>
-      </template>
-    </nav>
-
-    <div class="foot">
-      <button
+            )
+              svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+                path(v-for="d in ICONS[it.icon]" :key="d" :d="d")
+              span.lbl(v-if="!collapsed") {{ it.label }}
+              span.count(v-if="badges[it.key]" :class="{ dot: collapsed }") {{ collapsed ? "" : badges[it.key] }}
+    .foot
+      button.item(
         type="button"
-        class="item"
         :class="{ on: page === 'account' }"
         :title="`${me.user.name ?? me.user.email}（${me.user.email}）`"
         @click="pick({ key: 'account', label: '帳號', icon: 'user', show: true })"
-      >
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS.user" :key="d" :d="d" /></svg>
-        <span v-if="!collapsed" class="lbl who">
-          {{ me.user.name ?? me.user.email }}
-          <span v-if="activeProject" class="role">{{ ROLE_LABEL[activeProject.role] }}</span>
-        </span>
-      </button>
-      <button type="button" class="item" :title="collapsed ? '登出' : ''" @click="emit('logout')">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path v-for="d in ICONS.logout" :key="d" :d="d" /></svg>
-        <span v-if="!collapsed" class="lbl">登出</span>
-      </button>
-    </div>
-  </aside>
+      )
+        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+          path(v-for="d in ICONS.user" :key="d" :d="d")
+        span.lbl.who(v-if="!collapsed")
+          | {{ me.user.name ?? me.user.email }} 
+          span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
+      button.item(type="button" :title="collapsed ? '登出' : ''" @click="emit('logout')")
+        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+          path(v-for="d in ICONS.logout" :key="d" :d="d")
+        span.lbl(v-if="!collapsed") 登出
 </template>
 
 <style scoped>

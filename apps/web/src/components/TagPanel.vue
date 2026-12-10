@@ -502,29 +502,25 @@ const remove = (o: Observation) =>
   });
 </script>
 
-<template>
-  <section class="panel" aria-label="標記事件">
-    <header>
-      <div class="nav">
-        <button type="button" @click="emit('go', 'prev')">← 上一個</button>
-        <button type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')">下一個未標記 →</button>
-        <label v-if="!readonly" class="auto" title="標完第一個標記後，自動跳到下一個未標記的事件">
-          <input v-model="autoAdvance" type="checkbox" />
-          標完自動跳下一個
-        </label>
-      </div>
-      <button class="link" @click="emit('close')">關閉</button>
-    </header>
-    <p class="muted when">
-      {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案<template v-if="totalSec">（{{ formatDuration(totalSec) }}）</template>
-    </p>
-
-    <div class="layout">
-      <!-- ============================================== left: watch -->
-      <div class="watch">
-        <div ref="wrapEl" class="player" :class="{ full: isFull }">
-          <div class="stage">
-            <video
+<template lang="pug">
+  section.panel(aria-label="標記事件")
+    header
+      .nav
+        button(type="button" @click="emit('go', 'prev')") ← 上一個
+        button(type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')") 下一個未標記 →
+        label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
+          input(v-model="autoAdvance" type="checkbox")
+          |  標完自動跳下一個
+      button.link(@click="emit('close')") 關閉
+    p.muted.when
+      | {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案
+      template(v-if="totalSec") （{{ formatDuration(totalSec) }}）
+    .layout
+      //- ============================================== left: watch
+      .watch
+        .player(ref="wrapEl" :class="{ full: isFull }")
+          .stage
+            video(
               v-if="kind && kind !== 'image'"
               :key="`video-${src}`"
               ref="videoEl"
@@ -539,11 +535,10 @@ const remove = (o: Observation) =>
               @ended="onEnded"
               @error="onVideoError"
               @loadedmetadata="onMeta"
-            />
-            <img v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename" />
-            <p v-else class="none">這個事件沒有檔案可以播放。</p>
-          </div>
-          <PlayerControls
+            )
+            img(v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename")
+            p.none(v-else) 這個事件沒有檔案可以播放。
+          PlayerControls(
             v-if="kind && kind !== 'image'"
             v-model:muted="muted"
             :video="videoEl"
@@ -561,86 +556,78 @@ const remove = (o: Observation) =>
             @save="saveSnapshot"
             @step="stepFrame"
             @clip="moveClip"
-          />
-
-          <div class="caption" aria-live="off">
-            <span v-if="current">{{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}</span>
-            <span v-if="playerError" class="warn">{{ playerError }}</span>
-          </div>
-          <!-- only visible in fullscreen, where the buttons beside the player are out of sight -->
-          <div class="legend" aria-hidden="true">
-            <span v-for="t in QUICK_TYPES" :key="t.type"><kbd>{{ t.key }}</kbd>{{ OBS_TYPE_LABEL[t.type] }}</span>
-            <span><kbd>Z</kbd>復原</span>
-            <span><kbd>K</kbd>{{ event.keepBackup ? "取消備份" : "標為需備份" }}</span>
-            <span><kbd>N</kbd>下一個</span>
-          </div>
-        </div>
-        <div v-if="clips.length > 1" ref="clipsEl" class="clips" role="group" aria-label="這個事件的檔案">
-          <button
+          )
+          .caption(aria-live="off")
+            span(v-if="current") {{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}
+            span.warn(v-if="playerError") {{ playerError }}
+          //- only visible in fullscreen, where the buttons beside the player are out of sight
+          .legend(aria-hidden="true")
+            span(v-for="t in QUICK_TYPES" :key="t.type")
+              kbd {{ t.key }}
+              | {{ OBS_TYPE_LABEL[t.type] }}
+            span
+              kbd Z
+              | 復原
+            span
+              kbd K
+              | {{ event.keepBackup ? "取消備份" : "標為需備份" }}
+            span
+              kbd N
+              | 下一個
+        .clips(v-if="clips.length > 1" ref="clipsEl" role="group" aria-label="這個事件的檔案")
+          button.clipbtn(
             v-for="(m, i) in clips"
             :key="m.id"
             type="button"
-            class="clipbtn"
             :class="{ on: i === clip }"
             :aria-pressed="i === clip"
             :aria-label="`第 ${i + 1} 支：${m.filename}`"
             @click="clip = i"
-          >
-            <img v-if="m.hasThumb" :src="api.thumbUrl(m.id)" :alt="m.filename" width="112" height="63" />
-            <span v-else class="ph" />
-            <span class="num" aria-hidden="true">{{ i + 1 }}</span>
-            <!-- rating: a star with the number on top, bottom-right; nothing when the clip is unrated -->
-            <span v-if="m.rating" class="stars-badge" :title="`${m.rating} 星`" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.2L12 17.9l-6.4 3.6L7 14.3 1.7 9.3l7.2-.9z" /></svg>
-              <span>{{ m.rating }}</span>
-            </span>
-          </button>
-        </div>
-
-        <section class="done" aria-label="已有的標記">
-          <h3>已標記 <span class="muted small">{{ event.observations.length }} 筆</span></h3>
-          <ul v-if="event.observations.length" class="list">
-            <li v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }">
-              <div>
-                <strong>{{ describeObservation(o) }}</strong>
-                <span v-if="o.scientificName" class="muted"> · <i>{{ o.scientificName }}</i></span>
-                <div v-if="o.behavior || o.comments" class="muted small">{{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}</div>
-                <div v-if="o.taggedBy" class="muted small">標記者：{{ o.taggedBy }}</div>
-              </div>
-              <div v-if="!readonly" class="end">
-                <template v-if="confirmDelete === o.id">
-                  <button class="danger" :disabled="busy" @click="remove(o)">確定刪除</button>
-                  <button class="link" @click="confirmDelete = null">取消</button>
-                </template>
-                <template v-else>
-                  <button class="link" :disabled="busy" @click="startEdit(o)">編輯</button>
-                  <button class="link" :disabled="busy" @click="confirmDelete = o.id">刪除</button>
-                </template>
-              </div>
-            </li>
-          </ul>
-          <p v-else class="muted small">還沒有標記。</p>
-          <p v-if="readonly" class="muted small">{{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}</p>
-        </section>
-      </div>
-
-      <!-- ============================================== right: tag -->
-      <!-- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
-           never moves. Whatever grows (quick buttons, the list of tags) is below it. -->
-      <div class="tagging">
-        <form v-if="!readonly" ref="formEl" class="card" aria-label="新增標記" @submit.prevent="save">
-          <h3>{{ editingId ? "編輯標記" : "標記" }}</h3>
-          <div class="top">
-            <label class="type">
-              類型
-              <select v-model="form.type">
-                <option v-for="t in TYPES" :key="t" :value="t">{{ OBS_TYPE_LABEL[t] }}</option>
-              </select>
-            </label>
-            <div v-if="isAnimal" class="species-field">
-              <label for="species-pick">物種</label>
-              <SpeciesCombobox
-                id="species-pick"
+          )
+            img(v-if="m.hasThumb" :src="api.thumbUrl(m.id)" :alt="m.filename" width="112" height="63")
+            span.ph(v-else)
+            span.num(aria-hidden="true") {{ i + 1 }}
+            //- rating: a star with the number on top, bottom-right; nothing when the clip is unrated
+            span.stars-badge(v-if="m.rating" :title="`${m.rating} 星`" aria-hidden="true")
+              svg(viewBox="0 0 24 24" width="26" height="26")
+                path(d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.2L12 17.9l-6.4 3.6L7 14.3 1.7 9.3l7.2-.9z")
+              span {{ m.rating }}
+        section.done(aria-label="已有的標記")
+          h3
+            | 已標記 
+            span.muted.small {{ event.observations.length }} 筆
+          ul.list(v-if="event.observations.length")
+            li(v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }")
+              div
+                strong {{ describeObservation(o) }}
+                span.muted(v-if="o.scientificName")
+                  | · 
+                  i {{ o.scientificName }}
+                .muted.small(v-if="o.behavior || o.comments") {{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}
+                .muted.small(v-if="o.taggedBy") 標記者：{{ o.taggedBy }}
+              .end(v-if="!readonly")
+                template(v-if="confirmDelete === o.id")
+                  button.danger(:disabled="busy" @click="remove(o)") 確定刪除
+                  button.link(@click="confirmDelete = null") 取消
+                template(v-else)
+                  button.link(:disabled="busy" @click="startEdit(o)") 編輯
+                  button.link(:disabled="busy" @click="confirmDelete = o.id") 刪除
+          p.muted.small(v-else) 還沒有標記。
+          p.muted.small(v-if="readonly") {{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}
+      //- ============================================== right: tag
+      //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
+      //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
+      .tagging
+        form.card(v-if="!readonly" ref="formEl" aria-label="新增標記" @submit.prevent="save")
+          h3 {{ editingId ? "編輯標記" : "標記" }}
+          .top
+            label.type
+              | 類型 
+              select(v-model="form.type")
+                option(v-for="t in TYPES" :key="t" :value="t") {{ OBS_TYPE_LABEL[t] }}
+            .species-field(v-if="isAnimal")
+              label(for="species-pick") 物種
+              SpeciesCombobox#species-pick(
                 v-model="form.speciesId"
                 :species="species"
                 :project-id="projectId"
@@ -648,106 +635,85 @@ const remove = (o: Observation) =>
                 @created="emit('changed')"
                 @manual="(text) => (form.newCommonName = text)"
                 @picked="focusSave"
-              />
-            </div>
-          </div>
-
-          <div v-if="isAnimal && form.speciesId === NEW" class="top">
-            <label class="grow">
-              中文名稱
-              <input v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌" />
-            </label>
-            <label class="grow">
-              學名
-              <input v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要" />
-            </label>
-          </div>
-
-          <div v-if="isAnimal" class="three">
-            <label>
-              數量
-              <input v-model.number="form.count" type="number" min="1" max="9999" step="1" />
-            </label>
-            <label>
-              年齡階段
-              <select v-model="form.lifeStage">
-                <option value="">未記錄</option>
-                <option v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k">{{ label }}</option>
-              </select>
-            </label>
-            <label>
-              性別
-              <select v-model="form.sex">
-                <option value="">未記錄</option>
-                <option v-for="(label, k) in SEX_LABEL" :key="k" :value="k">{{ label }}</option>
-              </select>
-            </label>
-          </div>
-
-          <details class="more" :open="!!(form.behavior || form.comments)">
-            <summary>行為、這筆標記的備註</summary>
-            <div class="top">
-              <label v-if="isAnimal" class="grow">
-                行為
-                <input v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走" />
-              </label>
-              <label class="grow">
-                備註
-                <input v-model="form.comments" type="text" maxlength="1000" />
-              </label>
-            </div>
-          </details>
-
-          <p v-if="error" class="err" role="alert">{{ error }}</p>
-          <div class="actions">
-            <button ref="saveBtn" class="primary" type="submit" :disabled="busy || !canSave">{{ editingId ? "儲存變更" : "加入標記" }}</button>
-            <button v-if="editingId" type="button" @click="startAdd">取消編輯</button>
-          </div>
-        </form>
-
-        <section v-if="!readonly" class="card quick" aria-label="快速標記">
-          <h3 title="按一下，或按鍵盤上的鍵。物種請用上方表單選。">快速標記</h3>
-          <div class="grid types">
-            <button
+              )
+          .top(v-if="isAnimal && form.speciesId === NEW")
+            label.grow
+              | 中文名稱 
+              input(v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌")
+            label.grow
+              | 學名 
+              input(v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要")
+          .three(v-if="isAnimal")
+            label
+              | 數量 
+              input(v-model.number="form.count" type="number" min="1" max="9999" step="1")
+            label
+              | 年齡階段 
+              select(v-model="form.lifeStage")
+                option(value="") 未記錄
+                option(v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k") {{ label }}
+            label
+              | 性別 
+              select(v-model="form.sex")
+                option(value="") 未記錄
+                option(v-for="(label, k) in SEX_LABEL" :key="k" :value="k") {{ label }}
+          details.more(:open="!!(form.behavior || form.comments)")
+            summary 行為、這筆標記的備註
+            .top
+              label.grow(v-if="isAnimal")
+                | 行為 
+                input(v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走")
+              label.grow
+                | 備註 
+                input(v-model="form.comments" type="text" maxlength="1000")
+          p.err(v-if="error" role="alert") {{ error }}
+          .actions
+            button.primary(ref="saveBtn" type="submit" :disabled="busy || !canSave") {{ editingId ? "儲存變更" : "加入標記" }}
+            button(v-if="editingId" type="button" @click="startAdd") 取消編輯
+        section.card.quick(v-if="!readonly" aria-label="快速標記")
+          h3(title="按一下，或按鍵盤上的鍵。物種請用上方表單選。") 快速標記
+          .grid.types
+            button(
               v-for="t in QUICK_TYPES"
               :key="t.type"
               type="button"
               :disabled="busy || quickBlocked(t.type)"
               :title="t.type === 'blank' && tagged ? '這個事件已有標記' : ''"
               @click="quickTag(t.type)"
-            >
-              <kbd>{{ t.key }}</kbd><span class="lbl">{{ QUICK_TYPE_LABEL[t.type] ?? OBS_TYPE_LABEL[t.type] }}</span>
-            </button>
-            <button type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()"><kbd>Z</kbd><span class="lbl">復原</span></button>
-          </div>
-        </section>
-
-        <section class="card annotate" aria-label="影片星等與備註">
-          <h3>
-            這支影片
-            <span v-if="clips.length > 1" class="muted small">（{{ clipLabel(clip, clips.length) }}）</span>
-          </h3>
-          <div class="stars-row">
-            <StarRating :model-value="rating" :readonly="readonly" :disabled="!current" @update:model-value="setRating" />
-            <span class="muted small">{{ rating ? `${rating} 星` : "未評星" }}<template v-if="!readonly"> · Shift+1～5</template></span>
-          </div>
-          <label v-if="!readonly" class="note">
-            <span class="sr">影片備註</span>
-            <input
+            )
+              kbd {{ t.key }}
+              span.lbl {{ QUICK_TYPE_LABEL[t.type] ?? OBS_TYPE_LABEL[t.type] }}
+            button(type="button" :disabled="busy" title="復原剛剛的快速標記" @click="undo()")
+              kbd Z
+              span.lbl 復原
+        section.card.annotate(aria-label="影片星等與備註")
+          h3
+            | 這支影片 
+            span.muted.small(v-if="clips.length > 1") （{{ clipLabel(clip, clips.length) }}）
+          .stars-row
+            StarRating(
+              :model-value="rating"
+              :readonly="readonly"
+              :disabled="!current"
+              @update:model-value="setRating"
+            )
+            span.muted.small
+              | {{ rating ? `${rating} 星` : "未評星" }}
+              template(v-if="!readonly") · Shift+1～5
+          label.note(v-if="!readonly")
+            span.sr 影片備註
+            input(
               v-model="note"
               type="text"
               maxlength="1000"
               :disabled="!current"
               placeholder="備註（可在搜尋頁用文字查詢）"
               @change="saveNote"
-            />
-          </label>
-          <p v-else-if="current?.note" class="small">{{ current.note }}</p>
-        </section>
-
-        <section class="keep" :class="{ on: event.keepBackup, hint: suggestBackup }" aria-label="影片備份">
-          <div class="keep-row">
-            <button
+            )
+          p.small(v-else-if="current?.note") {{ current.note }}
+        section.keep(:class="{ on: event.keepBackup, hint: suggestBackup }" aria-label="影片備份")
+          .keep-row
+            button(
               v-if="!readonly"
               type="button"
               :class="{ primary: suggestBackup }"
@@ -755,47 +721,102 @@ const remove = (o: Observation) =>
               :disabled="busy"
               title="標記後，用 backup-videos 指令把原始檔複製到備份資料夾（K）"
               @click="toggleKeep"
-            >
-              <kbd>K</kbd> {{ event.keepBackup ? "已標為需備份" : "標為需備份" }}
-            </button>
-            <span v-else-if="event.keepBackup" class="muted small">已標為需備份</span>
-            <span v-if="suggestBackup" class="hint-text" role="status">有稀有物種（{{ rareHere.join("、") }}），建議備份</span>
-            <span v-else-if="event.keepBackup" class="muted small">
-              {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
-            </span>
-          </div>
-        </section>
-
-        <details class="keys-help">
-          <summary>快捷鍵</summary>
-          <ul class="keylist">
-            <li class="group">標記</li>
-            <li><span class="caps"><kbd>B</kbd><kbd>H</kbd><kbd>V</kbd><kbd>X</kbd></span><span>空拍／人／車／不明</span></li>
-            <li><span class="caps"><kbd class="wide">Shift+1~5</kbd></span><span>影片星等</span></li>
-            <li><span class="caps"><kbd>Z</kbd></span><span>復原剛剛的快速標記</span></li>
-            <li><span class="caps"><kbd>K</kbd></span><span>標為需備份</span></li>
-            <li class="group">事件</li>
-            <li><span class="caps"><kbd>←</kbd><kbd>→</kbd><kbd>P</kbd><kbd>N</kbd></span><span>上一個／下一個未標記</span></li>
-            <li><span class="caps"><kbd class="wide">Esc</kbd></span><span>離開截圖模式／關閉面板</span></li>
-            <li class="group">影片</li>
-            <li><span class="caps"><kbd class="wide">Space</kbd></span><span>播放／暫停</span></li>
-            <li><span class="caps"><kbd>,</kbd><kbd>.</kbd></span><span>上一格／下一格（可在截圖模式微調）</span></li>
-            <li><span class="caps"><kbd>[</kbd><kbd>]</kbd></span><span>播放速度</span></li>
-            <li><span class="caps"><kbd><</kbd><kbd>></kbd><kbd>C</kbd></span><span>上一支／下一支影片</span></li>
-            <li><span class="caps"><kbd>M</kbd></span><span>靜音</span></li>
-            <li><span class="caps"><kbd>O</kbd></span><span>瀏覽版／原始檔</span></li>
-            <li><span class="caps"><kbd>F</kbd></span><span>全螢幕</span></li>
-            <li><span class="caps"><kbd>S</kbd></span><span>進入／離開截圖模式（影片暫停）</span></li>
-            <li><span class="caps"><kbd class="wide">Enter</kbd></span><span>截圖模式中：儲存目前畫面（PNG）</span></li>
-          </ul>
-          <p class="muted small">在輸入框打字時快捷鍵不會作用。</p>
-        </details>
-      </div>
-    </div>
-
-    <!-- fetched in the background for the next event; never shown -->
-    <video v-if="preloadSrc" :key="preloadSrc" :src="preloadSrc" preload="auto" muted class="preload" aria-hidden="true" tabindex="-1" />
-  </section>
+            )
+              kbd K
+              |  {{ event.keepBackup ? "已標為需備份" : "標為需備份" }}
+            span.muted.small(v-else-if="event.keepBackup") 已標為需備份
+            span.hint-text(v-if="suggestBackup" role="status") 有稀有物種（{{ rareHere.join("、") }}），建議備份
+            span.muted.small(v-else-if="event.keepBackup") {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
+        details.keys-help
+          summary 快捷鍵
+          ul.keylist
+            li.group 標記
+            li
+              span.caps
+                kbd B
+                kbd H
+                kbd V
+                kbd X
+              span 空拍／人／車／不明
+            li
+              span.caps
+                kbd.wide Shift+1~5
+              span 影片星等
+            li
+              span.caps
+                kbd Z
+              span 復原剛剛的快速標記
+            li
+              span.caps
+                kbd K
+              span 標為需備份
+            li.group 事件
+            li
+              span.caps
+                kbd ←
+                kbd →
+                kbd P
+                kbd N
+              span 上一個／下一個未標記
+            li
+              span.caps
+                kbd.wide Esc
+              span 離開截圖模式／關閉面板
+            li.group 影片
+            li
+              span.caps
+                kbd.wide Space
+              span 播放／暫停
+            li
+              span.caps
+                kbd ,
+                kbd
+                  | .
+              span 上一格／下一格（可在截圖模式微調）
+            li
+              span.caps
+                kbd
+                  | [
+                kbd ]
+              span 播放速度
+            li
+              span.caps
+                kbd
+                  | <
+                kbd >
+                kbd C
+              span 上一支／下一支影片
+            li
+              span.caps
+                kbd M
+              span 靜音
+            li
+              span.caps
+                kbd O
+              span 瀏覽版／原始檔
+            li
+              span.caps
+                kbd F
+              span 全螢幕
+            li
+              span.caps
+                kbd S
+              span 進入／離開截圖模式（影片暫停）
+            li
+              span.caps
+                kbd.wide Enter
+              span 截圖模式中：儲存目前畫面（PNG）
+          p.muted.small 在輸入框打字時快捷鍵不會作用。
+    //- fetched in the background for the next event; never shown
+    video.preload(
+      v-if="preloadSrc"
+      :key="preloadSrc"
+      :src="preloadSrc"
+      preload="auto"
+      muted
+      aria-hidden="true"
+      tabindex="-1"
+    )
 </template>
 
 <style scoped>

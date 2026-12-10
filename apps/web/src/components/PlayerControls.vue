@@ -178,11 +178,10 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<template>
-  <div ref="rootEl" class="controls" @click.stop @dblclick.stop>
-    <div
+<template lang="pug">
+  .controls(ref="rootEl" @click.stop @dblclick.stop)
+    .bar(
       ref="barEl"
-      class="bar"
       role="slider"
       aria-label="播放進度"
       :aria-valuemin="0"
@@ -193,111 +192,154 @@ onBeforeUnmount(() => {
       @pointerup="onUp"
       @pointercancel="onUp"
       @pointerleave="hoverAt = null"
-    >
-      <div class="track">
-        <div class="buf" :style="{ width: bufFrac * 100 + '%' }" />
-        <div class="done" :style="{ width: frac * 100 + '%' }" />
-        <div class="knob" :style="{ left: frac * 100 + '%' }" />
-      </div>
-      <span v-if="hoverAt !== null && duration" class="tip" :style="{ left: hoverAt * 100 + '%' }">{{ formatClock(hoverAt * duration) }}</span>
-    </div>
-
-    <div class="row">
-      <!-- play + volume: fade out and fold away in screenshot mode (the clock slides to the left), fade back in after it slides back -->
-      <div class="lead" :class="{ hide: snapMode }" :inert="snapMode" :aria-hidden="snapMode">
-        <div class="lead-inner">
-          <button type="button" class="ic" :disabled="snapMode" :aria-label="paused ? '播放' : '暫停'" :title="paused ? '播放（空白鍵）' : '暫停（空白鍵）'" @click="togglePlay">
-            <svg v-if="paused" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
-          </button>
-
-          <div class="vol">
-            <button type="button" class="ic" :disabled="snapMode" :aria-label="muted ? '取消靜音' : '靜音'" :title="muted ? '取消靜音（M）' : '靜音（M）'" @click="toggleMute">
-              <svg v-if="muted || volume === 0" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm16.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z" /></svg>
-              <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
-            </button>
-            <input class="slider" type="range" min="0" max="1" step="0.05" :value="volumeShown" aria-label="音量" :disabled="snapMode" :style="{ '--p': volumeShown * 100 + '%' }" @input="setVolume" @change="release" />
-          </div>
-        </div>
-      </div>
-
-      <span class="clock mono">{{ snapMode ? formatClockMs(time) : formatClock(time) }} / {{ formatClock(duration) }}</span>
-
-      <span class="grow" />
-      <span v-if="rate !== 1" class="ratebadge mono" title="播放速度">{{ rate }}×</span>
-
-      <template v-if="!snapMode">
-        <button type="button" class="ic" :disabled="!canClip" aria-label="上一支影片" title="上一支影片（<）" @click="emit('clip', -1); release()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" /></svg>
-        </button>
-        <button type="button" class="ic" :disabled="!canClip" aria-label="下一支影片" title="下一支影片（>、C）" @click="emit('clip', 1); release()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" /></svg>
-        </button>
-      </template>
-      <template v-else>
-        <button type="button" class="ic" aria-label="上一格" title="上一格（,）" @click="emit('step', -1); release()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 5.3 8 12l6.7 6.7 1.4-1.4L10.8 12l5.3-5.3z" /></svg>
-        </button>
-        <button type="button" class="ic" aria-label="下一格" title="下一格（.）" @click="emit('step', 1); release()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.3 5.3 16 12l-6.7 6.7-1.4-1.4 5.3-5.3-5.3-5.3z" /></svg>
-        </button>
-        <button type="button" class="ic save" aria-label="儲存截圖" title="儲存截圖（Enter）" @click="emit('save'); release()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z" /></svg>
-        </button>
-      </template>
-
-      <span class="sep" aria-hidden="true" />
-
-      <button
+    )
+      .track
+        .buf(:style="{ width: bufFrac * 100 + '%' }")
+        .done(:style="{ width: frac * 100 + '%' }")
+        .knob(:style="{ left: frac * 100 + '%' }")
+      span.tip(v-if="hoverAt !== null && duration" :style="{ left: hoverAt * 100 + '%' }") {{ formatClock(hoverAt * duration) }}
+    .row
+      //- play + volume: fade out and fold away in screenshot mode (the clock slides to the left), fade back in after it slides back
+      .lead(:class="{ hide: snapMode }" :inert="snapMode" :aria-hidden="snapMode")
+        .lead-inner
+          button.ic(
+            type="button"
+            :disabled="snapMode"
+            :aria-label="paused ? '播放' : '暫停'"
+            :title="paused ? '播放（空白鍵）' : '暫停（空白鍵）'"
+            @click="togglePlay"
+          )
+            svg(v-if="paused" viewBox="0 0 24 24" aria-hidden="true")
+              path(d="M8 5v14l11-7z")
+            svg(v-else viewBox="0 0 24 24" aria-hidden="true")
+              path(d="M6 5h4v14H6zM14 5h4v14h-4z")
+          .vol
+            button.ic(
+              type="button"
+              :disabled="snapMode"
+              :aria-label="muted ? '取消靜音' : '靜音'"
+              :title="muted ? '取消靜音（M）' : '靜音（M）'"
+              @click="toggleMute"
+            )
+              svg(v-if="muted || volume === 0" viewBox="0 0 24 24" aria-hidden="true")
+                path(
+                  d="M3 9v6h4l5 5V4L7 9H3zm16.6 3 2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4z"
+                )
+              svg(v-else viewBox="0 0 24 24" aria-hidden="true")
+                path(
+                  d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"
+                )
+            input.slider(
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              :value="volumeShown"
+              aria-label="音量"
+              :disabled="snapMode"
+              :style="{ '--p': volumeShown * 100 + '%' }"
+              @input="setVolume"
+              @change="release"
+            )
+      span.clock.mono {{ snapMode ? formatClockMs(time) : formatClock(time) }} / {{ formatClock(duration) }}
+      span.grow
+      span.ratebadge.mono(v-if="rate !== 1" title="播放速度") {{ rate }}×
+      template(v-if="!snapMode")
+        button.ic(
+          type="button"
+          :disabled="!canClip"
+          aria-label="上一支影片"
+          title="上一支影片（<）"
+          @click="emit('clip', -1); release()"
+        )
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(d="M6 6h2v12H6zm3.5 6 8.5 6V6z")
+        button.ic(
+          type="button"
+          :disabled="!canClip"
+          aria-label="下一支影片"
+          title="下一支影片（>、C）"
+          @click="emit('clip', 1); release()"
+        )
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(d="M16 6h2v12h-2zM6 18l8.5-6L6 6z")
+      template(v-else)
+        button.ic(type="button" aria-label="上一格" title="上一格（,）" @click="emit('step', -1); release()")
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(d="M14.7 5.3 8 12l6.7 6.7 1.4-1.4L10.8 12l5.3-5.3z")
+        button.ic(type="button" aria-label="下一格" title="下一格（.）" @click="emit('step', 1); release()")
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(d="M9.3 5.3 16 12l-6.7 6.7-1.4-1.4 5.3-5.3-5.3-5.3z")
+        button.ic.save(type="button" aria-label="儲存截圖" title="儲存截圖（Enter）" @click="emit('save'); release()")
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(
+              d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"
+            )
+      span.sep(aria-hidden="true")
+      button.ic(
         type="button"
-        class="ic"
         :class="{ on: snapMode }"
         :aria-pressed="snapMode"
         :aria-label="snapMode ? '回到影片模式' : '截圖模式'"
         :title="snapMode ? '回到影片模式（S）' : '截圖模式（S）：暫停影片，逐格對準後儲存'"
         @click="emit('snapMode', !snapMode); release()"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9zm3 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
-      </button>
-
-      <div class="menuwrap">
-        <button type="button" class="ic" aria-label="更多設定" aria-haspopup="menu" :aria-expanded="menu !== 'closed'" title="更多設定" @click="toggleMenu">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" /></svg>
-        </button>
-        <div v-if="menu !== 'closed'" class="menu" :class="{ tall: isFull }" role="menu">
-          <template v-if="menu === 'main'">
-            <button type="button" role="menuitem" @click="menu = 'rate'">
-              <span>播放速度</span><span class="val">{{ rateText(rate) }} ›</span>
-            </button>
-            <button v-if="canToggleSource" type="button" role="menuitem" @click="menu = 'source'">
-              <span>影片來源</span><span class="val">{{ wantOriginal ? "原始檔" : "瀏覽版" }} ›</span>
-            </button>
-            <p v-else class="note">{{ sourceLabel }}</p>
-          </template>
-          <template v-else-if="menu === 'rate'">
-            <button type="button" class="back" @click="menu = 'main'">‹ 播放速度</button>
-            <button v-for="r in RATES" :key="r" type="button" role="menuitemradio" :aria-checked="r === rate" @click="pickRate(r)">
-              <span class="chk">{{ r === rate ? "✓" : "" }}</span><span>{{ rateText(r) }}</span>
-            </button>
-          </template>
-          <template v-else>
-            <button type="button" class="back" @click="menu = 'main'">‹ 影片來源</button>
-            <button type="button" role="menuitemradio" :aria-checked="!wantOriginal" @click="pickSource(false)">
-              <span class="chk">{{ !wantOriginal ? "✓" : "" }}</span><span>瀏覽版（720p，載入快）</span>
-            </button>
-            <button type="button" role="menuitemradio" :aria-checked="wantOriginal" @click="pickSource(true)">
-              <span class="chk">{{ wantOriginal ? "✓" : "" }}</span><span>原始檔（較大）</span>
-            </button>
-          </template>
-        </div>
-      </div>
-
-      <button type="button" class="ic" :aria-label="isFull ? '離開全螢幕' : '全螢幕'" :title="isFull ? '離開全螢幕（F）' : '全螢幕（F）'" @click="emit('fullscreen'); release()">
-        <svg v-if="!isFull" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zM5 14h2v3h3v2H5v-5zm12 0h2v5h-5v-2h3v-3z" /></svg>
-        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h2v5H5V8h3V5zm6 0h2v3h3v2h-5V5zM5 14h5v5H8v-3H5v-2zm9 0h5v2h-3v3h-2v-5z" /></svg>
-      </button>
-    </div>
-  </div>
+      )
+        svg(viewBox="0 0 24 24" aria-hidden="true")
+          path(
+            d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9zm3 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+          )
+      .menuwrap
+        button.ic(
+          type="button"
+          aria-label="更多設定"
+          aria-haspopup="menu"
+          :aria-expanded="menu !== 'closed'"
+          title="更多設定"
+          @click="toggleMenu"
+        )
+          svg(viewBox="0 0 24 24" aria-hidden="true")
+            path(
+              d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"
+            )
+        .menu(v-if="menu !== 'closed'" :class="{ tall: isFull }" role="menu")
+          template(v-if="menu === 'main'")
+            button(type="button" role="menuitem" @click="menu = 'rate'")
+              span 播放速度
+              span.val {{ rateText(rate) }} ›
+            button(v-if="canToggleSource" type="button" role="menuitem" @click="menu = 'source'")
+              span 影片來源
+              span.val {{ wantOriginal ? "原始檔" : "瀏覽版" }} ›
+            p.note(v-else) {{ sourceLabel }}
+          template(v-else-if="menu === 'rate'")
+            button.back(type="button" @click="menu = 'main'") ‹ 播放速度
+            button(
+              v-for="r in RATES"
+              :key="r"
+              type="button"
+              role="menuitemradio"
+              :aria-checked="r === rate"
+              @click="pickRate(r)"
+            )
+              span.chk {{ r === rate ? "✓" : "" }}
+              span {{ rateText(r) }}
+          template(v-else)
+            button.back(type="button" @click="menu = 'main'") ‹ 影片來源
+            button(type="button" role="menuitemradio" :aria-checked="!wantOriginal" @click="pickSource(false)")
+              span.chk {{ !wantOriginal ? "✓" : "" }}
+              span 瀏覽版（720p，載入快）
+            button(type="button" role="menuitemradio" :aria-checked="wantOriginal" @click="pickSource(true)")
+              span.chk {{ wantOriginal ? "✓" : "" }}
+              span 原始檔（較大）
+      button.ic(
+        type="button"
+        :aria-label="isFull ? '離開全螢幕' : '全螢幕'"
+        :title="isFull ? '離開全螢幕（F）' : '全螢幕（F）'"
+        @click="emit('fullscreen'); release()"
+      )
+        svg(v-if="!isFull" viewBox="0 0 24 24" aria-hidden="true")
+          path(d="M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zM5 14h2v3h3v2H5v-5zm12 0h2v5h-5v-2h3v-3z")
+        svg(v-else viewBox="0 0 24 24" aria-hidden="true")
+          path(d="M8 5h2v5H5V8h3V5zm6 0h2v3h3v2h-5V5zM5 14h5v5H8v-3H5v-2zm9 0h5v2h-3v3h-2v-5z")
 </template>
 
 <style scoped>

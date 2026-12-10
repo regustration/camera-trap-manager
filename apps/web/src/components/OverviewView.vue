@@ -25,63 +25,54 @@ const projects = computed(() => [...(data.value?.projects ?? [])].sort((a, b) =>
 const max = (weekly: number[]) => Math.max(1, ...weekly);
 </script>
 
-<template>
-  <div>
-    <p v-if="error" class="err" role="alert">無法載入：{{ error }}</p>
-    <p v-else-if="!data" class="muted">載入中…</p>
-
-    <template v-else>
-      <p v-if="!projects.length" class="empty">
-        你還不屬於任何專案。<button class="link" @click="emit('create')">建立專案</button>
-      </p>
-
-      <ul v-else class="grid">
-        <li v-for="p in projects" :key="p.id" class="card" :class="{ current: p.id === activeProjectId }">
-          <header>
-            <button type="button" class="name" @click="emit('open', p.id, 'dashboard')">{{ p.name }}</button>
-            <span class="role">{{ ROLE_LABEL[p.role] }}</span>
-          </header>
-          <p v-if="p.description" class="muted desc">{{ p.description }}</p>
-
-          <div class="progress">
-            <div class="bar" :title="`${p.eventCount - p.untaggedEventCount} / ${p.eventCount} 個事件已標記`">
-              <span :style="{ width: progressPct(p.eventCount, p.untaggedEventCount) + '%' }" />
-            </div>
-            <span class="small">
-              <template v-if="p.untaggedEventCount"><strong class="warn">{{ p.untaggedEventCount }}</strong> 個事件待標記</template>
-              <template v-else-if="p.eventCount">全部標記完</template>
-              <template v-else>還沒有事件</template>
-            </span>
-          </div>
-
-          <dl class="facts">
-            <div><dt>檔案</dt><dd>{{ p.mediaCount.toLocaleString() }}</dd></div>
-            <div><dt>相機</dt><dd>{{ p.cameraCount }}</dd></div>
-            <div><dt>布設</dt><dd>{{ p.deploymentCount }}</dd></div>
-            <div :class="{ warn: p.suspectCount }"><dt>時間可疑</dt><dd>{{ p.suspectCount }}</dd></div>
-          </dl>
-
-          <div class="spark" :title="'近 26 週：每週的標記與匯入量'">
-            <span
+<template lang="pug">
+  div
+    p.err(v-if="error" role="alert") 無法載入：{{ error }}
+    p.muted(v-else-if="!data") 載入中…
+    template(v-else)
+      p.empty(v-if="!projects.length")
+        | 你還不屬於任何專案。
+        button.link(@click="emit('create')") 建立專案
+      ul.grid(v-else)
+        li.card(v-for="p in projects" :key="p.id" :class="{ current: p.id === activeProjectId }")
+          header
+            button.name(type="button" @click="emit('open', p.id, 'dashboard')") {{ p.name }}
+            span.role {{ ROLE_LABEL[p.role] }}
+          p.muted.desc(v-if="p.description") {{ p.description }}
+          .progress
+            .bar(:title="`${p.eventCount - p.untaggedEventCount} / ${p.eventCount} 個事件已標記`")
+              span(:style="{ width: progressPct(p.eventCount, p.untaggedEventCount) + '%' }")
+            span.small
+              template(v-if="p.untaggedEventCount")
+                strong.warn {{ p.untaggedEventCount }}
+                |  個事件待標記
+              template(v-else-if="p.eventCount") 全部標記完
+              template(v-else) 還沒有事件
+          dl.facts
+            div
+              dt 檔案
+              dd {{ p.mediaCount.toLocaleString() }}
+            div
+              dt 相機
+              dd {{ p.cameraCount }}
+            div
+              dt 布設
+              dd {{ p.deploymentCount }}
+            div(:class="{ warn: p.suspectCount }")
+              dt 時間可疑
+              dd {{ p.suspectCount }}
+          .spark(:title="'近 26 週：每週的標記與匯入量'")
+            span.b(
               v-for="(n, i) in p.weekly"
               :key="i"
-              class="b"
               :style="{ height: (n ? 12 + (n / max(p.weekly)) * 88 : 6) + '%' }"
               :class="{ on: n > 0 }"
-            />
-          </div>
-
-          <footer>
-            <span class="muted small">匯入 {{ ago(p.lastImportAt) }} · 標記 {{ ago(p.lastTaggedAt) }}</span>
-            <span class="acts">
-              <button v-if="p.untaggedEventCount" type="button" class="primary" @click="emit('open', p.id, 'events')">開始標記</button>
-              <button type="button" @click="emit('open', p.id, 'dashboard')">進入</button>
-            </span>
-          </footer>
-        </li>
-      </ul>
-    </template>
-  </div>
+            )
+          footer
+            span.muted.small 匯入 {{ ago(p.lastImportAt) }} · 標記 {{ ago(p.lastTaggedAt) }}
+            span.acts
+              button.primary(v-if="p.untaggedEventCount" type="button" @click="emit('open', p.id, 'events')") 開始標記
+              button(type="button" @click="emit('open', p.id, 'dashboard')") 進入
 </template>
 
 <style scoped>

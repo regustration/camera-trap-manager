@@ -137,40 +137,31 @@ watch(
 watch(basemap, applyBasemap);
 </script>
 
-<template>
-  <div>
-    <form class="filters" aria-label="地圖條件" @submit.prevent="load">
-      <label>
-        從
-        <input v-model="f.from" type="date" :max="f.to || undefined" />
-      </label>
-      <label>
-        到
-        <input v-model="f.to" type="date" :min="f.from || undefined" />
-      </label>
-      <label v-if="tilesAvailable" class="check">
-        <input v-model="basemap" type="checkbox" />
-        顯示底圖
-      </label>
-      <span class="muted small">圓圈大小＝獨立偵測數；空心圓＝沒有偵測。點圓圈看細節。</span>
-    </form>
-    <p v-if="dateProblem" class="err" role="alert">{{ dateProblem }}</p>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-
-    <div ref="el" class="map" role="region" aria-label="布設地圖" />
-
-    <p v-if="stats && !located.length" class="muted empty">
-      還沒有可以顯示的布設：座標要先填，到「相機與布設」編輯布設，貼上「緯度, 經度」即可。
-    </p>
-    <p v-if="missing.length" class="muted small">
-      {{ missing.length }} 個布設沒有座標，沒有畫在地圖上：{{ missing.map(name).join("、") }}。
-    </p>
-    <p v-if="basemap && tilesAvailable" class="muted small">
-      底圖來自公開的 OpenStreetMap 圖磚伺服器，它會知道你正在看哪個地區，但不會收到相機的座標（座標只在你的瀏覽器裡畫）。
-      如果不想送出，取消「顯示底圖」；也可以用環境變數 <code>VITE_MAP_TILES</code> 改成自己的圖磚伺服器，或設成 <code>none</code>。
-    </p>
-    <p v-if="loading && !stats" class="muted">載入中…</p>
-  </div>
+<template lang="pug">
+  div
+    form.filters(aria-label="地圖條件" @submit.prevent="load")
+      label
+        | 從 
+        input(v-model="f.from" type="date" :max="f.to || undefined")
+      label
+        | 到 
+        input(v-model="f.to" type="date" :min="f.from || undefined")
+      label.check(v-if="tilesAvailable")
+        input(v-model="basemap" type="checkbox")
+        |  顯示底圖
+      span.muted.small 圓圈大小＝獨立偵測數；空心圓＝沒有偵測。點圓圈看細節。
+    p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
+    p.err(v-if="error" role="alert") {{ error }}
+    .map(ref="el" role="region" aria-label="布設地圖")
+    p.muted.empty(v-if="stats && !located.length") 還沒有可以顯示的布設：座標要先填，到「相機與布設」編輯布設，貼上「緯度, 經度」即可。
+    p.muted.small(v-if="missing.length") {{ missing.length }} 個布設沒有座標，沒有畫在地圖上：{{ missing.map(name).join("、") }}。
+    p.muted.small(v-if="basemap && tilesAvailable")
+      | 底圖來自公開的 OpenStreetMap 圖磚伺服器，它會知道你正在看哪個地區，但不會收到相機的座標（座標只在你的瀏覽器裡畫）。 如果不想送出，取消「顯示底圖」；也可以用環境變數 
+      code VITE_MAP_TILES
+      |  改成自己的圖磚伺服器，或設成 
+      code none
+      | 。
+    p.muted(v-if="loading && !stats") 載入中…
 </template>
 
 <style scoped>

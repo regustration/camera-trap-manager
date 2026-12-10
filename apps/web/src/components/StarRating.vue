@@ -5,12 +5,11 @@ const emit = defineEmits<{ "update:modelValue": [value: number | null] }>();
 const pick = (n: number) => emit("update:modelValue", props.modelValue === n ? null : n);
 </script>
 
-<template>
-  <span v-if="readonly" class="stars ro" role="img" :aria-label="modelValue ? `${modelValue} 顆星` : '未評星'">
-    <span v-for="n in 5" :key="n" :class="{ on: n <= (modelValue ?? 0) }" aria-hidden="true">★</span>
-  </span>
-  <span v-else class="stars" role="radiogroup" aria-label="星等">
-    <button
+<template lang="pug">
+  span.stars.ro(v-if="readonly" role="img" :aria-label="modelValue ? `${modelValue} 顆星` : '未評星'")
+    span(v-for="n in 5" :key="n" :class="{ on: n <= (modelValue ?? 0) }" aria-hidden="true") ★
+  span.stars(v-else role="radiogroup" aria-label="星等")
+    button(
       v-for="n in 5"
       :key="n"
       type="button"
@@ -21,10 +20,7 @@ const pick = (n: number) => emit("update:modelValue", props.modelValue === n ? n
       :class="{ on: n <= (modelValue ?? 0) }"
       :disabled="disabled"
       @click="pick(n)"
-    >
-      ★
-    </button>
-  </span>
+    ) ★
 </template>
 
 <style scoped>

@@ -24,28 +24,20 @@ async function submit() {
 }
 </script>
 
-<template>
-  <main class="login">
-    <form @submit.prevent="submit" aria-labelledby="login-title">
-      <h1 id="login-title">自動相機影片管理</h1>
-      <p class="muted">請登入以繼續</p>
-
-      <label>
-        Email
-        <input v-model="email" type="email" name="email" autocomplete="username" required autofocus />
-      </label>
-      <label>
-        密碼
-        <input v-model="password" type="password" name="password" autocomplete="current-password" required />
-      </label>
-
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <button class="primary" type="submit" :disabled="busy || !email || !password">
-        {{ busy ? "登入中…" : "登入" }}
-      </button>
-      <p class="hint muted">還沒有帳號？請向專案管理員索取。</p>
-    </form>
-  </main>
+<template lang="pug">
+  main.login
+    form(@submit.prevent="submit" aria-labelledby="login-title")
+      h1#login-title 自動相機影片管理
+      p.muted 請登入以繼續
+      label
+        | Email 
+        input(v-model="email" type="email" name="email" autocomplete="username" required autofocus)
+      label
+        | 密碼 
+        input(v-model="password" type="password" name="password" autocomplete="current-password" required)
+      p.err(v-if="error" role="alert") {{ error }}
+      button.primary(type="submit" :disabled="busy || !email || !password") {{ busy ? "登入中…" : "登入" }}
+      p.hint.muted 還沒有帳號？請向專案管理員索取。
 </template>
 
 <style scoped>

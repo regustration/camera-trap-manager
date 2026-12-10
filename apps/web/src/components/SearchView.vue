@@ -107,125 +107,96 @@ const chips = (i: SearchItem) =>
   i.observations.map((o) => describeObservation({ type: o.type, speciesName: o.speciesName, count: o.count, lifeStage: null, sex: null }));
 </script>
 
-<template>
-  <div>
-    <form class="filters" aria-label="搜尋條件" @submit.prevent="load(false)">
-      <label>
-        檔名或備註
-        <input v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰" />
-      </label>
-      <label>
-        星等
-        <select v-model="f.minRating">
-          <option value="">全部</option>
-          <option v-for="n in 5" :key="n" :value="String(n)">{{ n === 5 ? "5 星" : `${n} 星以上` }}</option>
-        </select>
-      </label>
-      <label>
-        相機
-        <select v-model="f.camera">
-          <option value="">全部</option>
-          <option v-for="c in cameras" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-      </label>
-      <label>
-        布設
-        <select v-model="f.deployment">
-          <option value="">全部</option>
-          <option v-for="d in deploymentChoices" :key="d.id" :value="d.id">{{ label(d) }}</option>
-        </select>
-      </label>
-      <label>
-        批次
-        <select v-model="f.batch">
-          <option value="">全部</option>
-          <option v-for="b in batchChoices" :key="b.id" :value="b.id">{{ b.cameraName }} · {{ batchTitle(b) }}</option>
-        </select>
-      </label>
-      <label>
-        從
-        <input v-model="f.from" type="date" :max="f.to || undefined" />
-      </label>
-      <label>
-        到
-        <input v-model="f.to" type="date" :min="f.from || undefined" />
-      </label>
-      <label>
-        物種
-        <select v-model="f.species">
-          <option value="">全部</option>
-          <option v-for="s in species" :key="s.id" :value="s.id">{{ s.commonName }}</option>
-        </select>
-      </label>
-      <label>
-        類型
-        <select v-model="f.type">
-          <option value="">全部</option>
-          <option v-for="(name, key) in OBS_TYPE_LABEL" :key="key" :value="key">{{ name }}</option>
-        </select>
-      </label>
-      <label>
-        標記
-        <select v-model="f.tagged">
-          <option value="">全部</option>
-          <option value="untagged">未標記</option>
-          <option value="tagged">已標記</option>
-        </select>
-      </label>
-      <label>
-        時間狀態
-        <select v-model="f.status">
-          <option value="">全部</option>
-          <option v-for="(name, key) in STATUS_LABEL" :key="key" :value="key">{{ name }}</option>
-        </select>
-      </label>
-      <label>
-        排序
-        <select v-model="f.order">
-          <option value="desc">新到舊</option>
-          <option value="asc">舊到新</option>
-        </select>
-      </label>
-      <button type="button" class="link clear" :disabled="!active" @click="clear">清除篩選{{ active ? `（${active}）` : "" }}</button>
-    </form>
-
-    <p v-if="dateProblem" class="err" role="alert">{{ dateProblem }}</p>
-    <p v-if="error" class="err" role="alert">{{ error }}</p>
-
-    <p class="count" role="status">
-      <template v-if="loading && !items.length">搜尋中…</template>
-      <template v-else>共 {{ total }} 個檔案<span v-if="total > items.length">（已顯示 {{ items.length }}）</span></template>
-    </p>
-
-    <ul v-if="items.length" class="grid">
-      <li v-for="i in items" :key="i.id">
-        <button class="thumb" :aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)">
-          <img v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy" />
-          <span v-else class="ph">{{ i.status === "FAILED" ? "處理失敗" : "處理中…" }}</span>
-          <span v-if="i.durationSec" class="dur">{{ formatDuration(i.durationSec) }}</span>
-          <span v-if="i.timeStatus !== 'OK'" class="flag" :class="i.timeStatus">{{ STATUS_LABEL[i.timeStatus] }}</span>
-        </button>
-        <div class="meta">
-          <div class="when mono">{{ formatInstant(i.takenAt, i.timezone) }}</div>
-          <div class="muted small">{{ i.cameraName }}<template v-if="i.locationName"> · {{ i.locationName }}</template></div>
-          <div class="muted small name">{{ i.originalFilename }}</div>
-          <div v-if="i.rating" class="rate"><StarRating :model-value="i.rating" readonly /></div>
-          <div v-if="i.note" class="note small" :title="i.note">{{ i.note }}</div>
-          <div class="chips">
-            <span v-for="(c, n) in chips(i)" :key="n" class="chip" :class="i.observations[n]?.type">{{ c }}</span>
-            <span v-if="!i.observations.length" class="chip none">未標記</span>
-          </div>
-        </div>
-      </li>
-    </ul>
-    <p v-else-if="!loading && !error" class="empty muted">
-      沒有符合的檔案。<button v-if="active" class="link" @click="clear">清除篩選</button>
-    </p>
-
-    <div v-if="items.length && items.length < total" class="more">
-      <button :disabled="loading" @click="load(true)">{{ loading ? "載入中…" : `載入更多（還有 ${total - items.length} 個）` }}</button>
-    </div>
-  </div>
+<template lang="pug">
+  div
+    form.filters(aria-label="搜尋條件" @submit.prevent="load(false)")
+      label
+        | 檔名或備註 
+        input(v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰")
+      label
+        | 星等 
+        select(v-model="f.minRating")
+          option(value="") 全部
+          option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
+      label
+        | 相機 
+        select(v-model="f.camera")
+          option(value="") 全部
+          option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}
+      label
+        | 布設 
+        select(v-model="f.deployment")
+          option(value="") 全部
+          option(v-for="d in deploymentChoices" :key="d.id" :value="d.id") {{ label(d) }}
+      label
+        | 批次 
+        select(v-model="f.batch")
+          option(value="") 全部
+          option(v-for="b in batchChoices" :key="b.id" :value="b.id") {{ b.cameraName }} · {{ batchTitle(b) }}
+      label
+        | 從 
+        input(v-model="f.from" type="date" :max="f.to || undefined")
+      label
+        | 到 
+        input(v-model="f.to" type="date" :min="f.from || undefined")
+      label
+        | 物種 
+        select(v-model="f.species")
+          option(value="") 全部
+          option(v-for="s in species" :key="s.id" :value="s.id") {{ s.commonName }}
+      label
+        | 類型 
+        select(v-model="f.type")
+          option(value="") 全部
+          option(v-for="(name, key) in OBS_TYPE_LABEL" :key="key" :value="key") {{ name }}
+      label
+        | 標記 
+        select(v-model="f.tagged")
+          option(value="") 全部
+          option(value="untagged") 未標記
+          option(value="tagged") 已標記
+      label
+        | 時間狀態 
+        select(v-model="f.status")
+          option(value="") 全部
+          option(v-for="(name, key) in STATUS_LABEL" :key="key" :value="key") {{ name }}
+      label
+        | 排序 
+        select(v-model="f.order")
+          option(value="desc") 新到舊
+          option(value="asc") 舊到新
+      button.link.clear(type="button" :disabled="!active" @click="clear") 清除篩選{{ active ? `（${active}）` : "" }}
+    p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
+    p.err(v-if="error" role="alert") {{ error }}
+    p.count(role="status")
+      template(v-if="loading && !items.length") 搜尋中…
+      template(v-else)
+        | 共 {{ total }} 個檔案
+        span(v-if="total > items.length") （已顯示 {{ items.length }}）
+    ul.grid(v-if="items.length")
+      li(v-for="i in items" :key="i.id")
+        button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
+          img(v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy")
+          span.ph(v-else) {{ i.status === "FAILED" ? "處理失敗" : "處理中…" }}
+          span.dur(v-if="i.durationSec") {{ formatDuration(i.durationSec) }}
+          span.flag(v-if="i.timeStatus !== 'OK'" :class="i.timeStatus") {{ STATUS_LABEL[i.timeStatus] }}
+        .meta
+          .when.mono {{ formatInstant(i.takenAt, i.timezone) }}
+          .muted.small
+            | {{ i.cameraName }}
+            template(v-if="i.locationName") · {{ i.locationName }}
+          .muted.small.name {{ i.originalFilename }}
+          .rate(v-if="i.rating")
+            StarRating(:model-value="i.rating" readonly)
+          .note.small(v-if="i.note" :title="i.note") {{ i.note }}
+          .chips
+            span.chip(v-for="(c, n) in chips(i)" :key="n" :class="i.observations[n]?.type") {{ c }}
+            span.chip.none(v-if="!i.observations.length") 未標記
+    p.empty.muted(v-else-if="!loading && !error")
+      | 沒有符合的檔案。
+      button.link(v-if="active" @click="clear") 清除篩選
+    .more(v-if="items.length && items.length < total")
+      button(:disabled="loading" @click="load(true)") {{ loading ? "載入中…" : `載入更多（還有 ${total - items.length} 個）` }}
 </template>
 
 <style scoped>
