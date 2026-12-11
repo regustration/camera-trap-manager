@@ -43,6 +43,10 @@ button {
   line-height: 1;
   cursor: pointer;
 }
+/* the global button:disabled rule used to win this (it comes later in the bundle); keep that now that it sits in a layer */
+button:disabled {
+  cursor: not-allowed;
+}
 button:hover:not(:disabled) {
   transform: scale(1.15);
 }

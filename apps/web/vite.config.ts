@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { fileURLToPath } from "node:url";
 import { defineConfig, transformWithOxc } from "vite";
@@ -25,6 +26,7 @@ export default defineConfig({
     // doctype html: pug otherwise renders bare attributes as v-else="v-else" and breaks Vue directives.
     vue({ template: { preprocessOptions: { doctype: "html" } } }),
     stripTypesInPugTemplates(),
+    tailwindcss(),
   ],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
