@@ -230,3 +230,44 @@
     padding: 0 0.6em;
   }
 }
+
+/*
+ * Shared components, named BEM style (block, block__element, block--modifier). They sit above base and below utilities,
+ * so a utility can still tweak one use (e.g. `.btn.mt-2`), while a component's own scoped rule still beats both.
+ * Unlike the bare `button` rule in base, these also work on <a> and <label>.
+ */
+@layer components {
+  .btn {
+    display: inline-block;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: inherit;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn--primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+  .btn--danger {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .btn--link {
+    border: none;
+    background: none;
+    padding: 2px 6px;
+    color: var(--accent);
+  }
+}

@@ -186,7 +186,7 @@ const STATE_LABEL: Record<State, string> = {
       @drop.prevent="onDrop"
     )
       p 把檔案拖曳到這裡，或：
-      label.btn
+      label.upload-panel__pick
         | 選擇檔案 
         input(
           type="file"
@@ -195,7 +195,7 @@ const STATE_LABEL: Record<State, string> = {
           hidden
           @change="onPick"
         )
-      label.btn
+      label.upload-panel__pick
         | 選擇資料夾（整張 SD 卡） 
         input(type="file" webkitdirectory multiple hidden @change="onPick")
     p.muted.small(v-if="skipped && phase !== 'uploading'") 已略過 {{ skipped }} 個不是影片/相片的檔案或重複選取。
@@ -295,14 +295,14 @@ h2 {
   border-color: var(--accent);
   background: var(--ok-bg);
 }
-.btn {
+.upload-panel__pick {
   display: inline-block;
   padding: 6px 14px;
   border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
 }
-.btn:hover {
+.upload-panel__pick:hover {
   border-color: var(--accent);
 }
 .small {
