@@ -38,7 +38,7 @@ const sfcs = [];
   }
 })(path.join(web, "src"));
 
-// every class a component declares or styles: pug shorthand (.a.b), class="…" attributes and selectors in <style>
+// every class a component styles itself (selectors in <style>). Utilities used on purpose in a template are fine.
 const used = new Map();
 const note = (name, file) => {
   if (!used.has(name)) used.set(name, new Set());
@@ -46,10 +46,6 @@ const note = (name, file) => {
 };
 for (const file of sfcs) {
   const text = fs.readFileSync(file, "utf8");
-  const template = text.match(/<template[\s\S]*?<\/template>/)?.[0] ?? "";
-  const bare = template.replace(/\{\{[\s\S]*?\}\}/g, "").replace(/"[^"]*"|'[^']*'/g, '""');
-  for (const m of bare.matchAll(/(?<![\w"'`$)\]-])\.([a-zA-Z_][\w-]*)/g)) note(m[1], file);
-  for (const m of template.matchAll(/(?<![:\w@-])class="([^"]*)"/g)) for (const c of m[1].split(/\s+/).filter(Boolean)) note(c, file);
   for (const block of text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
     for (const m of block[1].matchAll(/\.([a-zA-Z_][\w-]*)/g)) note(m[1], file);
   }

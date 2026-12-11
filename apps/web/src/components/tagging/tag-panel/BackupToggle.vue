@@ -13,12 +13,12 @@ const suggestBackup = computed(() => rareHere.value.length > 0 && !props.event.k
 </script>
 
 <template lang="pug">
-  section.keep(:class="{ on: event.keepBackup, hint: suggestBackup }" aria-label="影片備份")
-    .keep-row
+  section.border-t.border-line(class="py-2.5" aria-label="影片備份")
+    .flex.flex-wrap.items-center.gap-x-3(class="gap-y-1.5")
       button(
         v-if="!readonly"
         type="button"
-        :class="{ primary: suggestBackup }"
+        :class="{ primary: suggestBackup, 'border-accent': event.keepBackup }"
         :aria-pressed="event.keepBackup"
         :disabled="busy"
         title="標記後，用 backup-videos 指令把原始檔複製到備份資料夾（K）"
@@ -26,30 +26,7 @@ const suggestBackup = computed(() => rareHere.value.length > 0 && !props.event.k
       )
         kbd K
         |  {{ event.keepBackup ? "已標為需備份" : "標為需備份" }}
-      span.muted.small(v-else-if="event.keepBackup") 已標為需備份
-      span.hint-text(v-if="suggestBackup" role="status") 有稀有物種（{{ rareHere.join("、") }}），建議備份
-      span.muted.small(v-else-if="event.keepBackup") {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
+      span.muted(class="text-[0.8rem]" v-else-if="event.keepBackup") 已標為需備份
+      span(v-if="suggestBackup" class="font-semibold text-suspect" role="status") 有稀有物種（{{ rareHere.join("、") }}），建議備份
+      span.muted(class="text-[0.8rem]" v-else-if="event.keepBackup") {{ backedUpCount === event.media.length ? "原始檔已全部備份" : `已備份 ${backedUpCount} / ${event.media.length}（執行 backup-videos 後複製）` }}
 </template>
-
-<style scoped>
-.keep {
-  border-top: 1px solid var(--line);
-  padding: 10px 0;
-}
-.keep.hint .hint-text {
-  font-weight: 600;
-  color: var(--suspect);
-}
-.keep-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  align-items: center;
-}
-.keep.on .keep-row button {
-  border-color: var(--accent);
-}
-.small {
-  font-size: 0.8rem;
-}
-</style>
