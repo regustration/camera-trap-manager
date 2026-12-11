@@ -22,6 +22,7 @@ import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import LoginView from "@/components/layout/LoginView.vue";
+import { THEME_LABEL, cycleTheme, themeMode } from "@/lib/theme";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
 import MembersPanel from "@/components/project/MembersPanel.vue";
@@ -106,6 +107,7 @@ const taggingLocked = computed(() => !!tagging.value?.batchId && lockedIds.value
 const projectId = computed(() => activeProjectId.value);
 const activeProject = computed(() => me.value?.projects.find((p) => p.id === activeProjectId.value) ?? null);
 const projectDeployments = computed(() => deployments.value.filter((d) => d.projectId === projectId.value));
+const THEME_ICON = { system: "◐", light: "☀", dark: "☾" } as const;
 const role = computed(() => activeProject.value?.role ?? current.value?.role);
 const canEdit = computed(() => canEditRole(role.value));
 const isAdmin = computed(() => isAdminRole(role.value));
@@ -707,6 +709,13 @@ function openDeployment(id: string) {
           ) 批次 {{ batchTitle(currentBatch) }}
           h1(v-else) {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
+        //- temporary: the theme switch will move once the settings get a proper home
+        button.btn(
+          type="button"
+          class="px-2.5 py-0.5 text-[0.8rem]"
+          :title="`色彩主題：${THEME_LABEL[themeMode]}（按一下切換）`"
+          @click="cycleTheme"
+        ) {{ THEME_ICON[themeMode] }} {{ THEME_LABEL[themeMode] }}
       main
         AccountPanel(v-if="showAccount" :me="me" @close="showAccount = false")
         UsersPanel(

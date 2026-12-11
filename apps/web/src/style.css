@@ -10,7 +10,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 
 /*
- * Bridge: the palette below stays the single source of truth (and keeps switching with prefers-color-scheme), the
+ * Bridge: the palette below stays the single source of truth (and keeps switching with prefers-color-scheme or the manual theme), the
  * Tailwind tokens just point at it. 'inline' makes a utility emit var(--accent) itself instead of a copy resolved
  * once on :root, so dark mode needs no dark: variants.
  *   bg-canvas / bg-surface / text-fg / text-muted / border-line / text-accent / bg-ok-bg / text-danger ...
@@ -69,8 +69,12 @@
     background: var(--bg);
   }
 
+  /*
+   * Dark palette. It applies when the OS prefers dark (unless the page is forced light) or when forced dark with
+   * data-theme="dark" (src/lib/theme.ts). The two blocks must list the same values.
+   */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #101412;
       --surface: #171c19;
       --text: #e3e9e5;
@@ -91,6 +95,33 @@
       --chart: #4fb68a;
       --untagged-bg: #5a4412;
     }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101412;
+    --surface: #171c19;
+    --text: #e3e9e5;
+    --muted: #8b9892;
+    --line: #28312c;
+    --accent: #4fb68a;
+    --accent-text: #08130d;
+    --accent-2: #e0a94f;
+    --accent-2-bg: #33280f;
+    --ok: #6cc79a;
+    --ok-bg: #1a2e24;
+    --suspect: #e0a94f;
+    --suspect-bg: #33280f;
+    --corrected: #7fb2e5;
+    --corrected-bg: #182638;
+    --warn: #dcbf5a;
+    --danger: #ef7d75;
+    --chart: #4fb68a;
+    --untagged-bg: #5a4412;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
   }
 
   /* Scrollbars: transparent track, subtle rounded thumb (Claude app style) */
