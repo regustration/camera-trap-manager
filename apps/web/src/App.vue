@@ -14,6 +14,7 @@ import {
   type Species,
 } from "@/api";
 import AccountPanel from "@/components/layout/AccountPanel.vue";
+import AppearancePanel from "@/components/layout/AppearancePanel.vue";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
@@ -22,7 +23,6 @@ import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import LoginView from "@/components/layout/LoginView.vue";
-import { THEME_LABEL, cycleTheme, themeMode } from "@/lib/theme";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
 import MembersPanel from "@/components/project/MembersPanel.vue";
@@ -53,7 +53,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | null;
+type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);
@@ -107,7 +107,6 @@ const taggingLocked = computed(() => !!tagging.value?.batchId && lockedIds.value
 const projectId = computed(() => activeProjectId.value);
 const activeProject = computed(() => me.value?.projects.find((p) => p.id === activeProjectId.value) ?? null);
 const projectDeployments = computed(() => deployments.value.filter((d) => d.projectId === projectId.value));
-const THEME_ICON = { system: "◐", light: "☀", dark: "☾" } as const;
 const role = computed(() => activeProject.value?.role ?? current.value?.role);
 const canEdit = computed(() => canEditRole(role.value));
 const isAdmin = computed(() => isAdminRole(role.value));
@@ -223,7 +222,7 @@ function switchProject(id: string) {
   activeProjectId.value = id;
   const next = deploymentFor(id);
   if (panel.value === "members") membersProjectId.value = id;
-  else if (!["manage", "species", "export", "projects"].includes(panel.value ?? "")) panel.value = null;
+  else if (!["manage", "species", "export", "projects", "settings"].includes(panel.value ?? "")) panel.value = null;
   showAccount.value = false;
   if (next !== deploymentId.value) deploymentId.value = next; // the watcher loads it
   else void run(loadDeployment);
@@ -560,13 +559,26 @@ const PAGE_TITLE: Record<PageKey, string> = {
   projects: "專案管理",
   users: "使用者管理",
   account: "帳號",
+  settings: "外觀",
 };
+/** Everything under 設定: the settings tab strip shows above these pages. */
+const SETTINGS_PAGES: PageKey[] = ["settings", "account", "species", "manage", "members", "export", "projects", "users"];
 /** Pages that show one deployment's data: the header names the deployment next to the project. */
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 
 const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
+const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
 const focusPanel = computed(() => panel.value !== null || showAccount.value);
+
+// 設定 replaces the sidebar; "返回" goes back to the page that was open before it.
+let pageBeforeSettings: PageKey = "overview";
+watch(page, (now, before) => {
+  if (SETTINGS_PAGES.includes(now) && !SETTINGS_PAGES.includes(before)) pageBeforeSettings = before;
+});
+function exitSettings() {
+  go(pageBeforeSettings);
+}
 
 function go(key: PageKey) {
   showAccount.value = key === "account";
@@ -597,7 +609,8 @@ const eventsOverride = ref<boolean | null>(null); // expanded/collapsed by hand 
 const drawerOpen = ref(false);
 watch(page, () => (eventsOverride.value = null));
 const autoRail = computed(() => page.value === "events");
-const sidebarCollapsed = computed(() => (narrow.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
+// The settings menu is always shown in full: no icon rail there.
+const sidebarCollapsed = computed(() => (narrow.value || inSettings.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
 function toggleSidebar() {
   if (autoRail.value) eventsOverride.value = !sidebarCollapsed.value;
   else {
@@ -692,9 +705,10 @@ function openDeployment(id: string) {
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="logout"
+      @exit-settings="exitSettings"
     )
     .content
-      header.page-head
+      header.page-head(:class="{ 'settings-head': inSettings }")
         button.menu-btn(type="button" aria-label="開啟選單" @click="drawerOpen = true") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -709,14 +723,8 @@ function openDeployment(id: string) {
           ) 批次 {{ batchTitle(currentBatch) }}
           h1(v-else) {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
-        //- temporary: the theme switch will move once the settings get a proper home
-        button.btn(
-          type="button"
-          class="px-2.5 py-0.5 text-[0.8rem]"
-          :title="`色彩主題：${THEME_LABEL[themeMode]}（按一下切換）`"
-          @click="cycleTheme"
-        ) {{ THEME_ICON[themeMode] }} {{ THEME_LABEL[themeMode] }}
       main
+        AppearancePanel(v-if="panel === 'settings'")
         AccountPanel(v-if="showAccount" :me="me" @close="showAccount = false")
         UsersPanel(
           v-if="panel === 'users' && me.user.isSuperuser"
@@ -979,6 +987,15 @@ function openDeployment(id: string) {
 }
 .content > main {
   max-width: 1440px;
+}
+/* Settings has its own left-hand menu: no page header on wide screens (narrow ones keep the ☰ button). */
+.settings-head > :not(.menu-btn) {
+  display: none;
+}
+@media (min-width: 901px) {
+  .settings-head {
+    display: none;
+  }
 }
 .page-head {
   display: flex;

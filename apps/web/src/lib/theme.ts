@@ -35,7 +35,11 @@ export const themeMode = ref<ThemeMode>(read());
 apply(themeMode.value);
 
 export function cycleTheme() {
-  themeMode.value = nextTheme(themeMode.value);
+  setTheme(nextTheme(themeMode.value));
+}
+
+export function setTheme(mode: ThemeMode) {
+  themeMode.value = mode;
   apply(themeMode.value);
   try {
     localStorage.setItem(THEME_KEY, themeMode.value);
