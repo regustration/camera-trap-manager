@@ -57,7 +57,12 @@ watch(
   async (id) => {
     if (!id) return;
     await nextTick();
-    listEl.value?.querySelector(`[data-event-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    const row = listEl.value?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    // the sticky progress/filter header covers the top of the scroll column: keep the row (and its 2px ring) below it
+    const head = listEl.value?.closest(".col")?.querySelector<HTMLElement>(".head");
+    row.style.scrollMarginTop = `${(head?.offsetHeight ?? 0) + 4}px`;
+    row.scrollIntoView({ block: "nearest" });
   },
 );
 
@@ -253,7 +258,7 @@ function confirmBlank() {
 .events {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 3px 0 0; /* the sticky header above would hide the top of the 2px active ring */
   display: flex;
   flex-direction: column;
   gap: 8px;
