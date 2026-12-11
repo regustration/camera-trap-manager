@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/pg": "^8.20.0",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "prisma": "7.10.1",
     "typescript": "^7.0.2"
   },
