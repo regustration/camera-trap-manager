@@ -66,7 +66,7 @@ const tipStyle = computed(() => {
         :aria-label="`${title}：共 ${total} ${unit}`"
         @mouseleave="hover = null"
       )
-        g.grid
+        g.bar-chart__grid
           template(v-for="t in scale.ticks" :key="t")
             line(:x1="M.left" :x2="W - M.right" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }")
             text(:x="M.left - 6" :y="y(t) + 4" text-anchor="end") {{ tickText(t) }}
@@ -128,14 +128,14 @@ svg {
   height: auto;
   display: block;
 }
-.grid line {
+.bar-chart__grid line {
   stroke: var(--grid);
   stroke-width: 1;
 }
-.grid line.base {
+.bar-chart__grid line.base {
   stroke: var(--axis);
 }
-.grid text,
+.bar-chart__grid text,
 .x {
   fill: var(--muted);
   font-size: 11px;

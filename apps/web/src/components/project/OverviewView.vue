@@ -33,7 +33,7 @@ const max = (weekly: number[]) => Math.max(1, ...weekly);
       p.empty(v-if="!projects.length")
         | 你還不屬於任何專案。
         button.link(@click="emit('create')") 建立專案
-      ul.grid(v-else)
+      ul.overview__grid(v-else)
         li.card(v-for="p in projects" :key="p.id" :class="{ current: p.id === activeProjectId }")
           header
             button.name(type="button" @click="emit('open', p.id, 'dashboard')") {{ p.name }}
@@ -76,7 +76,7 @@ const max = (weekly: number[]) => Math.max(1, ...weekly);
 </template>
 
 <style scoped>
-.grid {
+.overview__grid {
   list-style: none;
   margin: 0;
   padding: 0;

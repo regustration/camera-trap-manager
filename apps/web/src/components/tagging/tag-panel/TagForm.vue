@@ -89,10 +89,10 @@ defineExpose({ reset, load });
           @picked="focusSave"
         )
     .top(v-if="isAnimal && form.speciesId === NEW_SPECIES")
-      label.grow
+      label.tag-form__fill
         | 中文名稱
         input(v-model="form.newCommonName" type="text" maxlength="100" required placeholder="例如：山羌")
-      label.grow
+      label.tag-form__fill
         | 學名
         input(v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要")
     .three(v-if="isAnimal")
@@ -112,10 +112,10 @@ defineExpose({ reset, load });
     details.more(:open="!!(form.behavior || form.comments)")
       summary 行為、這筆標記的備註
       .top
-        label.grow(v-if="isAnimal")
+        label.tag-form__fill(v-if="isAnimal")
           | 行為
           input(v-model="form.behavior" type="text" maxlength="200" placeholder="例如：覓食、行走")
-        label.grow
+        label.tag-form__fill
           | 備註
           input(v-model="form.comments" type="text" maxlength="1000")
     p.err(v-if="error" role="alert") {{ error }}
@@ -142,7 +142,7 @@ h3 {
 .top .type {
   flex: 0 0 7.5rem;
 }
-.top .grow {
+.top .tag-form__fill {
   flex: 1 1 0;
   min-width: 0;
 }

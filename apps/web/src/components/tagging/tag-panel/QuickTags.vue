@@ -13,7 +13,7 @@ const QUICK_TYPE_LABEL: Partial<Record<ObservationType, string>> = { blank: "空
 <template lang="pug">
   section.card.quick(aria-label="快速標記")
     h3(title="按一下，或按鍵盤上的鍵。物種請用上方表單選。") 快速標記
-    .grid.types
+    .quick-tags__grid.types
       button(
         v-for="t in QUICK_TYPES"
         :key="t.type"
@@ -38,16 +38,16 @@ h3 {
   border-top: 1px solid var(--line);
   padding: 10px 0 12px;
 }
-.grid {
+.quick-tags__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
   gap: 6px;
   margin-bottom: 6px;
 }
-.grid.types {
+.quick-tags__grid.types {
   grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); /* wraps instead of squeezing labels like 無法辨識 */
 }
-.grid button {
+.quick-tags__grid button {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -55,7 +55,7 @@ h3 {
   padding-left: 6px;
   padding-right: 6px;
 }
-.grid .lbl {
+.quick-tags__grid .lbl {
   font-size: 0.85rem;
   overflow: hidden;
   text-overflow: ellipsis;

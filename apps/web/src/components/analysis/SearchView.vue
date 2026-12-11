@@ -173,7 +173,7 @@ const chips = (i: SearchItem) =>
       template(v-else)
         | 共 {{ total }} 個檔案
         span(v-if="total > items.length") （已顯示 {{ items.length }}）
-    ul.grid(v-if="items.length")
+    ul.search__grid(v-if="items.length")
       li(v-for="i in items" :key="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
           img(v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy")
@@ -229,7 +229,7 @@ label select {
   margin: 0 0 10px;
   color: var(--muted);
 }
-.grid {
+.search__grid {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -237,7 +237,7 @@ label select {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 14px;
 }
-.grid > li {
+.search__grid > li {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;

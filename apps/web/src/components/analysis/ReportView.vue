@@ -225,10 +225,10 @@ onMounted(loadList);
       p.banner.error(v-if="report.error") {{ report.error }}
       p.muted.small(v-if="!editable") 這份報告已{{ report.status === "PUBLISHING" ? "在發佈中" : "發佈" }}，內容不能再修改；要改請重新製作一份。
       .card
-        label.block
+        label.report__field
           | 標題
           input(v-model="title" maxlength="200" :disabled="!editable")
-        label.block
+        label.report__field
           | 報告文字（第一版由統計自動產生，請自行修改） 
           textarea(v-model="body" rows="12" maxlength="20000" :disabled="!editable")
         button.primary(:disabled="!dirty || busy || !editable" @click="saveText") 儲存文字
@@ -241,7 +241,7 @@ onMounted(loadList);
       p.muted(v-if="!report.items.length") 沒有已評星的檔案。到「標記事件」為檔案評星，或從下方加入。
       .group(v-for="g in groups" :key="g.name")
         h4 {{ g.name }}
-        .grid
+        .report__grid
           figure.item(v-for="i in g.items" :key="i.id" :class="{ gone: i.deleted }")
             img(v-if="i.hasThumb" :src="api.thumbUrl(i.mediaId)" :alt="i.filename" loading="lazy")
             .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
@@ -253,7 +253,7 @@ onMounted(loadList);
               span.badge.OK(v-if="i.shared") 已分享
       div(v-if="editable")
         button(:disabled="busy" @click="toggleCandidates") {{ showCandidates ? "收起" : "加入其他已評星的檔案" }}
-        .grid.cands(v-if="showCandidates")
+        .report__grid.cands(v-if="showCandidates")
           p.muted(v-if="!candidates.length") 沒有其他已評星的檔案。
           figure.item(v-for="c in candidates" :key="c.mediaId + (c.speciesId ?? '')")
             img(v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy")
@@ -316,7 +316,7 @@ label {
   gap: 4px;
   font-size: 0.9rem;
 }
-label.block {
+label.report__field {
   margin-bottom: 10px;
 }
 textarea {
@@ -351,7 +351,7 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.grid {
+.report__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 10px;

@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
               @change="release"
             )
       span.clock.mono {{ snapMode ? formatClockMs(time) : formatClock(time) }} / {{ formatClock(duration) }}
-      span.grow
+      span.controls__spacer
       span.ratebadge.mono(v-if="rate !== 1" title="播放速度") {{ rate }}×
       template(v-if="!snapMode")
         button.ic(
@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
 }
-.grow {
+.controls__spacer {
   flex: 1;
 }
 /* these sit on the video, so they ignore the page's button theme */

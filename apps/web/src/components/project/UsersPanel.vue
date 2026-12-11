@@ -134,7 +134,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
                   ) 停用
                   button.link(v-if="u.isSuperuser" :disabled="busy" @click="setSuper(u, false)") 取消系統管理員
                   button.link(v-else :disabled="busy || u.disabled" @click="setSuper(u, true)") 設為系統管理員
-            tr.inline(v-if="resetting === u.id")
+            tr.users-panel__reset-row(v-if="resetting === u.id")
               td(colspan="5")
                 form.row(@submit.prevent="doReset(u)")
                   label
@@ -222,7 +222,7 @@ th {
 tr.off td {
   color: var(--muted);
 }
-tr.inline td {
+tr.users-panel__reset-row td {
   background: var(--corrected-bg);
 }
 .small {
