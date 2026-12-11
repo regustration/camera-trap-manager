@@ -26,23 +26,23 @@ function saveNote() {
 </script>
 
 <template lang="pug">
-  section.card.annotate(aria-label="影片星等與備註")
-    h3
+  section.border-t.border-line(class="pt-2.5 pb-3" aria-label="影片星等與備註")
+    h3.m-0.mb-2(class="text-[0.95rem]")
       | 這支影片
-      span.muted.small(v-if="count > 1") （{{ clipLabel(index, count) }}）
-    .stars-row
+      span.muted(class="text-[0.8rem]" v-if="count > 1") （{{ clipLabel(index, count) }}）
+    .flex.items-center(class="gap-2.5 mb-1.5")
       StarRating(
         :model-value="clip?.rating ?? null"
         :readonly="readonly"
         :disabled="!clip"
         @update:model-value="emit('rate', $event)"
       )
-      span.muted.small
+      span.muted(class="text-[0.8rem]")
         | {{ clip?.rating ? `${clip.rating} 星` : "未評星" }}
         template(v-if="!readonly") · Shift+1～5
-    label.note(v-if="!readonly")
-      span.sr 影片備註
-      input(
+    label.flex.flex-col.min-w-0(class="gap-[3px] text-[0.85rem]" v-if="!readonly")
+      span.sr-only 影片備註
+      input.w-full(
         v-model="note"
         type="text"
         maxlength="1000"
@@ -50,42 +50,5 @@ function saveNote() {
         placeholder="備註（可在搜尋頁用文字查詢）"
         @change="saveNote"
       )
-    p.small(v-else-if="clip?.note") {{ clip.note }}
+    p(class="text-[0.8rem]" v-else-if="clip?.note") {{ clip.note }}
 </template>
-
-<style scoped>
-h3 {
-  margin: 0 0 8px;
-  font-size: 0.95rem;
-}
-.card {
-  border-top: 1px solid var(--line);
-  padding: 10px 0 12px;
-}
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.85rem;
-  min-width: 0;
-}
-label input {
-  width: 100%;
-}
-.stars-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.small {
-  font-size: 0.8rem;
-}
-</style>
