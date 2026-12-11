@@ -27,64 +27,26 @@ function remove(o: Observation) {
 </script>
 
 <template lang="pug">
-  section.done(aria-label="已有的標記")
-    h3
+  section.border-t.border-line.mt-4(class="pt-3.5 pb-2.5" aria-label="已有的標記")
+    h3.m-0(class="mb-2.5 text-[0.95rem]")
       | 已標記
-      span.muted.small {{ event.observations.length }} 筆
-    ul.list(v-if="event.observations.length")
-      li(v-for="o in event.observations" :key="o.id" :class="{ editing: o.id === editingId }")
+      span.muted(class="text-[0.8rem]") {{ event.observations.length }} 筆
+    ul.m-0.p-0.list-none.border.border-line.rounded-lg(v-if="event.observations.length")
+      li.flex.justify-between.gap-3.px-3.py-2.border-b.border-line(class="last:border-b-0" v-for="o in event.observations" :key="o.id" :class="{ 'bg-corrected-bg': o.id === editingId }")
         div
           strong {{ describeObservation(o) }}
           span.muted(v-if="o.scientificName")
             | ·
             i {{ o.scientificName }}
-          .muted.small(v-if="o.behavior || o.comments") {{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}
-          .muted.small(v-if="o.taggedBy") 標記者：{{ o.taggedBy }}
-        .end(v-if="!readonly")
+          .muted(class="text-[0.8rem]" v-if="o.behavior || o.comments") {{ [o.behavior, o.comments].filter(Boolean).join(" · ") }}
+          .muted(class="text-[0.8rem]" v-if="o.taggedBy") 標記者：{{ o.taggedBy }}
+        .whitespace-nowrap(v-if="!readonly")
           template(v-if="confirmDelete === o.id")
             button.danger(:disabled="busy" @click="remove(o)") 確定刪除
             button.link(@click="confirmDelete = null") 取消
           template(v-else)
             button.link(:disabled="busy" @click="emit('edit', o)") 編輯
             button.link(:disabled="busy" @click="confirmDelete = o.id") 刪除
-    p.muted.small(v-else) 還沒有標記。
-    p.muted.small(v-if="readonly") {{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}
+    p.muted(class="text-[0.8rem]" v-else) 還沒有標記。
+    p.muted(class="text-[0.8rem]" v-if="readonly") {{ locked ? "這個批次已歸檔，只能查看；要修改請先解鎖。" : "你是檢視者，只能查看，不能標記。" }}
 </template>
-
-<style scoped>
-h3 {
-  margin: 0 0 10px;
-  font-size: 0.95rem;
-}
-.done {
-  border-top: 1px solid var(--line);
-  margin-top: 16px; /* breathing room under the player / thumbnail strip */
-  padding: 14px 0 10px;
-}
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-}
-.list li:last-child {
-  border-bottom: none;
-}
-.list li.editing {
-  background: var(--corrected-bg);
-}
-.small {
-  font-size: 0.8rem;
-}
-.end {
-  white-space: nowrap;
-}
-</style>
