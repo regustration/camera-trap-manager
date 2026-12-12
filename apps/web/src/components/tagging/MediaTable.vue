@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, type MediaRow } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import {
@@ -7,7 +8,6 @@ import {
   formatDuration,
   formatInstant,
   describeOverlay,
-  formatWall,
   isProcessing,
   parseIssues,
 } from "@/lib/format";
@@ -30,17 +30,60 @@ defineEmits<{
   dismiss: [row: MediaRow];
   restore: [row: MediaRow];
 }>();
+
+/** "2026-09-20 16:46:16" in tz, split so the date, the hour:minute and the seconds can be sized separately. */
+function whenParts(r: MediaRow, tz: string) {
+  const [date = "", time = ""] = formatInstant(r.takenAt, tz).split(" ");
+  const [year = "", month = "", day = ""] = date.split("-");
+  const [hour = "", minute = "", second = ""] = time.split(":");
+  return { year, md: `${month}/${day}`, hm: `${hour}:${minute}`, second };
+}
+/** Why a time is flagged, for the tooltip on the 可疑 tag (the status column that used to list this is gone). */
+const issueText = (r: MediaRow) =>
+  parseIssues(r.timeNote)
+    .map((i) => i.label + (i.warning ? "（提醒）" : ""))
+    .join("、");
+
+// The page has the only vertical scrollbar. The box scrolls sideways (so the first column can stay pinned), which makes
+// it a scroll container for CSS "position: sticky; top": the header row could not stick to the window. So it is
+// slid down by hand instead: --head-y is how far the window has scrolled past the top of the table, under the
+// pinned banners/filters (App.vue sets --files-sticky-h on a parent).
+const wrapEl = ref<HTMLElement | null>(null);
+let frame = 0;
+function pinHead() {
+  frame = 0;
+  const wrap = wrapEl.value;
+  const thead = wrap?.querySelector("thead");
+  if (!wrap || !thead) return;
+  const stickyH = parseFloat(getComputedStyle(wrap).getPropertyValue("--files-sticky-h")) || 0;
+  const rect = wrap.getBoundingClientRect();
+  const headH = thead.getBoundingClientRect().height;
+  const y = Math.min(Math.max(stickyH - rect.top, 0), Math.max(rect.height - headH, 0));
+  wrap.style.setProperty("--head-y", `${y}px`);
+}
+const schedulePin = () => {
+  if (!frame) frame = requestAnimationFrame(pinHead);
+};
+onMounted(() => {
+  pinHead();
+  window.addEventListener("scroll", schedulePin, { passive: true });
+  window.addEventListener("resize", schedulePin);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("scroll", schedulePin);
+  window.removeEventListener("resize", schedulePin);
+  if (frame) cancelAnimationFrame(frame);
+});
 </script>
 
 <template lang="pug">
-  .wrap
+  .wrap(ref="wrapEl")
     table
       thead
         tr
           th.thumbcol 縮圖／檔名
           th(v-if="batchNames") 批次
-          th(:title="`校正後的真實時間，以 ${tz} 顯示；校正過的會在下方淡色列出相機原本記錄的時間`") 紀錄時間（{{ tz }}）
-          th.stcol 狀態
+          th(:title="`校正後的真實時間，以 ${tz} 顯示`") 紀錄時間（{{ tz }}）
           th 星等
           th 長度
           th 大小
@@ -64,21 +107,22 @@ defineEmits<{
             .proc.muted(v-if="isProcessing(r.status)") 瀏覽版處理中
             .proc.fail(v-else-if="r.status === 'FAILED'") 瀏覽版轉檔失敗（仍可播放原始檔）
           td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
-          td.mono.nw
-            | {{ formatInstant(r.takenAt, tz) }}
-            .cam(v-if="formatWall(r.cameraTimeRaw) !== formatInstant(r.takenAt, tz)" title="相機記錄的原始時間（未校正）") {{ formatWall(r.cameraTimeRaw) }}
-          td.st
-            span.badge(:class="r.timeStatus") {{ STATUS_LABEL[r.timeStatus] }}
-            ul.issues(v-if="parseIssues(r.timeNote).length")
-              li(v-for="i in parseIssues(r.timeNote)" :key="i.code" :class="{ warning: i.warning }")
-                | {{ i.label }}
-                span(v-if="i.warning") （提醒）
+          td.when.nw(:class="{ suspect: r.timeStatus === 'SUSPECT' }")
+            .when-row
+              .date
+                .yr {{ whenParts(r, tz).year }}
+                .md {{ whenParts(r, tz).md }}
+                span.badge(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
+                span.badge(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
+              .time
+                span.hm {{ whenParts(r, tz).hm }}
+                span.sec :{{ whenParts(r, tz).second }}
           td.nw
             StarRating(v-if="r.rating" :model-value="r.rating" readonly)
             span.muted.small(v-else) —
           td.nw {{ formatDuration(r.durationSec) }}
           td.nw
-            | {{ formatBytes(r.sizeBytes) }} 
+            | {{ formatBytes(r.sizeBytes) }}
             .muted.small(v-if="r.proxySizeBytes") 瀏覽版 {{ formatBytes(r.proxySizeBytes) }}
           td.mono.nw
             | {{ r.width }}×{{ r.height }}
@@ -88,10 +132,10 @@ defineEmits<{
               .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
               template(v-if="r.overlay.nameMatches === false")
                 .mismatch(v-if="!dismissed.has(r.id)")
-                  | 與這台相機登錄的名稱不符 
+                  | 與這台相機登錄的名稱不符
                   button.link(@click="$emit('dismiss', r)") 是辨識錯誤
                 .muted.small(v-else)
-                  | 已確認為辨識錯誤 
+                  | 已確認為辨識錯誤
                   button.link(@click="$emit('restore', r)") 還原
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
           td.actions
@@ -99,12 +143,15 @@ defineEmits<{
             span.muted(v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" title="此批次已歸檔，需先解鎖才能校正時間") 🔒 已歸檔
             button.link(v-else-if="canEdit" @click="$emit('correct', r, $event.currentTarget as HTMLElement)") 校正時間
         tr(v-if="rows.length === 0")
-          td.empty.muted(:colspan="batchNames ? 10 : 9") 沒有符合的檔案
+          td.empty.muted(:colspan="batchNames ? 9 : 8") 沒有符合的檔案
 </template>
 
 <style scoped>
 .wrap {
+  /* Fills the window below the pinned banners/filters (App.vue sets --files-sticky-h), even with few rows. Scrolls
+     sideways only: the page itself scrolls vertically. */
   overflow-x: auto;
+  min-height: calc(100vh - var(--files-sticky-h, 0px));
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -120,8 +167,14 @@ td {
   text-align: left;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
+  place-content: center;
 }
 th {
+  position: relative;
+  z-index: 2;
+  transform: translateY(var(--head-y, 0px)); /* see pinHead() */
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line); /* collapsed borders do not travel with a moved cell */
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
@@ -143,12 +196,16 @@ tr.active td {
   background: var(--surface);
   box-shadow: 1px 0 0 var(--line);
 }
+th.thumbcol {
+  z-index: 3; /* pinned both ways: stays above the other header cells and the body cells */
+  box-shadow: 1px 0 0 var(--line), inset 0 -1px 0 var(--line);
+}
 .thumb {
   display: block;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow: hidden;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  overflow: clip;
   background: #000;
   width: 112px;
   height: 63px;
@@ -182,14 +239,49 @@ tr.active td {
 }
 .fname {
   font-size: 0.7em;
-  margin-top: 4px;
-  padding-left: 4px;
+  padding-inline: 4px;
   max-width: 112px;
   word-break: break-all;
   line-height: 1.25;
+  background-color: black;
+  color: white;
+  border-radius: 0 0 4px 4px;
 }
-.cam {
-  opacity: 0.5;
+
+.when-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: -12px;
+}
+.when .yr {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  line-height: 1.2;
+}
+.when .md {
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.when .badge {
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+.when .time {
+  line-height: 1.2;
+  padding-top: 1px;
+}
+.when .hm {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.when .sec {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+.when.suspect {
+  color: var(--suspect);
 }
 .proc {
   font-size: 0.7rem;
@@ -204,20 +296,6 @@ tr.active td {
 }
 td.nw {
   white-space: nowrap;
-}
-td.st {
-  width: 6.5rem;
-  max-width: 7.5rem; /* narrow: issue labels wrap onto several lines */
-}
-.issues {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8rem;
-  color: var(--suspect);
-}
-.issues .warning {
-  color: var(--warn);
 }
 td.ov {
   min-width: 9rem;

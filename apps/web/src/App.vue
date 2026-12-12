@@ -643,6 +643,19 @@ function openMembers(id: string) {
 
 // A correction applies to the whole deployment, so its preview needs every file even while one batch is on screen.
 const correctionMedia = ref<MediaRow[]>([]);
+// The files page pins its banners + filters; the table below fits the rest of the window (see MediaTable), so it
+// needs to know how tall the pinned block is.
+let stickyObserver: ResizeObserver | null = null;
+function bindFilesSticky(el: unknown) {
+  stickyObserver?.disconnect();
+  stickyObserver = null;
+  if (!(el instanceof HTMLElement) || !el.parentElement) return;
+  const host = el.parentElement;
+  stickyObserver = new ResizeObserver(() => host.style.setProperty("--files-sticky-h", `${el.offsetHeight}px`));
+  stickyObserver.observe(el);
+}
+onBeforeUnmount(() => stickyObserver?.disconnect());
+
 const correctionAnchorEl = ref<HTMLElement | null>(null);
 async function startCorrection(row: MediaRow, button: HTMLElement) {
   if (correcting.value?.id === row.id) {
@@ -894,14 +907,6 @@ function openDeployment(id: string) {
                 @open="openDeployment"
               )
               template(v-else-if="view === 'files'")
-                p.banner(v-if="currentLocked" role="status") 此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
-                p.banner(v-if="counts.SUSPECT && !correcting" role="status")
-                  template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
-                  template(v-else) 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
-                p.banner(v-if="nameMismatchCount" role="status")
-                  | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
-                  button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
-                  button.link(@click="dismissNameMismatch()") 全部都是辨識錯誤，不再提醒
                 CorrectionPanel(
                   v-if="correcting && canEdit"
                   :key="correcting.id"
@@ -914,22 +919,31 @@ function openDeployment(id: string) {
                   @close="correcting = null"
                   @applied="afterChange"
                 )
-                nav.filters(aria-label="篩選")
-                  button(
-                    v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
-                    :key="f.key"
-                    :class="{ on: filter === f.key }"
-                    :aria-pressed="filter === f.key"
-                    @click="filter = f.key"
-                  )
-                    | {{ f.label }} 
-                    span.n {{ counts[f.key] }}
-                  label.rating-filter
-                    | 星等
-                    select(v-model="ratingFilter")
-                      option(value="") 全部
-                      option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
-                      option(value="none") 未評星
+                .files-sticky(:ref="bindFilesSticky")
+                  p.banner(v-if="currentLocked" role="status") 此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
+                  p.banner(v-if="counts.SUSPECT && !correcting" role="status")
+                    template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
+                    template(v-else) 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
+                  p.banner(v-if="nameMismatchCount" role="status")
+                    | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
+                    button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
+                    button.link(@click="dismissNameMismatch()") 全部都是辨識錯誤，不再提醒
+                  nav.filters(aria-label="篩選")
+                    button(
+                      v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
+                      :key="f.key"
+                      :class="{ on: filter === f.key }"
+                      :aria-pressed="filter === f.key"
+                      @click="filter = f.key"
+                    )
+                      | {{ f.label }} 
+                      span.n {{ counts[f.key] }}
+                    label.rating-filter
+                      | 星等
+                      select(v-model="ratingFilter")
+                        option(value="") 全部
+                        option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
+                        option(value="none") 未評星
                 MediaTable(
                   :rows="rows"
                   :batch-names="batchNames"
@@ -1084,6 +1098,16 @@ h1 {
 .s-corrected {
   color: var(--corrected);
   font-weight: 600;
+}
+.files-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 8px 0 12px;
+}
+.files-sticky .filters {
+  margin-bottom: 0;
 }
 .banner {
   background: var(--suspect-bg);
