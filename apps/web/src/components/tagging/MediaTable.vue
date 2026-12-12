@@ -207,6 +207,18 @@ tbody tr.active td.when.clickable:hover {
   background: var(--surface);
   box-shadow: 1px 0 0 var(--line);
 }
+/* The header is moved by script, one frame behind the page scroll: rows would show through the gap between the pinned
+   filters and the header. Each cell grows an opaque strip upwards; it hides under the pinned block, and the box's own
+   overflow clips it when the header is at rest. */
+th::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 48px;
+  background: var(--surface);
+}
 th.thumbcol {
   z-index: 3; /* pinned both ways: stays above the other header cells and the body cells */
   box-shadow: 1px 0 0 var(--line), inset 0 -1px 0 var(--line);
