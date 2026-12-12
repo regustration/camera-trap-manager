@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api, type UserRow } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
@@ -39,6 +39,41 @@ async function act(fn: () => Promise<unknown>, done: string) {
   }
 }
 
+// Row actions live in one "⋯" menu. It is position: fixed because the table scrolls and would clip a dropdown.
+const menuFor = ref<string | null>(null);
+const menuPos = reactive({ top: 0, right: 0 });
+const menuUser = computed(() => users.value.find((u) => u.id === menuFor.value) ?? null);
+
+function toggleMenu(u: UserRow, e: MouseEvent) {
+  if (menuFor.value === u.id) {
+    menuFor.value = null;
+    return;
+  }
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  menuPos.top = r.bottom + 4;
+  menuPos.right = window.innerWidth - r.right;
+  menuFor.value = u.id;
+}
+const closeMenu = () => (menuFor.value = null);
+function onDocClick(e: MouseEvent) {
+  if (menuFor.value && !(e.target as HTMLElement).closest(".kebab, .kmenu")) closeMenu();
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape") closeMenu();
+}
+onMounted(() => {
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onKey);
+  window.addEventListener("scroll", closeMenu, true);
+  window.addEventListener("resize", closeMenu);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocClick);
+  document.removeEventListener("keydown", onKey);
+  window.removeEventListener("scroll", closeMenu, true);
+  window.removeEventListener("resize", closeMenu);
+});
+
 onMounted(async () => {
   try {
     await load();
@@ -50,6 +85,7 @@ onMounted(async () => {
 });
 
 function startReset(u: UserRow) {
+  closeMenu();
   resetting.value = u.id;
   resetPassword.value = "";
   confirmDisable.value = null;
@@ -62,14 +98,24 @@ const doReset = (u: UserRow) =>
     resetPassword.value = "";
   }, `已重設 ${u.email} 的密碼，對方已被登出。請私下把新密碼告訴對方，並請他登入後到「帳號」改密碼`);
 
+function askDisable(u: UserRow) {
+  closeMenu();
+  confirmDisable.value = u.id;
+  resetting.value = null;
+}
+
 const setDisabled = (u: UserRow, disabled: boolean) =>
   act(async () => {
+    closeMenu();
     confirmDisable.value = null;
     await api.updateUser(u.id, { disabled });
   }, disabled ? `已停用 ${u.email}，對方已被登出` : `已啟用 ${u.email}`);
 
 const setSuper = (u: UserRow, isSuperuser: boolean) =>
-  act(() => api.updateUser(u.id, { isSuperuser }), isSuperuser ? `${u.email} 現在是系統管理員` : `${u.email} 不再是系統管理員`);
+  act(() => {
+    closeMenu();
+    return api.updateUser(u.id, { isSuperuser });
+  }, isSuperuser ? `${u.email} 現在是系統管理員` : `${u.email} 不再是系統管理員`);
 
 const doCreate = () =>
   act(async () => {
@@ -119,21 +165,19 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
                 template(v-if="confirmDisable === u.id")
                   button.danger(:disabled="busy" @click="setDisabled(u, true)") 確定停用
                   button.link(@click="confirmDisable = null") 取消
-                template(v-else)
-                  button.link(
-                    :disabled="busy || u.id === props.currentUserId"
-                    :title="u.id === props.currentUserId ? '改自己的密碼請用「帳號」' : ''"
-                    @click="startReset(u)"
-                  ) 重設密碼
-                  button.link(v-if="u.disabled" :disabled="busy" @click="setDisabled(u, false)") 啟用
-                  button.link(
-                    v-else
-                    :disabled="busy || u.id === props.currentUserId"
-                    :title="u.id === props.currentUserId ? '不能停用自己' : ''"
-                    @click="confirmDisable = u.id; resetting = null"
-                  ) 停用
-                  button.link(v-if="u.isSuperuser" :disabled="busy" @click="setSuper(u, false)") 取消系統管理員
-                  button.link(v-else :disabled="busy || u.disabled" @click="setSuper(u, true)") 設為系統管理員
+                button.kebab(
+                  v-else
+                  type="button"
+                  aria-haspopup="menu"
+                  :aria-expanded="menuFor === u.id"
+                  :aria-label="`${u.email} 的操作`"
+                  title="更多操作"
+                  @click="toggleMenu(u, $event)"
+                )
+                  svg(viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true")
+                    circle(cx="12" cy="5" r="2")
+                    circle(cx="12" cy="12" r="2")
+                    circle(cx="12" cy="19" r="2")
             tr.users-panel__reset-row(v-if="resetting === u.id")
               td(colspan="5")
                 form.row(@submit.prevent="doReset(u)")
@@ -149,6 +193,32 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
                     )
                   button.primary(type="submit" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
                   button(type="button" @click="resetting = null") 取消
+    ul.kmenu(
+      v-if="menuUser"
+      role="menu"
+      :style="{ top: menuPos.top + 'px', right: menuPos.right + 'px' }"
+    )
+      li(role="none")
+        button(
+          type="button"
+          role="menuitem"
+          :disabled="busy || menuUser.id === props.currentUserId"
+          :title="menuUser.id === props.currentUserId ? '改自己的密碼請用「帳號」' : ''"
+          @click="startReset(menuUser)"
+        ) 重設密碼
+      li(role="none")
+        button(v-if="menuUser.disabled" type="button" role="menuitem" :disabled="busy" @click="setDisabled(menuUser, false)") 啟用
+        button(
+          v-else
+          type="button"
+          role="menuitem"
+          :disabled="busy || menuUser.id === props.currentUserId"
+          :title="menuUser.id === props.currentUserId ? '不能停用自己' : ''"
+          @click="askDisable(menuUser)"
+        ) 停用
+      li(role="none")
+        button(v-if="menuUser.isSuperuser" type="button" role="menuitem" :disabled="busy" @click="setSuper(menuUser, false)") 取消系統管理員
+        button(v-else type="button" role="menuitem" :disabled="busy || menuUser.disabled" @click="setSuper(menuUser, true)") 設為系統管理員
     form.create(@submit.prevent="doCreate")
       h3 建立帳號
       .row
@@ -234,6 +304,41 @@ tr.users-panel__reset-row td {
 .end {
   text-align: right;
   white-space: nowrap;
+}
+.kebab {
+  display: inline-grid;
+  place-items: center;
+  padding: 4px 6px;
+  color: var(--muted);
+}
+.kebab:hover:not(:disabled),
+.kebab[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.kmenu {
+  position: fixed;
+  z-index: 40;
+  min-width: 160px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.kmenu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: none;
+  text-align: left;
+  border-radius: 6px;
+}
+.kmenu button:hover:not(:disabled) {
+  background: var(--ok-bg);
 }
 .badge {
   display: inline-block;
