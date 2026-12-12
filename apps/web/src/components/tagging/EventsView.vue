@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { api, type EventRow, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
 import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
+import WhenStamp from "@/components/shared/WhenStamp.vue";
 import { describeObservation, eventSummary, formatDuration } from "@/lib/format";
 import { isTagged } from "@/lib/tagging/tagging";
 
@@ -47,6 +48,12 @@ const batchName = computed(() => new Map(props.batches.map((b) => [b.id, batchTi
 /** With every batch listed, a heading marks where each SD card begins. */
 const showDividers = computed(() => props.batch === null && props.batches.length > 1);
 const startsBatch = (i: number) => showDividers.value && (i === 0 || shown.value[i - 1]!.batchId !== shown.value[i]!.batchId);
+
+/** "41 秒" becomes the number plus a tiny "SEC" tag (one full-width character wide); "3:03" has no unit. */
+function durationParts(sec: number | null): { value: string; unit: boolean } {
+  const text = formatDuration(sec);
+  return text.endsWith(" 秒") ? { value: text.slice(0, -2), unit: true } : { value: text, unit: false };
+}
 
 const thumbOf = (e: EventRow) => e.media.find((m) => m.hasThumb)?.id ?? null;
 
@@ -181,19 +188,33 @@ function confirmBlank() {
             span.thumb
               img(v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy")
               span.ph(v-else) {{ e.media.length ? "處理中…" : "沒有檔案" }}
-              span.count(v-if="e.media.length > 1")
-                | +{{ e.media.length - 1 }}
+              //- one file: only how long it is; several: a stack icon with the file count, then the total length
+              span.count(
+                v-if="e.media.length > 1 || eventSummary(e, tz).durationSec"
+                :title="e.media.length > 1 ? `${e.media.length} 個檔案` : undefined"
+              )
+                template(v-if="e.media.length > 1")
+                  svg.stack(viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true")
+                    rect(x="8" y="8" width="13" height="13" rx="2")
+                    path(d="M16 4H5a1 1 0 0 0-1 1v11")
+                  span.sr {{ e.media.length }} 個檔案
+                  span(aria-hidden="true") {{ e.media.length }}
+                span.dot(v-if="e.media.length > 1 && eventSummary(e, tz).durationSec" aria-hidden="true") ·
+                template(v-if="eventSummary(e, tz).durationSec")
+                  span {{ durationParts(eventSummary(e, tz).durationSec).value }}
+                  //- vector text squeezed to one character width (textLength): stays sharp, unlike a CSS transform
+                  svg.unit(v-if="durationParts(eventSummary(e, tz).durationSec).unit" viewBox="0 0 12 9" role="img" aria-label="秒")
+                    title 秒
+                    text(x="0" y="8.4" font-size="9.5" font-weight="700" fill="currentColor" textLength="12" lengthAdjust="spacingAndGlyphs") SEC
               span.keep(
                 v-if="e.keepBackup"
                 :title="e.media.every((m) => m.backedUp) ? '原始檔已備份' : '已標為需備份，尚未全部複製'"
               ) {{ e.media.length && e.media.every((m) => m.backedUp) ? "已備份" : "需備份" }}
             span.info
-              span.when.mono {{ eventSummary(e, tz).date }} {{ eventSummary(e, tz).time }}
-              span.meta
-                | {{ eventSummary(e, tz).files }} 個檔案
-                template(v-if="eventSummary(e, tz).durationSec") · {{ formatDuration(eventSummary(e, tz).durationSec) }}
-              span.chips(v-if="e.observations.length")
-                span.chip(v-for="o in e.observations" :key="o.id" :class="o.type") {{ describeObservation(o) }}
+              WhenStamp.when.mono(:at="e.startAt" :tz="tz")
+              span.side
+                span.chips(v-if="e.observations.length")
+                  span.chip(v-for="o in e.observations" :key="o.id" :class="o.type") {{ describeObservation(o, { brief: true }) }}
               //- not drawn, but a screen reader still hears which cards are left to do
               span.sr(v-if="!isTagged(e) && !e.observations.length") 未標記
       li.empty.muted(v-if="shown.length === 0") 沒有符合的事件
@@ -324,6 +345,9 @@ function confirmBlank() {
   line-height: 1.2;
 }
 .count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   position: absolute;
   right: 6px;
   bottom: 6px;
@@ -333,6 +357,13 @@ function confirmBlank() {
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
+}
+.unit {
+  display: inline-block;
+  width: 1em; /* as wide as one full-width character such as 秒 */
+  height: 0.75em;
+  margin-left: -1px;
+  overflow: visible;
 }
 .keep {
   position: absolute;
@@ -347,23 +378,23 @@ function confirmBlank() {
 }
 .info {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 12px;
   padding: 8px 10px 10px;
 }
 .when {
-  font-weight: 600;
-  font-size: 0.9rem;
+  flex: none;
 }
-.meta {
-  font-size: 0.85rem;
-  color: var(--muted);
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  margin-top: 4px;
 }
 .chip {
   padding: 1px 8px;

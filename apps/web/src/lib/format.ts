@@ -142,16 +142,20 @@ export const CONTRIBUTOR_ROLE_LABEL: Record<string, string> = {
   contributor: "貢獻者",
 };
 
-/** One-line summary of an observation, e.g. "山羌 ×2 · 成體 · 雌". */
-export function describeObservation(o: {
-  type: string;
-  speciesName: string | null;
-  count: number | null;
-  lifeStage: string | null;
-  sex: string | null;
-}): string {
+/** One-line summary of an observation, e.g. "山羌 ×2 · 成體 · 雌"; with brief, only "山羌 ×2". */
+export function describeObservation(
+  o: {
+    type: string;
+    speciesName: string | null;
+    count: number | null;
+    lifeStage: string | null;
+    sex: string | null;
+  },
+  opts: { brief?: boolean } = {},
+): string {
   if (o.type !== "animal") return OBS_TYPE_LABEL[o.type] ?? o.type;
   const parts = [`${o.speciesName ?? "（物種）"}${o.count && o.count > 1 ? ` ×${o.count}` : ""}`];
+  if (opts.brief) return parts[0]!;
   if (o.lifeStage) parts.push(LIFE_STAGE_LABEL[o.lifeStage] ?? o.lifeStage);
   if (o.sex) parts.push(SEX_LABEL[o.sex] ?? o.sex);
   return parts.join(" · ");
@@ -189,4 +193,12 @@ export function eventSummary(
   const [date = "", time = ""] = formatInstant(e.startAt, tz).split(" ");
   const total = e.media.reduce((sum, m) => sum + (m.durationSec ?? 0), 0);
   return { date, time, files: e.media.length, durationSec: total > 0 ? total : null };
+}
+
+/** An instant in `tz`, split for display: year, "MM/DD", "HH:mm" and the seconds. */
+export function splitInstant(iso: string, tz: string): { year: string; md: string; hm: string; second: string } {
+  const [date = "", time = ""] = formatInstant(iso, tz).split(" ");
+  const [year = "", month = "", day = ""] = date.split("-");
+  const [hour = "", minute = "", second = ""] = time.split(":");
+  return { year, md: `${month}/${day}`, hm: `${hour}:${minute}`, second };
 }

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, type MediaRow } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
+import WhenStamp from "@/components/shared/WhenStamp.vue";
 import {
   STATUS_LABEL,
   formatBytes,
@@ -38,13 +39,6 @@ function correct(r: MediaRow, e: Event) {
   if (canCorrect(r)) emit("correct", r, e.currentTarget as HTMLElement);
 }
 
-/** "2026-09-20 16:46:16" in tz, split so the date, the hour:minute and the seconds can be sized separately. */
-function whenParts(r: MediaRow, tz: string) {
-  const [date = "", time = ""] = formatInstant(r.takenAt, tz).split(" ");
-  const [year = "", month = "", day = ""] = date.split("-");
-  const [hour = "", minute = "", second = ""] = time.split(":");
-  return { year, md: `${month}/${day}`, hm: `${hour}:${minute}`, second };
-}
 /** Why a time is flagged, for the tooltip on the 可疑 tag (the status column that used to list this is gone). */
 const issueText = (r: MediaRow) =>
   parseIssues(r.timeNote)
@@ -124,15 +118,9 @@ onBeforeUnmount(() => {
             @click="correct(r, $event)"
             @keydown.enter.self="correct(r, $event)"
           )
-            .when-row
-              .date
-                .yr {{ whenParts(r, tz).year }}
-                .md {{ whenParts(r, tz).md }}
-                span.badge(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
-                span.badge(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
-              .time
-                span.hm {{ whenParts(r, tz).hm }}
-                span.sec :{{ whenParts(r, tz).second }}
+            WhenStamp(:at="r.takenAt" :tz="tz")
+              span.badge(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
+              span.badge(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
           td.nw
             StarRating(v-if="r.rating" :model-value="r.rating" readonly)
             span.muted.small(v-else) —
@@ -290,37 +278,9 @@ td.thumbcol:hover .play,
   border-radius: 0 0 4px 4px;
 }
 
-.when-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  margin-top: -12px;
-}
-.when .yr {
-  font-size: 0.75rem;
-  opacity: 0.7;
-  line-height: 1.2;
-}
-.when .md {
-  font-size: 1.15rem;
-  font-weight: 600;
-  line-height: 1.25;
-}
 .when .badge {
   margin-top: 4px;
   font-size: 0.75rem;
-}
-.when .time {
-  line-height: 1.2;
-  padding-top: 1px;
-}
-.when .hm {
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-.when .sec {
-  font-size: 0.75rem;
-  opacity: 0.7;
 }
 .when.suspect {
   color: var(--suspect);
