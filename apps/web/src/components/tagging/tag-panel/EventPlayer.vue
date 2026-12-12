@@ -6,6 +6,7 @@ import { api, type EventRow } from "@/api";
 import { OBS_TYPE_LABEL } from "@/lib/format";
 import { chooseSource, clipLabel, estimateFps, nextClip, prevClip, snapshotName, stepRate, stepTime } from "@/lib/tagging/player";
 import { QUICK_TYPES } from "@/lib/tagging/tagging";
+import StarIcon from "@/components/shared/StarIcon.vue";
 import PlayerControls from "./PlayerControls.vue";
 
 const props = defineProps<{
@@ -111,6 +112,18 @@ function togglePlay() {
   if (!v || snapMode.value) return; // paused on purpose while taking screenshots
   if (v.paused) void v.play().catch(() => {});
   else v.pause();
+}
+/** A floating tool is open over the video: pause it, and let it carry on afterwards if it was playing. */
+let heldPlaying = false;
+function hold() {
+  const v = videoEl.value;
+  heldPlaying = !!v && !v.paused && !v.ended && !snapMode.value;
+  if (heldPlaying) v!.pause();
+}
+function release() {
+  if (!heldPlaying) return;
+  heldPlaying = false;
+  void videoEl.value?.play().catch(() => {});
 }
 function stepFrame(direction: -1 | 1) {
   const v = videoEl.value;
@@ -227,6 +240,8 @@ function toggleOriginal() {
 }
 defineExpose({
   togglePlay,
+  hold,
+  release,
   stepFrame,
   changeRate,
   toggleFullscreen,
@@ -263,6 +278,8 @@ defineExpose({
           )
           img(v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename")
           p.none(v-else) 這個事件沒有檔案可以播放。
+          //- floating tools of the parent (stars, note, backup) sit on the video
+          slot(name="overlay")
         PlayerControls(
           v-if="kind && kind !== 'image'"
           v-model:muted="muted"
@@ -314,8 +331,7 @@ defineExpose({
         span.num(aria-hidden="true") {{ i + 1 }}
         //- rating: a star with the number on top, bottom-right; nothing when the clip is unrated
         span.stars-badge(v-if="m.rating" :title="`${m.rating} 星`" aria-hidden="true")
-          svg(viewBox="0 0 24 24" width="26" height="26")
-            path(d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.2L12 17.9l-6.4 3.6L7 14.3 1.7 9.3l7.2-.9z")
+          StarIcon
           span {{ m.rating }}
     //- fetched in the background for the next event; never shown
     video.preload(
@@ -458,13 +474,13 @@ defineExpose({
   place-items: center;
   line-height: 1;
 }
-.stars-badge svg {
+.stars-badge .star-icon {
   position: absolute;
   inset: 0;
-  fill: #f5b301;
-  stroke: rgb(0 0 0 / 0.6);
-  stroke-width: 1.2;
-  stroke-linejoin: round;
+  width: 100%;
+  height: 100%;
+  color: #f5b301;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.7)); /* keeps it readable on a bright thumbnail without an outline */
 }
 .stars-badge span {
   position: relative;

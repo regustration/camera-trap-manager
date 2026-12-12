@@ -6,8 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "@/api";
 import { keyCommand, isTagged, NEW_SPECIES, quickBlocked, type TagFormValues } from "@/lib/tagging/tagging";
 import { formatDuration, formatInstantRange } from "@/lib/format";
-import BackupToggle from "./tag-panel/BackupToggle.vue";
-import ClipAnnotation from "./tag-panel/ClipAnnotation.vue";
+import ClipTools from "./tag-panel/ClipTools.vue";
 import EventPlayer from "./tag-panel/EventPlayer.vue";
 import KeyHelp from "./tag-panel/KeyHelp.vue";
 import ObservationList from "./tag-panel/ObservationList.vue";
@@ -269,19 +268,22 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       //- left: watch
       .watch
         EventPlayer.evp(ref="player" v-model:clip="clip" :event="event" :next-event="nextEvent")
+          template(#overlay)
+            ClipTools(
+              :clip="current"
+              :event="event"
+              :species="species"
+              :busy="busy"
+              :readonly="readonly"
+              @rate="setRating"
+              @note="setNote"
+              @toggle-keep="toggleKeep"
+              @open-change="(open) => (open ? player?.hold() : player?.release())"
+            )
           template(#head)
             .head-narrow
               +head()
         .rest
-          ClipAnnotation(
-            :clip="current"
-            :index="clip"
-            :count="event.media.length"
-            :readonly="readonly"
-            @rate="setRating"
-            @note="setNote"
-          )
-          BackupToggle(:event="event" :species="species" :busy="busy" :readonly="readonly" @toggle="toggleKeep")
           ObservationList(
             :event="event"
             :editing-id="editing?.id ?? null"
