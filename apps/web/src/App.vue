@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import {
   ApiError,
   api,
@@ -613,6 +613,18 @@ const onNarrow = (e: MediaQueryListEvent) => (narrow.value = e.matches);
 onMounted(() => narrowQuery.addEventListener("change", onNarrow));
 onBeforeUnmount(() => narrowQuery.removeEventListener("change", onNarrow));
 const userCollapsed = ref(localStorage.getItem(COLLAPSE_KEY) === "true");
+// The opened event covers the whole page on a narrow screen: lock the document behind it so it cannot scroll.
+watchEffect(() => document.documentElement.classList.toggle("scroll-lock", narrow.value && !!tagging.value));
+onBeforeUnmount(() => document.documentElement.classList.remove("scroll-lock"));
+// Closing the tagging page or moving to another event starts it from the top again (the full-page panel scrolls by itself).
+watch(
+  () => tagging.value?.id ?? null,
+  () => {
+    if (detailEl.value) detailEl.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
+
 const eventsOverride = ref<boolean | null>(null); // expanded/collapsed by hand while on the tagging page
 const drawerOpen = ref(false);
 watch(page, () => (eventsOverride.value = null));
@@ -973,7 +985,7 @@ function openDeployment(id: string) {
                     @blank="markBlank"
                     @batch-action="actOnBatch"
                   )
-                section.detail-col(ref="detailEl")
+                section.detail-col(ref="detailEl" :class="{ open: !!tagging }")
                   p.ok(v-if="tagNote" role="status") {{ tagNote }}
                   TagPanel(
                     v-if="tagging"
@@ -1179,10 +1191,26 @@ h1 {
   .split {
     grid-template-columns: 1fr;
   }
+  /* Narrow screens: the whole list flows with the page (no inner scroll box, no upper/lower split); the opened
+     event covers the full page and its 關閉 button comes back to the list. */
   .list-col {
     position: static;
     height: auto;
-    max-height: 360px;
+    overflow: visible;
+    padding: 0;
+  }
+  .detail-col:not(.open) {
+    display: none;
+  }
+  .detail-col.open {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    background: var(--bg);
+    padding: 12px 14px 32px;
   }
 }
 .empty {

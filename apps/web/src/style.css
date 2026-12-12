@@ -40,6 +40,15 @@
 
 /* The app's own global styles. Kept in one layer, in their original order, until they are split into components. */
 @layer base {
+  /* Reserve the scrollbar's width on every page: it appearing or disappearing must not shift the layout. */
+  html {
+    scrollbar-gutter: stable;
+  }
+  /* A full-screen page (the tagging page on a narrow screen) covers the document: nothing behind it should scroll. */
+  html.scroll-lock,
+  html.scroll-lock body {
+    overflow: hidden;
+  }
   :root {
     /* Neutrals (slightly green-tinted greys) */
     --bg: #f3f5f3;

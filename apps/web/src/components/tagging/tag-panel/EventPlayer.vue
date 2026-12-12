@@ -241,62 +241,64 @@ defineExpose({
 
 <template lang="pug">
   div
-    .player(ref="wrapEl" :class="{ full: isFull }")
-      .stage
-        video(
+    .pin
+      slot(name="head")
+      .player(ref="wrapEl" :class="{ full: isFull }")
+        .stage
+          video(
+            v-if="kind && kind !== 'image'"
+            :key="`video-${src}`"
+            ref="videoEl"
+            :src="src"
+            :muted="muted"
+            :loop="clips.length === 1"
+            :autoplay="!snapMode"
+            playsinline
+            preload="auto"
+            @click="onVideoClick"
+            @dblclick="toggleFullscreen"
+            @ended="onEnded"
+            @error="onVideoError"
+            @loadedmetadata="onMeta"
+          )
+          img(v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename")
+          p.none(v-else) 這個事件沒有檔案可以播放。
+        PlayerControls(
           v-if="kind && kind !== 'image'"
-          :key="`video-${src}`"
-          ref="videoEl"
-          :src="src"
-          :muted="muted"
-          :loop="clips.length === 1"
-          :autoplay="!snapMode"
-          playsinline
-          preload="auto"
-          @click="onVideoClick"
-          @dblclick="toggleFullscreen"
-          @ended="onEnded"
-          @error="onVideoError"
-          @loadedmetadata="onMeta"
+          v-model:muted="muted"
+          :video="videoEl"
+          :rate="rate"
+          :is-full="isFull"
+          :can-toggle-source="!!canToggleSource"
+          :want-original="wantOriginal"
+          :source-label="sourceLabel"
+          :snap-mode="snapMode"
+          :can-clip="clips.length > 1"
+          @rate="setRate"
+          @original="setOriginal"
+          @fullscreen="toggleFullscreen"
+          @snap-mode="setSnapMode"
+          @save="saveSnapshot"
+          @step="stepFrame"
+          @clip="moveClip"
         )
-        img(v-else-if="kind === 'image'" :key="`image-${src}`" :src="src" :alt="current?.filename")
-        p.none(v-else) 這個事件沒有檔案可以播放。
-      PlayerControls(
-        v-if="kind && kind !== 'image'"
-        v-model:muted="muted"
-        :video="videoEl"
-        :rate="rate"
-        :is-full="isFull"
-        :can-toggle-source="!!canToggleSource"
-        :want-original="wantOriginal"
-        :source-label="sourceLabel"
-        :snap-mode="snapMode"
-        :can-clip="clips.length > 1"
-        @rate="setRate"
-        @original="setOriginal"
-        @fullscreen="toggleFullscreen"
-        @snap-mode="setSnapMode"
-        @save="saveSnapshot"
-        @step="stepFrame"
-        @clip="moveClip"
-      )
-      .caption(aria-live="off")
-        span(v-if="current") {{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}
-        span.warn(v-if="playerError") {{ playerError }}
-      //- only visible in fullscreen, where the buttons beside the player are out of sight
-      .legend(aria-hidden="true")
-        span(v-for="t in QUICK_TYPES" :key="t.type")
-          kbd {{ t.key }}
-          | {{ OBS_TYPE_LABEL[t.type] }}
-        span
-          kbd Z
-          | 復原
-        span
-          kbd K
-          | {{ event.keepBackup ? "取消備份" : "標為需備份" }}
-        span
-          kbd N
-          | 下一個
+        .caption(aria-live="off")
+          span(v-if="current") {{ clipLabel(clip, clips.length) }} · {{ current.filename }} · {{ sourceLabel }}
+          span.warn(v-if="playerError") {{ playerError }}
+        //- only visible in fullscreen, where the buttons beside the player are out of sight
+        .legend(aria-hidden="true")
+          span(v-for="t in QUICK_TYPES" :key="t.type")
+            kbd {{ t.key }}
+            | {{ OBS_TYPE_LABEL[t.type] }}
+          span
+            kbd Z
+            | 復原
+          span
+            kbd K
+            | {{ event.keepBackup ? "取消備份" : "標為需備份" }}
+          span
+            kbd N
+            | 下一個
     .clips(v-if="clips.length > 1" ref="clipsEl" role="group" aria-label="這個事件的檔案")
       button.clipbtn(
         v-for="(m, i) in clips"

@@ -250,7 +250,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template lang="pug">
-  section.panel(aria-label="標記事件")
+  mixin head()
     header
       .nav
         button(type="button" @click="emit('go', 'prev')") ← 上一個
@@ -262,19 +262,35 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     p.muted.when
       | {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案
       template(v-if="totalSec") （{{ formatDuration(totalSec) }}）
+  section.panel(aria-label="標記事件")
+    .head-wide
+      +head()
     .layout
       //- left: watch
       .watch
-        EventPlayer(ref="player" v-model:clip="clip" :event="event" :next-event="nextEvent")
-        ObservationList(
-          :event="event"
-          :editing-id="editing?.id ?? null"
-          :busy="busy"
-          :readonly="readonly"
-          :locked="locked"
-          @edit="startEdit"
-          @remove="remove"
-        )
+        EventPlayer.evp(ref="player" v-model:clip="clip" :event="event" :next-event="nextEvent")
+          template(#head)
+            .head-narrow
+              +head()
+        .rest
+          ClipAnnotation(
+            :clip="current"
+            :index="clip"
+            :count="event.media.length"
+            :readonly="readonly"
+            @rate="setRating"
+            @note="setNote"
+          )
+          BackupToggle(:event="event" :species="species" :busy="busy" :readonly="readonly" @toggle="toggleKeep")
+          ObservationList(
+            :event="event"
+            :editing-id="editing?.id ?? null"
+            :busy="busy"
+            :readonly="readonly"
+            :locked="locked"
+            @edit="startEdit"
+            @remove="remove"
+          )
       //- right: tag
       //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
       //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
@@ -292,15 +308,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
           @changed="emit('changed')"
         )
         QuickTags(v-if="!readonly" :busy="busy" :tagged="tagged" @tag="quickTag" @undo="undo")
-        ClipAnnotation(
-          :clip="current"
-          :index="clip"
-          :count="event.media.length"
-          :readonly="readonly"
-          @rate="setRating"
-          @note="setNote"
-        )
-        BackupToggle(:event="event" :species="species" :busy="busy" :readonly="readonly" @toggle="toggleKeep")
         KeyHelp
 </template>
 
@@ -309,7 +316,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 .panel {
   container-type: inline-size; /* the layout follows the panel's own width, not the window's */
 }
+header > button {
+  flex: none;
+  white-space: nowrap;
+}
 header {
+  gap: 8px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -325,16 +337,45 @@ header {
 }
 @container (max-width: 760px) {
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .watch {
   position: sticky;
   top: 8px; /* the player stays in view while the form on the right scrolls */
 }
+.head-narrow {
+  display: none;
+}
 @container (max-width: 760px) {
   .watch {
     position: static;
+    display: contents; /* .stick now sticks within the whole single column, down past the tag form */
+  }
+  .head-wide {
+    display: none;
+  }
+  /* nav + time + player (not the thumbnail strip) stay at the top while the rest of the page scrolls underneath */
+  .head-narrow {
+    display: block;
+  }
+  /* no grid gap between player and thumbnails: the sections below carry their own space instead */
+  .layout {
+    row-gap: 0;
+  }
+  .rest,
+  .tagging {
+    margin-top: 16px;
+  }
+  .evp {
+    display: contents; /* .pin sticks within the whole single column; the thumbnail strip stays out of it */
+  }
+  .evp :deep(.pin) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg);
+    padding-bottom: 6px;
   }
 }
 .nav {

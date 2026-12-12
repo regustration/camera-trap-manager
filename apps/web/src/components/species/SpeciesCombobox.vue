@@ -209,7 +209,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 <style scoped>
 .combo {
   position: relative;
-  min-width: 260px;
+  min-width: min(260px, 100%);
   /* No flex-basis: the parent is a column, where a basis would become a 320px-tall gap under the input. */
 }
 .combo input {

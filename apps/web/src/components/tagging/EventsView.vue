@@ -444,4 +444,27 @@ function confirmBlank() {
   text-align: center;
   padding: 24px 8px;
 }
+/* Narrow screens: keep each card at its width and lay them out left to right, wrapping onto new rows. */
+@media (max-width: 900px) {
+  .head {
+    position: static;
+  }
+  /* as many columns as fit at 150px minimum; the cards stretch to fill the row */
+  .events {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    align-items: stretch;
+  }
+  .info {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .events > li.divider {
+    grid-column: 1 / -1;
+    position: static;
+  }
+  .events > li.empty {
+    grid-column: 1 / -1;
+  }
+}
 </style>
