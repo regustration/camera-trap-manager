@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { api, type MediaRow } from "@/api";
+import StarRating from "@/components/shared/StarRating.vue";
 import {
   STATUS_LABEL,
   formatBytes,
@@ -25,7 +26,7 @@ defineProps<{
 }>();
 defineEmits<{
   play: [row: MediaRow];
-  correct: [row: MediaRow];
+  correct: [row: MediaRow, button: HTMLElement];
   dismiss: [row: MediaRow];
   restore: [row: MediaRow];
 }>();
@@ -36,13 +37,11 @@ defineEmits<{
     table
       thead
         tr
-          th.thumbcol
-            span.sr 縮圖
+          th.thumbcol 縮圖／檔名
           th(v-if="batchNames") 批次
-          th 檔名
-          th(title="相機內建時鐘記錄的時間（尚未校正）") 相機記錄時間
-          th(:title="`校正後的真實時間，以 ${tz} 顯示`") 實際時間（{{ tz }}）
-          th 狀態
+          th(:title="`校正後的真實時間，以 ${tz} 顯示；校正過的會在下方淡色列出相機原本記錄的時間`") 紀錄時間（{{ tz }}）
+          th.stcol 狀態
+          th 星等
           th 長度
           th 大小
           th 解析度
@@ -61,19 +60,22 @@ defineEmits<{
                 loading="lazy"
               )
               span.ph(v-else :class="{ failed: r.status === 'FAILED' }") {{ r.status === "FAILED" ? "處理失敗" : isProcessing(r.status) ? "處理中…" : "無縮圖" }}
-          td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
-          td.name
-            | {{ r.originalFilename }} 
+            .fname {{ r.originalFilename }}
             .proc.muted(v-if="isProcessing(r.status)") 瀏覽版處理中
             .proc.fail(v-else-if="r.status === 'FAILED'") 瀏覽版轉檔失敗（仍可播放原始檔）
-          td.mono.nw {{ formatWall(r.cameraTimeRaw) }}
-          td.mono.nw {{ formatInstant(r.takenAt, tz) }}
+          td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
+          td.mono.nw
+            | {{ formatInstant(r.takenAt, tz) }}
+            .cam(v-if="formatWall(r.cameraTimeRaw) !== formatInstant(r.takenAt, tz)" title="相機記錄的原始時間（未校正）") {{ formatWall(r.cameraTimeRaw) }}
           td.st
             span.badge(:class="r.timeStatus") {{ STATUS_LABEL[r.timeStatus] }}
             ul.issues(v-if="parseIssues(r.timeNote).length")
               li(v-for="i in parseIssues(r.timeNote)" :key="i.code" :class="{ warning: i.warning }")
                 | {{ i.label }}
                 span(v-if="i.warning") （提醒）
+          td.nw
+            StarRating(v-if="r.rating" :model-value="r.rating" readonly)
+            span.muted.small(v-else) —
           td.nw {{ formatDuration(r.durationSec) }}
           td.nw
             | {{ formatBytes(r.sizeBytes) }} 
@@ -95,9 +97,9 @@ defineEmits<{
           td.actions
             button.link(@click="$emit('play', r)") 播放
             span.muted(v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" title="此批次已歸檔，需先解鎖才能校正時間") 🔒 已歸檔
-            button.link(v-else-if="canEdit" @click="$emit('correct', r)") 校正時間
+            button.link(v-else-if="canEdit" @click="$emit('correct', r, $event.currentTarget as HTMLElement)") 校正時間
         tr(v-if="rows.length === 0")
-          td.empty.muted(:colspan="batchNames ? 11 : 10") 沒有符合的檔案
+          td.empty.muted(:colspan="batchNames ? 10 : 9") 沒有符合的檔案
 </template>
 
 <style scoped>
@@ -110,7 +112,7 @@ defineEmits<{
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1360px;
+  min-width: 1100px;
 }
 th,
 td {
@@ -134,6 +136,12 @@ tr.active td {
 .thumbcol {
   width: 128px;
   padding-right: 4px;
+  /* pinned to the left so the file stays identifiable while scrolling right */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
 }
 .thumb {
   display: block;
@@ -172,12 +180,20 @@ tr.active td {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
-.name {
+.fname {
+  font-size: 0.7em;
+  margin-top: 4px;
+  padding-left: 4px;
+  max-width: 112px;
   word-break: break-all;
-  min-width: 11rem;
+  line-height: 1.25;
+}
+.cam {
+  opacity: 0.5;
 }
 .proc {
-  font-size: 0.8rem;
+  font-size: 0.7rem;
+  max-width: 112px;
   margin-top: 2px;
 }
 .proc.fail {
@@ -190,7 +206,8 @@ td.nw {
   white-space: nowrap;
 }
 td.st {
-  min-width: 10.5rem; /* keeps the issue labels readable instead of wrapping one character per line */
+  width: 6.5rem;
+  max-width: 7.5rem; /* narrow: issue labels wrap onto several lines */
 }
 .issues {
   margin: 4px 0 0;

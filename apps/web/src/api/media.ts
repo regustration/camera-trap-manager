@@ -32,6 +32,8 @@ export interface MediaRow {
   eventId: string | null;
   batchId: string | null;
   sequenceNumber: number | null;
+  /** 1-5 stars a person gave the file, null = not rated. */
+  rating: number | null;
   /** Derived-file processing: thumbnail + 720p proxy are made by the worker after import. */
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
   hasThumb: boolean;

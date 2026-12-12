@@ -145,10 +145,18 @@ const counts = computed(() => ({
   OK: media.value.filter((m) => m.timeStatus === "OK").length,
   NAME_MISMATCH: nameMismatchCount.value,
 }));
+/** "" = any, "none" = not rated, "1".."5" = at least that many stars. */
+const ratingFilter = ref("");
 const rows = computed(() => {
-  if (filter.value === "ALL") return media.value;
-  if (filter.value === "NAME_MISMATCH") return nameMismatchRows.value;
-  return media.value.filter((m) => m.timeStatus === filter.value);
+  let list =
+    filter.value === "ALL"
+      ? media.value
+      : filter.value === "NAME_MISMATCH"
+        ? nameMismatchRows.value
+        : media.value.filter((m) => m.timeStatus === filter.value);
+  if (ratingFilter.value === "none") list = list.filter((m) => !m.rating);
+  else if (ratingFilter.value) list = list.filter((m) => (m.rating ?? 0) >= Number(ratingFilter.value));
+  return list;
 });
 const processingCount = computed(() => media.value.filter((m) => isProcessing(m.status)).length);
 const failedCount = computed(() => media.value.filter((m) => m.status === "FAILED").length);
@@ -635,15 +643,20 @@ function openMembers(id: string) {
 
 // A correction applies to the whole deployment, so its preview needs every file even while one batch is on screen.
 const correctionMedia = ref<MediaRow[]>([]);
-async function startCorrection(row: MediaRow) {
+const correctionAnchorEl = ref<HTMLElement | null>(null);
+async function startCorrection(row: MediaRow, button: HTMLElement) {
+  if (correcting.value?.id === row.id) {
+    correcting.value = null; // the same button again closes the popover
+    return;
+  }
   panel.value = null;
+  correctionAnchorEl.value = button;
   if (batchId.value) {
     await run(async () => {
       correctionMedia.value = (await api.media(deploymentId.value)).media;
     });
   } else correctionMedia.value = media.value;
   correcting.value = row;
-  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 /** A project card on the home page: open it on its dashboard, or straight into tagging when it has somewhere to tag. */
@@ -893,6 +906,7 @@ function openDeployment(id: string) {
                   v-if="correcting && canEdit"
                   :key="correcting.id"
                   :anchor="correcting"
+                  :anchor-el="correctionAnchorEl"
                   :all-media="correctionMedia"
                   :batches="deploymentBatches"
                   :tz="tz"
@@ -910,6 +924,12 @@ function openDeployment(id: string) {
                   )
                     | {{ f.label }} 
                     span.n {{ counts[f.key] }}
+                  label.rating-filter
+                    | 星等
+                    select(v-model="ratingFilter")
+                      option(value="") 全部
+                      option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
+                      option(value="none") 未評星
                 MediaTable(
                   :rows="rows"
                   :batch-names="batchNames"
@@ -1074,8 +1094,17 @@ h1 {
 }
 .filters {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+.rating-filter {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
 }
 .filters button.on {
   background: var(--accent);

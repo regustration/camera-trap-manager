@@ -110,6 +110,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         eventId: true,
         batchId: true,
         sequenceNumber: true,
+        rating: true,
         status: true,
         thumbnail: { select: { mediaId: true } }, // only whether it exists: never the bytes
         proxyPath: true,
