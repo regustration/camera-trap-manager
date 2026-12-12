@@ -27,7 +27,7 @@ export interface SearchItem extends PlayableMedia {
   timeStatus: TimeStatus;
   durationSec: number | null;
   hasThumb: boolean;
-  /** 1-5 stars a person gave the file, null = not rated. */
+  /** 1-3 stars a person gave the file, null = not rated. */
   rating: number | null;
   note: string | null;
   deploymentId: string;

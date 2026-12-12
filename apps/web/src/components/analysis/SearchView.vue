@@ -117,7 +117,7 @@ const chips = (i: SearchItem) =>
         | 星等 
         select(v-model="f.minRating")
           option(value="") 全部
-          option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
+          option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
       label
         | 相機 
         select(v-model="f.camera")

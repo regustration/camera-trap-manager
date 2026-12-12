@@ -303,9 +303,9 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     const who = await authorize(prisma, req, reply, m && !m.deletedAt ? m.deployment.projectId : undefined, "EDITOR");
     if (!who) return reply;
     const parsed = z
-      .object({ rating: z.number().int().min(1).max(5).nullable().optional(), note: text(1000) })
+      .object({ rating: z.number().int().min(1).max(3).nullable().optional(), note: text(1000) })
       .safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "星等需為 1 到 5，備註最多 1000 字" });
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "星等需為 1 到 3，備註最多 1000 字" });
     if (await lockedBatch(prisma, reply, [m!.batchId])) return reply;
     const { rating, note } = parsed.data;
     const updated = await prisma.media.update({

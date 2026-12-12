@@ -145,7 +145,7 @@ const counts = computed(() => ({
   OK: media.value.filter((m) => m.timeStatus === "OK").length,
   NAME_MISMATCH: nameMismatchCount.value,
 }));
-/** "" = any, "none" = not rated, "1".."5" = at least that many stars. */
+/** "" = any, "none" = not rated, "1".."3" = at least that many stars. */
 const ratingFilter = ref("");
 const rows = computed(() => {
   let list =
@@ -942,7 +942,7 @@ function openDeployment(id: string) {
                       | 星等
                       select(v-model="ratingFilter")
                         option(value="") 全部
-                        option(v-for="n in 5" :key="n" :value="String(n)") {{ n === 5 ? "5 星" : `${n} 星以上` }}
+                        option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
                         option(value="none") 未評星
                 MediaTable(
                   :rows="rows"

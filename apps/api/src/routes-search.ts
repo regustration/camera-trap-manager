@@ -23,7 +23,7 @@ const query = z.object({
   // matches the file name or the note a person wrote on the file
   q: z.string().trim().max(100).optional(),
   // at least this many stars (so 4 finds the 4s and 5s)
-  minRating: z.coerce.number().int().min(1).max(5).optional(),
+  minRating: z.coerce.number().int().min(1).max(3).optional(),
   order: z.enum(["asc", "desc"]).default("desc"),
   limit: z.coerce.number().int().min(1).max(200).default(60),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),

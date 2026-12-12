@@ -44,7 +44,7 @@ export interface EventRow {
     durationSec: number | null;
     /** The original was copied to the key-video backup folder. */
     backedUp: boolean;
-    /** 1-5 stars, null = not rated. */
+    /** 1-3 stars, null = not rated. */
     rating: number | null;
     note: string | null;
   }>;

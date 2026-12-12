@@ -55,12 +55,12 @@ describe.skipIf(!up)("media stars and note", () => {
 
   it("an editor sets stars and a note; each can change without touching the other", async () => {
     const id = mediaIds["clear.mp4"]!;
-    const res = await patch(id, c.editor, { rating: 4, note: "  清晰，山羌正面  " });
+    const res = await patch(id, c.editor, { rating: 2, note: "  清晰，山羌正面  " });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ rating: 4, note: "清晰，山羌正面" });
+    expect(res.json()).toEqual({ rating: 2, note: "清晰，山羌正面" });
 
-    expect((await patch(id, c.editor, { rating: 5 })).json()).toEqual({ rating: 5, note: "清晰，山羌正面" });
-    expect((await patch(id, c.editor, { note: "" })).json()).toEqual({ rating: 5, note: null });
+    expect((await patch(id, c.editor, { rating: 3 })).json()).toEqual({ rating: 3, note: "清晰，山羌正面" });
+    expect((await patch(id, c.editor, { note: "" })).json()).toEqual({ rating: 3, note: null });
     expect((await patch(id, c.editor, { rating: null })).json()).toEqual({ rating: null, note: null });
 
     const actions = (await prisma.auditLog.findMany({ where: { entity: "Media" }, orderBy: { createdAt: "asc" } })).map((a) => a.action);
@@ -69,7 +69,7 @@ describe.skipIf(!up)("media stars and note", () => {
 
   it("rejects stars outside 1-5 or a non-integer, and an over-long note", async () => {
     const id = mediaIds["clear.mp4"]!;
-    for (const body of [{ rating: 0 }, { rating: 6 }, { rating: 2.5 }, { rating: "3" }, { note: "x".repeat(1001) }]) {
+    for (const body of [{ rating: 0 }, { rating: 4 }, { rating: 2.5 }, { rating: "3" }, { note: "x".repeat(1001) }]) {
       expect((await patch(id, c.editor, body)).statusCode, JSON.stringify(body).slice(0, 40)).toBe(400);
     }
     expect((await prisma.media.findUniqueOrThrow({ where: { id } })).rating).toBeNull();
@@ -90,10 +90,10 @@ describe.skipIf(!up)("media stars and note", () => {
   });
 
   it("the events list carries stars and note per file", async () => {
-    await patch(mediaIds["clear.mp4"]!, c.editor, { rating: 5, note: "好" });
+    await patch(mediaIds["clear.mp4"]!, c.editor, { rating: 3, note: "好" });
     const res = await app.inject({ method: "GET", url: `/api/deployments/${w.depA.id}/events`, headers: { cookie: c.viewer } });
     const media = res.json().events[0].media as Array<{ filename: string; rating: number | null; note: string | null }>;
-    expect(media.find((m) => m.filename === "clear.mp4")).toMatchObject({ rating: 5, note: "好" });
+    expect(media.find((m) => m.filename === "clear.mp4")).toMatchObject({ rating: 3, note: "好" });
     expect(media.find((m) => m.filename === "plain.mp4")).toMatchObject({ rating: null, note: null });
   });
 
@@ -109,19 +109,19 @@ describe.skipIf(!up)("media stars and note", () => {
   });
 
   it("search can ask for a minimum number of stars, and returns them", async () => {
-    await patch(mediaIds["clear.mp4"]!, c.editor, { rating: 5 });
-    await patch(mediaIds["blurry.mp4"]!, c.editor, { rating: 2 });
+    await patch(mediaIds["clear.mp4"]!, c.editor, { rating: 3 });
+    await patch(mediaIds["blurry.mp4"]!, c.editor, { rating: 1 });
     expect(await search("minRating=1")).toEqual(["blurry.mp4", "clear.mp4"]);
+    expect(await search("minRating=2")).toEqual(["clear.mp4"]);
     expect(await search("minRating=3")).toEqual(["clear.mp4"]);
-    expect(await search("minRating=5")).toEqual(["clear.mp4"]);
     expect(await search("")).toHaveLength(3);
-    const bad = await app.inject({ method: "GET", url: `/api/projects/${w.projectA.id}/media?minRating=6`, headers: { cookie: c.viewer } });
+    const bad = await app.inject({ method: "GET", url: `/api/projects/${w.projectA.id}/media?minRating=4`, headers: { cookie: c.viewer } });
     expect(bad.statusCode).toBe(400);
-    const res = await app.inject({ method: "GET", url: `/api/projects/${w.projectA.id}/media?minRating=5`, headers: { cookie: c.viewer } });
-    expect(res.json().items[0]).toMatchObject({ rating: 5, note: null });
+    const res = await app.inject({ method: "GET", url: `/api/projects/${w.projectA.id}/media?minRating=3`, headers: { cookie: c.viewer } });
+    expect(res.json().items[0]).toMatchObject({ rating: 3, note: null });
   });
 
   it("the database itself refuses stars outside 1-5", async () => {
-    await expect(prisma.media.update({ where: { id: mediaIds["clear.mp4"]! }, data: { rating: 9 } })).rejects.toThrow();
+    await expect(prisma.media.update({ where: { id: mediaIds["clear.mp4"]! }, data: { rating: 4 } })).rejects.toThrow();
   });
 });

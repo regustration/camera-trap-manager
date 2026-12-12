@@ -12,7 +12,7 @@
         span 空拍／人／車／不明
       li
         span.caps
-          kbd.wide Shift+1~5
+          kbd.wide Shift+1~3
         span 影片星等
       li
         span.caps

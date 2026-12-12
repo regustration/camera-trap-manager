@@ -39,7 +39,7 @@ function saveNote() {
       )
       span.muted(class="text-[0.8rem]")
         | {{ clip?.rating ? `${clip.rating} 星` : "未評星" }}
-        template(v-if="!readonly") · Shift+1～5
+        template(v-if="!readonly") · Shift+1～3
     label.flex.flex-col.min-w-0(class="gap-[3px] text-[0.85rem]" v-if="!readonly")
       span.sr-only 影片備註
       input.w-full(

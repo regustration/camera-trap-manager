@@ -170,7 +170,7 @@ describe.skipIf(!up)("batch curation: states and the archive lock", () => {
         call("PATCH", `/api/observations/${ob.id}`, { type: "human" }),
         call("DELETE", `/api/observations/${ob.id}`),
         call("PUT", `/api/events/${ev.id}/keep-backup`, { keep: true }),
-        call("PATCH", `/api/media/${m.id}/annotation`, { rating: 5 }),
+        call("PATCH", `/api/media/${m.id}/annotation`, { rating: 3 }),
         call("POST", `/api/deployments/${w.depA.id}/events/mark-blank`, { eventIds: [ev.id] }),
       ];
       for (const r of await Promise.all(attempts)) {
@@ -190,7 +190,7 @@ describe.skipIf(!up)("batch curation: states and the archive lock", () => {
       await call("POST", `/api/batches/${b.id}/reopen`);
       expect((await call("POST", `/api/events/${ev.id}/observations`, { type: "blank" })).statusCode).toBe(201);
       expect((await call("PUT", `/api/events/${ev.id}/keep-backup`, { keep: true })).statusCode).toBe(200);
-      expect((await call("PATCH", `/api/media/${m.id}/annotation`, { rating: 4 })).statusCode).toBe(200);
+      expect((await call("PATCH", `/api/media/${m.id}/annotation`, { rating: 2 })).statusCode).toBe(200);
     });
 
     it("a completed (not archived) batch can still be edited", async () => {

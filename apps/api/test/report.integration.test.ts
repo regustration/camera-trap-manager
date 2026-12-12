@@ -63,12 +63,12 @@ describe.skipIf(!up)("report", () => {
     const deer = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山羌" } });
     const boar = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山豬" } });
     sp = { deer: deer.id, boar: boar.id };
-    // deer: ratings 5,4,3,2 + one unrated; boar: one rated 1
+    // deer: ratings 3,3,2,1 + one unrated; boar: one rated 1
     const specs: Array<[string, string, number | null]> = [
-      ["d5", sp.deer, 5],
-      ["d4", sp.deer, 4],
-      ["d3", sp.deer, 3],
-      ["d2", sp.deer, 2],
+      ["d5", sp.deer, 3],
+      ["d4", sp.deer, 3],
+      ["d3", sp.deer, 2],
+      ["d2", sp.deer, 1],
       ["dn", sp.deer, null],
       ["b1", sp.boar, 1],
     ];
