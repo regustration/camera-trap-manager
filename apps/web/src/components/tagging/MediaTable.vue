@@ -12,7 +12,7 @@ import {
   parseIssues,
 } from "@/lib/format";
 
-defineProps<{
+const props = defineProps<{
   rows: MediaRow[];
   /** Batch names by id: given when several batches are listed together, which adds a "批次" column. */
   batchNames?: ReadonlyMap<string, string> | null;
@@ -24,12 +24,19 @@ defineProps<{
   /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
   dismissed: ReadonlySet<string>;
 }>();
-defineEmits<{
+const emit = defineEmits<{
   play: [row: MediaRow];
   correct: [row: MediaRow, button: HTMLElement];
   dismiss: [row: MediaRow];
   restore: [row: MediaRow];
 }>();
+
+const lockedRow = (r: MediaRow) => !!(r.batchId && props.lockedBatchIds?.has(r.batchId));
+/** Clicking the time opens the correction form: only for editors, and not on an archived batch. */
+const canCorrect = (r: MediaRow) => props.canEdit && !lockedRow(r);
+function correct(r: MediaRow, e: Event) {
+  if (canCorrect(r)) emit("correct", r, e.currentTarget as HTMLElement);
+}
 
 /** "2026-09-20 16:46:16" in tz, split so the date, the hour:minute and the seconds can be sized separately. */
 function whenParts(r: MediaRow, tz: string) {
@@ -89,11 +96,10 @@ onBeforeUnmount(() => {
           th 大小
           th 解析度
           th(title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取") 畫面資訊
-          th
       tbody
         tr(v-for="r in rows" :key="r.id" :class="{ active: r.id === activeAnchorId }")
-          td.thumbcol
-            button.thumb(:aria-label="`播放 ${r.originalFilename}`" @click="$emit('play', r)")
+          td.thumbcol(@click="$emit('play', r)")
+            button.thumb(:aria-label="`播放 ${r.originalFilename}`")
               img(
                 v-if="r.hasThumb"
                 :src="api.thumbUrl(r.id)"
@@ -103,11 +109,21 @@ onBeforeUnmount(() => {
                 loading="lazy"
               )
               span.ph(v-else :class="{ failed: r.status === 'FAILED' }") {{ r.status === "FAILED" ? "處理失敗" : isProcessing(r.status) ? "處理中…" : "無縮圖" }}
+              span.play(aria-hidden="true")
+                svg(viewBox="0 0 24 24" width="22" height="22" fill="currentColor")
+                  path(d="M8 5v14l11-7z")
             .fname {{ r.originalFilename }}
             .proc.muted(v-if="isProcessing(r.status)") 瀏覽版處理中
             .proc.fail(v-else-if="r.status === 'FAILED'") 瀏覽版轉檔失敗（仍可播放原始檔）
           td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
-          td.when.nw(:class="{ suspect: r.timeStatus === 'SUSPECT' }")
+          td.when.nw(
+            :class="{ suspect: r.timeStatus === 'SUSPECT', clickable: canCorrect(r) }"
+            :title="lockedRow(r) && canEdit ? '此批次已歸檔，需先解鎖才能校正時間' : canCorrect(r) ? '校正時間' : undefined"
+            :role="canCorrect(r) ? 'button' : undefined"
+            :tabindex="canCorrect(r) ? 0 : undefined"
+            @click="correct(r, $event)"
+            @keydown.enter.self="correct(r, $event)"
+          )
             .when-row
               .date
                 .yr {{ whenParts(r, tz).year }}
@@ -138,12 +154,8 @@ onBeforeUnmount(() => {
                   | 已確認為辨識錯誤
                   button.link(@click="$emit('restore', r)") 還原
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
-          td.actions
-            button.link(@click="$emit('play', r)") 播放
-            span.muted(v-if="canEdit && r.batchId && lockedBatchIds?.has(r.batchId)" title="此批次已歸檔，需先解鎖才能校正時間") 🔒 已歸檔
-            button.link(v-else-if="canEdit" @click="$emit('correct', r, $event.currentTarget as HTMLElement)") 校正時間
         tr(v-if="rows.length === 0")
-          td.empty.muted(:colspan="batchNames ? 9 : 8") 沒有符合的檔案
+          td.empty.muted(:colspan="batchNames ? 8 : 7") 沒有符合的檔案
 </template>
 
 <style scoped>
@@ -186,6 +198,17 @@ tbody tr:last-child td {
 tr.active td {
   background: var(--corrected-bg);
 }
+/* a faint version of the "being corrected" colour; mixed over the surface so the pinned (opaque) first column matches */
+tbody tr:not(.active):hover td {
+  background: color-mix(in srgb, var(--corrected-bg) 55%, var(--surface));
+}
+tbody tr td.when.clickable {
+  cursor: pointer;
+}
+tbody tr:not(.active) td.when.clickable:hover,
+tbody tr.active td.when.clickable:hover {
+  background: var(--corrected-bg);
+}
 .thumbcol {
   width: 128px;
   padding-right: 4px;
@@ -200,7 +223,11 @@ th.thumbcol {
   z-index: 3; /* pinned both ways: stays above the other header cells and the body cells */
   box-shadow: 1px 0 0 var(--line), inset 0 -1px 0 var(--line);
 }
+td.thumbcol {
+  cursor: pointer;
+}
 .thumb {
+  position: relative;
   display: block;
   padding: 0;
   border: 0;
@@ -210,6 +237,21 @@ th.thumbcol {
   width: 112px;
   height: 63px;
   line-height: 0;
+}
+.play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(0 0 0 / 0.4);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+td.thumbcol:hover .play,
+.thumb:focus-visible .play {
+  opacity: 1;
 }
 .thumb img {
   display: block;
@@ -305,9 +347,6 @@ td.ov {
   color: var(--warn);
   font-size: 0.8rem;
   margin-top: 2px;
-}
-.actions {
-  white-space: nowrap;
 }
 .empty {
   text-align: center;
