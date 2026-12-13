@@ -99,7 +99,45 @@ describe.skipIf(!up)("report", () => {
     expect(r.status).toBe("DRAFT");
     expect(r.items.map((i: { filename: string }) => i.filename).sort()).toEqual(["b1.mov", "d3.mov", "d4.mov", "d5.mov"]);
     expect(r.bodyText).toContain("Project A");
-    expect(r.charts).toHaveLength(3);
+    expect(r.charts).toHaveLength(8);
+    expect(r.chartKeys).toEqual(["overview", "species", "deployments", "monthly", "trend", "hourly", "accumulation", "effort", "speciesTable"]);
+    expect(r.metric).toBe("RAI");
+  });
+
+  it("lets the person choose which charts the report has, at creation and later", async () => {
+    const created = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { charts: ["hourly", "species"] });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id as string;
+    let r = (await get(id)).json();
+    expect(r.chartKeys).toEqual(["species", "hourly"]);
+    expect(r.charts.map((x: { key: string }) => x.key)).toEqual(["species", "hourly"]);
+    expect(r.speciesTable).toEqual([]);
+    const patch = await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { charts: ["speciesTable"] } });
+    expect(patch.statusCode).toBe(200);
+    r = (await get(id)).json();
+    expect(r.charts).toEqual([]);
+    expect(r.speciesTable.length).toBeGreaterThan(0);
+    const bad = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { charts: ["nope"] });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it("uses OI and its own independence gap when asked, and the metric can be changed later", async () => {
+    const created = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { metric: "OI", gap: 60, charts: ["deployments", "speciesTable"] });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id as string;
+    let r = (await get(id)).json();
+    expect(r.metric).toBe("OI");
+    expect(r.independenceMin).toBe(60);
+    expect(r.bodyText).toContain("OI");
+    expect(r.charts.map((x: { key: string }) => x.key)).toEqual(["deployments"]);
+    expect(r.charts[0].svg).toContain("OI（次/1000小時）");
+    const patch = await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { metric: "RAI" } });
+    expect(patch.statusCode).toBe(200);
+    r = (await get(id)).json();
+    expect(r.metric).toBe("RAI");
+    expect(r.charts[0].svg).toContain("RAI（次/100台日）");
+    const bad = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { metric: "XYZ" });
+    expect(bad.statusCode).toBe(400);
   });
 
   it("lets an editor change the text and the featured list, but only with this project's files", async () => {
@@ -133,8 +171,8 @@ describe.skipIf(!up)("report", () => {
     const page = notionCalls.find((x) => x.path === "/v1/pages")!;
     const json = JSON.stringify(page.json);
     expect(json).toContain(`https://u.pcloud.link/${media.d5}`);
-    // 3 charts + 3 thumbnails (d3 has none)
-    expect(notionCalls.filter((x) => x.path === "/v1/file_uploads")).toHaveLength(6);
+    // 8 charts + 3 thumbnails (d3 has none)
+    expect(notionCalls.filter((x) => x.path === "/v1/file_uploads")).toHaveLength(11);
     expect(await prisma.auditLog.count({ where: { action: "report.publish" } })).toBe(1);
     // Published reports are frozen and cannot be published twice.
     expect((await post(`/api/reports/${id}/publish`, c.admin)).statusCode).toBe(409);

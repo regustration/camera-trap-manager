@@ -280,3 +280,57 @@ describe("event classification and species table", () => {
     expect(s.hourly).toEqual(new Array(24).fill(0));
   });
 });
+
+describe("accumulation, OI and effort", () => {
+  it("accumulationCurve is deterministic, monotone and ends at the species total", async () => {
+    const { accumulationCurve } = await import("../src/stats.ts");
+    const sets = [["a", "b"], ["b"], ["c"], []];
+    const c1 = accumulationCurve(sets);
+    expect(c1).toEqual(accumulationCurve(sets));
+    expect(c1).toHaveLength(4);
+    expect(c1[3]).toMatchObject({ samples: 4, mean: 3, min: 3, max: 3 });
+    for (let i = 1; i < c1.length; i++) expect(c1[i]!.mean).toBeGreaterThanOrEqual(c1[i - 1]!.mean);
+    expect(c1[0]!.max).toBeLessThanOrEqual(2);
+    expect(accumulationCurve([])).toEqual([]);
+  });
+
+  it("OI is detections per 1000 camera-hours; abundance() picks the metric", async () => {
+    const { oi, abundance } = await import("../src/stats.ts");
+    expect(oi(24, 10)).toBe(100); // 24 / 240 h * 1000
+    expect(oi(5, 0)).toBeNull();
+    expect(abundance("RAI", 5, 10)).toBe(50);
+    expect(abundance("OI", 24, 10)).toBe(100);
+  });
+});
+
+describe("effort window and monthly trend", () => {
+  it("reports each deployment's working window, clipped to the period", () => {
+    const s = computeStats({ deployments: [dep()], events: [], species, from: "2026-07-05", now: NOW });
+    expect(s.deployments[0]!.effortFrom!.toISOString()).toBe("2026-07-04T16:00:00.000Z"); // 07-05 00:00 in Taipei
+    expect(s.deployments[0]!.effortTo!.toISOString()).toBe("2026-07-11T00:00:00.000Z");
+    expect(computeStats({ deployments: [dep({ start: null, end: null })], events: [], species, now: NOW }).deployments[0]!.effortFrom).toBeNull();
+  });
+
+  it("splits camera-days over the months and lines species up with them", () => {
+    const d = dep({ start: D("2026-06-28T16:00:00Z"), end: D("2026-07-04T16:00:00Z") }); // 06-29 .. 07-05 Taipei: 2 days June, 4 days July
+    const events = [ev("2026-07-02T02:00:00Z", [animal("deer")]), ev("2026-06-30T02:00:00Z", [animal("deer")]), ev("2026-07-03T02:00:00Z", [animal("boar")])];
+    const t = computeStats({ deployments: [d], events, species, now: NOW }).trend!;
+    expect(t.months).toEqual(["2026-06", "2026-07"]);
+    expect(t.cameraDays).toEqual([2, 4]);
+    expect(t.species.find((x) => x.name === "山羌")!.detections).toEqual([1, 1]);
+    expect(t.species.find((x) => x.name === "野豬")!.detections).toEqual([0, 1]);
+  });
+
+  it("accumulation counts named species per deployment", () => {
+    const s = computeStats({
+      deployments: [dep(), dep({ id: "d2" })],
+      events: [ev("2026-07-02T10:00:00Z", [animal("deer")]), ev("2026-07-02T10:00:00Z", [animal("boar")], "d2")],
+      species,
+      now: NOW,
+    });
+    expect(s.accumulation).toEqual([
+      { samples: 1, mean: 1, min: 1, max: 1 },
+      { samples: 2, mean: 2, min: 2, max: 2 },
+    ]);
+  });
+});

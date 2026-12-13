@@ -2,7 +2,7 @@
 //   pickFeatured     the best-rated media of each species (default 3), the report's featured photos / videos
 //   buildReportText  the first draft of the report text, from the stats snapshot (a person edits it afterwards)
 //   buildNotionBlocks the page body as Notion API blocks, split into batches the API accepts
-import type { ProjectStats } from "./stats.ts";
+import { type AbundanceMetric, METRIC_LABEL, type ProjectStats, abundance } from "./stats.ts";
 
 export const DEFAULT_PER_SPECIES = 3;
 /** Notion accepts at most 100 children per request. */
@@ -53,14 +53,17 @@ const fmt = (n: number | null) => (n === null ? "—" : String(n));
 const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 
 /** Plain-text draft. Numbers come from the snapshot only; the wording is deliberately neutral. */
-export function buildReportText(stats: ProjectStats, projectName: string): string {
+export function buildReportText(stats: ProjectStats, projectName: string, metric: AbundanceMetric = "RAI"): string {
   const s = stats.summary;
+  const m = METRIC_LABEL[metric];
+  const index = (detections: number, days: number) => fmt(abundance(metric, detections, days));
+  const indexName = metric === "OI" ? "出現指數（OI）" : "相對豐度指數（RAI）";
   const lines: string[] = [];
   lines.push(
     `${projectName}共設置 ${s.deployments} 個相機點位，累計 ${s.cameraDays} 台日的調查努力量，共取得 ${s.files} 個檔案、${s.events} 筆事件。`,
   );
   lines.push(
-    `已辨識 ${s.speciesCount} 種動物，獨立偵測（同點位同物種 ${stats.independenceMin} 分鐘內合併計一次）共 ${s.detections} 次，整體相對豐度指數（RAI）為 ${fmt(s.rai)}（每 100 台日）。`,
+    `已辨識 ${s.speciesCount} 種動物，獨立偵測（同點位同物種 ${stats.independenceMin} 分鐘內合併計一次）共 ${s.detections} 次，整體${indexName}為 ${index(s.detections, s.cameraDays)}（${m.unit.replace("次/", "每 ").replace("台日", " 台日").replace("小時", " 相機工作小時")}）。`,
   );
   if (s.untaggedEvents > 0) lines.push(`另有 ${s.untaggedEvents} 筆事件尚未標註，統計數字可能隨標註進度變動。`);
   const top = stats.species.filter((x) => x.speciesId !== null).slice(0, 5);
@@ -69,7 +72,7 @@ export function buildReportText(stats: ProjectStats, projectName: string): strin
     lines.push("偵測次數最多的物種：");
     for (const sp of top) {
       lines.push(
-        `・${sp.name}：${sp.detections} 次獨立偵測，RAI ${fmt(sp.rai)}，出現於 ${sp.deployments} 個點位（${day(sp.firstSeen)} ~ ${day(sp.lastSeen)}）`,
+        `・${sp.name}：${sp.detections} 次獨立偵測，${m.short} ${index(sp.detections, s.cameraDays)}，出現於 ${sp.deployments} 個點位（${day(sp.firstSeen)} ~ ${day(sp.lastSeen)}）`,
       );
     }
   }
@@ -121,9 +124,29 @@ export interface ReportPageItem {
   shareUrl: string | null;
 }
 
+export interface SpeciesTableRow {
+  name: string;
+  detections: number;
+  /** The abundance index in the chosen metric (RAI or OI). */
+  rai: number | null;
+  deployments: number;
+}
+
+/** Species of the stats as table rows (named species only, most detected first). */
+export function speciesTableRows(stats: ProjectStats, limit = 15, metric: AbundanceMetric = "RAI"): SpeciesTableRow[] {
+  return stats.species
+    .filter((s) => s.speciesId !== null)
+    .slice(0, limit)
+    .map((s) => ({ name: s.name, detections: s.detections, rai: abundance(metric, s.detections, stats.summary.cameraDays), deployments: s.deployments }));
+}
+
 export interface ReportPageInput {
   title: string;
   bodyText: string;
+  /** Per-species statistics shown as a native Notion table under the charts. */
+  speciesTable?: readonly SpeciesTableRow[];
+  /** Which index the table's abundance column holds. */
+  metric?: AbundanceMetric;
   /** file_upload ids of rendered chart PNGs, with captions. */
   charts: ReadonlyArray<{ uploadId: string; caption: string }>;
   items: readonly ReportPageItem[];
@@ -143,6 +166,31 @@ export function buildNotionBlocks(input: ReportPageInput): NotionBlock[] {
   if (input.charts.length) {
     out.push(heading(2, "統計圖表"));
     for (const c of input.charts) out.push(image(c.uploadId, c.caption));
+  }
+  if (input.speciesTable?.length) {
+    out.push(heading(2, "物種統計表"));
+    const cell = (text: string, bold = false) => [
+      { type: "text", text: { content: text }, ...(bold ? { annotations: { bold: true } } : {}) },
+    ];
+    const row = (cells: string[], bold = false) => block("table_row", { cells: cells.map((c) => cell(c, bold)) });
+    out.push(
+      block("table", {
+        table_width: 5,
+        has_column_header: true,
+        has_row_header: false,
+        children: [
+          row(["排名", "物種", "獨立偵測（次）", `${METRIC_LABEL[input.metric ?? "RAI"].short}（${METRIC_LABEL[input.metric ?? "RAI"].unit}）`, "出現點位（個）"], true),
+          ...input.speciesTable.map((s, i) => row([String(i + 1), s.name, String(s.detections), fmt(s.rai), String(s.deployments)])),
+        ],
+      }),
+    );
+    out.push(
+      paragraph(
+        input.metric === "OI"
+          ? "OI（出現指數）＝ 獨立偵測次數 ÷ 相機工作小時 × 1000，用來比較不同物種或點位的相對活動量。"
+          : "RAI（相對豐度指數）＝ 獨立偵測次數 ÷ 調查努力量（台日）× 100，用來比較不同物種或點位的相對活動量。",
+      ),
+    );
   }
   if (input.items.length) {
     out.push(heading(2, "精選影像"));

@@ -51,6 +51,20 @@ describe("report text and blocks", () => {
 });
 
 describe("report charts", () => {
+  it("renders only the selected charts, in catalog order", async () => {
+    const { reportCharts, REPORT_CHART_KEYS } = await import("../src/report-charts.ts");
+    const empty = computeStats({ deployments: [], events: [], species: new Map() });
+    expect(reportCharts(empty).map((c) => c.key)).toEqual(["overview", "species", "deployments", "monthly", "trend", "hourly", "accumulation", "effort"]);
+    expect(reportCharts(empty, ["hourly", "overview"]).map((c) => c.key)).toEqual(["overview", "hourly"]);
+    // Reports made before the newer charts existed have no such data: they say so instead of failing.
+    const old = { ...empty } as Record<string, unknown>;
+    delete old.accumulation;
+    delete old.trend;
+    for (const c of reportCharts(old as never)) expect(c.svg.startsWith("<svg")).toBe(true);
+    expect(reportCharts(empty, [])).toEqual([]);
+    expect(REPORT_CHART_KEYS).toContain("speciesTable");
+  });
+
   it("renders valid-looking SVG for empty and filled stats, escaping names", async () => {
     const { reportCharts, speciesChartSvg } = await import("../src/report-charts.ts");
     const empty = computeStats({ deployments: [], events: [], species: new Map() });

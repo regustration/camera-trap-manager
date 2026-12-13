@@ -557,6 +557,10 @@ model Report {
   periodTo     String?
   snapshot     Json // ProjectStats as computed when the draft was made
   bodyText     String
+  // Which charts the report shows (see REPORT_CHART_KEYS in @ctm/core).
+  chartKeys    String[]     @default(["overview", "species", "monthly", "hourly", "speciesTable"])
+  // Abundance index shown in the report: "RAI" (per 100 camera-days) or "OI" (per 1000 camera-hours).
+  metric       String       @default("RAI")
   status       ReportStatus @default(DRAFT)
   error        String?
   notionPageId String?

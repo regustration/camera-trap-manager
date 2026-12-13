@@ -9,7 +9,10 @@
 // Local only: these routes are not registered on a public server (PUBLIC_MODE), and every handler also refuses a
 // request that does not come from the loopback address. Publishing needs ADMIN because it shares original files.
 import {
+  type AbundanceMetric,
   DEFAULT_INDEPENDENCE_MIN,
+  REPORT_CHART_CATALOG,
+  REPORT_CHART_KEYS,
   type FeaturedCandidate,
   type ProjectStats,
   buildNotionBlocks,
@@ -17,6 +20,7 @@ import {
   defaultReportTitle,
   pickFeatured,
   reportCharts,
+  speciesTableRows,
 } from "@ctm/core";
 import type { Prisma, PrismaClient } from "@ctm/db";
 import type { NotionPublisher } from "@ctm/services";
@@ -37,13 +41,26 @@ export interface ReportDeps {
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const isLoopback = (ip: string | undefined) => !!ip && LOOPBACK.has(ip);
 
+const metricSchema = z.enum(["RAI", "OI"]);
+const chartKeysSchema = z.array(z.enum(REPORT_CHART_KEYS)).max(REPORT_CHART_KEYS.length);
 const createBody = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   from: dayParam.optional(),
   to: dayParam.optional(),
   perSpecies: z.number().int().min(1).max(10).default(3),
+  charts: chartKeysSchema.optional(),
+  metric: metricSchema.default("RAI"),
+  /** Minutes that merge records of one species at one site into one detection. */
+  gap: z.number().int().min(1).max(1440).default(DEFAULT_INDEPENDENCE_MIN),
 });
-const patchBody = z.object({ title: z.string().trim().min(1).max(200).optional(), bodyText: z.string().max(20_000).optional() });
+const patchBody = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  bodyText: z.string().max(20_000).optional(),
+  charts: chartKeysSchema.optional(),
+  metric: metricSchema.optional(),
+});
+/** Keys in catalog order, no duplicates. */
+const orderedKeys = (keys: readonly string[]) => REPORT_CHART_KEYS.filter((k) => keys.includes(k));
 const itemsBody = z.object({
   items: z.array(z.object({ mediaId: z.uuid(), speciesId: z.uuid().nullable() })).max(200),
 });
@@ -139,7 +156,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!local(req, reply)) return reply;
     if (!(await authorize(prisma, req, reply, req.params.id, "EDITOR"))) return reply;
     const rows = await prisma.report.findMany({ where: { projectId: req.params.id }, orderBy: { createdAt: "desc" }, take: 100 });
-    return { reports: rows.map(summary), notionReady: !!deps.notion, shareReady: !!deps.share };
+    return { reports: rows.map(summary), notionReady: !!deps.notion, shareReady: !!deps.share, chartCatalog: REPORT_CHART_CATALOG };
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
@@ -148,11 +165,11 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!who) return reply;
     const parsed = createBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message ?? "欄位不正確" });
-    const { from, to, perSpecies } = parsed.data;
+    const { from, to, perSpecies, metric, gap } = parsed.data;
     if (from && to && from > to) return reply.code(400).send({ error: "invalid_body", message: "起始日期不能晚於結束日期" });
 
     const project = await prisma.project.findUnique({ where: { id: req.params.id }, select: { name: true } });
-    const stats = await loadProjectStats(prisma, req.params.id, { from, to, gap: DEFAULT_INDEPENDENCE_MIN });
+    const stats = await loadProjectStats(prisma, req.params.id, { from, to, gap });
     const picked = pickFeatured(await candidatesOf(req.params.id, from, to), stats.species.map((s) => s.speciesId), perSpecies);
 
     const report = await prisma.report.create({
@@ -162,7 +179,9 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         periodFrom: from ?? null,
         periodTo: to ?? null,
         snapshot: JSON.parse(JSON.stringify(stats)) as Prisma.InputJsonValue,
-        bodyText: buildReportText(stats, project?.name ?? "專案"),
+        bodyText: buildReportText(stats, project?.name ?? "專案", metric),
+        metric,
+        chartKeys: orderedKeys(parsed.data.charts ?? REPORT_CHART_KEYS),
         createdById: who.userId,
         items: { create: picked.map((p, i) => ({ mediaId: p.mediaId, speciesId: p.speciesId, sortOrder: i })) },
       },
@@ -186,7 +205,12 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       error: report!.error,
       editable: EDITABLE.includes(report!.status),
       summary: stats.summary,
-      charts: reportCharts(stats),
+      chartKeys: report!.chartKeys,
+      metric: report!.metric,
+      independenceMin: stats.independenceMin,
+      charts: reportCharts(stats, report!.chartKeys, report!.metric as AbundanceMetric),
+      speciesTable: report!.chartKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
+      chartCatalog: REPORT_CHART_CATALOG,
       items: await describeItems(report!),
       notionReady: !!deps.notion,
       shareReady: !!deps.share,
@@ -235,7 +259,8 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
     const parsed = patchBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "標題 1-200 字，內文最多 20000 字" });
-    await prisma.report.update({ where: { id: report!.id }, data: parsed.data });
+    const { charts, metric, ...rest } = parsed.data;
+    await prisma.report.update({ where: { id: report!.id }, data: { ...rest, ...(metric ? { metric } : {}), ...(charts ? { chartKeys: orderedKeys(charts) } : {}) } });
     return { ok: true };
   });
 
@@ -325,7 +350,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         thumbIds.set(i.id, uploadId);
       }
       const charts: Array<{ uploadId: string; caption: string }> = [];
-      for (const c of reportCharts(stats)) {
+      for (const c of reportCharts(stats, report.chartKeys, report.metric as AbundanceMetric)) {
         charts.push({ uploadId: await notion.uploadFile(`${c.key}.svg`, "image/svg+xml", new TextEncoder().encode(c.svg)), caption: c.caption });
       }
 
@@ -335,6 +360,8 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       const blocks = buildNotionBlocks({
         title: report.title,
         bodyText: report.bodyText,
+        speciesTable: report.chartKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report.metric as AbundanceMetric) : [],
+        metric: report.metric as AbundanceMetric,
         charts,
         items: report.items.map((i) => {
           const m = mediaOf.get(i.mediaId)!;

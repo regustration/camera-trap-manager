@@ -78,6 +78,24 @@ export interface DeploymentStat {
   speciesCount: number;
   rai: number | null;
   top: Array<{ name: string; detections: number }>;
+  /** The period this camera counts as working (after clipping to the period and to now); null = no effort. */
+  effortFrom: Date | null;
+  effortTo: Date | null;
+}
+
+/** Species found as samples (deployments) are added: mean and range over random orderings. */
+export interface AccumulationPoint {
+  samples: number;
+  mean: number;
+  min: number;
+  max: number;
+}
+
+/** Per-month series for the trend chart; every array is aligned with `months`. */
+export interface TrendStats {
+  months: string[];
+  cameraDays: number[];
+  species: Array<{ speciesId: string | null; name: string; detections: number[] }>;
 }
 
 export interface ProjectStats {
@@ -102,6 +120,10 @@ export interface ProjectStats {
   hourly: number[];
   /** Independent detections per local month ("2026-07"), months with none in between are included. */
   monthly: Array<{ month: string; detections: number }>;
+  /** Species accumulation over deployments (named species only). Absent in reports made before it existed. */
+  accumulation?: AccumulationPoint[];
+  /** Top species per month with the effort of that month. Absent in older reports. */
+  trend?: TrendStats;
 }
 
 const DAY_MS = 86_400_000;
@@ -123,6 +145,54 @@ function nextMonth(m: string): string {
 export const rai = (detections: number, cameraDays: number): number | null =>
   cameraDays > 0 ? round1((detections / cameraDays) * 100) : null;
 
+/** Independent detections per 1000 camera-hours: the "出現指數" (OI) of Taiwanese camera-trap reports. */
+export const oi = (detections: number, cameraDays: number): number | null =>
+  cameraDays > 0 ? round1((detections / (cameraDays * 24)) * 1000) : null;
+
+export type AbundanceMetric = "RAI" | "OI";
+/** The chosen abundance index of `detections` over `cameraDays`. */
+export const abundance = (metric: AbundanceMetric, detections: number, cameraDays: number): number | null =>
+  metric === "OI" ? oi(detections, cameraDays) : rai(detections, cameraDays);
+export const METRIC_LABEL: Record<AbundanceMetric, { short: string; unit: string }> = {
+  RAI: { short: "RAI", unit: "次/100台日" },
+  OI: { short: "OI", unit: "次/1000小時" },
+};
+
+/** Small seeded generator: the same input always gives the same curve (a report must not change between views). */
+function mulberry32(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Sample-based accumulation: `sets[i]` = species found at sample i. Mean and range over 100 random orderings. */
+export function accumulationCurve(sets: ReadonlyArray<readonly string[]>, permutations = 100): AccumulationPoint[] {
+  const n = sets.length;
+  if (n === 0) return [];
+  const rand = mulberry32(n * 7919 + sets.reduce((s, x) => s + x.length, 0));
+  const sum = new Array<number>(n).fill(0);
+  const lo = new Array<number>(n).fill(Number.POSITIVE_INFINITY);
+  const hi = new Array<number>(n).fill(0);
+  const order = sets.map((_, i) => i);
+  for (let p = 0; p < permutations; p++) {
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [order[i], order[j]] = [order[j]!, order[i]!];
+    }
+    const seen = new Set<string>();
+    order.forEach((idx, k) => {
+      for (const sp of sets[idx]!) seen.add(sp);
+      sum[k]! += seen.size;
+      lo[k] = Math.min(lo[k]!, seen.size);
+      hi[k] = Math.max(hi[k]!, seen.size);
+    });
+  }
+  return sum.map((v, k) => ({ samples: k + 1, mean: round1(v / permutations), min: lo[k]!, max: hi[k]! }));
+}
+
 export function computeStats(input: StatsInput): ProjectStats {
   const gapMs = Math.max(1, input.independenceMin ?? DEFAULT_INDEPENDENCE_MIN) * 60_000;
   const now = input.now ?? new Date();
@@ -138,10 +208,10 @@ export function computeStats(input: StatsInput): ProjectStats {
   const events = input.events.filter(inRange);
 
   // --- effort
-  const cameraDaysOf = (d: StatsDeployment): number => {
+  const effortOf = (d: StatsDeployment): { from: Date; to: Date } | null => {
     let from = d.start ?? d.firstMedia;
     let to = d.end ?? d.lastMedia;
-    if (!from || !to) return 0;
+    if (!from || !to) return null;
     if (to > now) to = now;
     if (input.from) {
       const s = dayStart(input.from, d.timezone);
@@ -151,9 +221,13 @@ export function computeStats(input: StatsInput): ProjectStats {
       const e = dayStart(nextDay(input.to), d.timezone);
       if (e < to) to = e;
     }
-    return Math.max(0, (to.getTime() - from.getTime()) / DAY_MS);
+    return to > from ? { from, to } : null;
   };
-  const days = new Map(input.deployments.map((d) => [d.id, cameraDaysOf(d)]));
+  const efforts = new Map(input.deployments.map((d) => [d.id, effortOf(d)]));
+  const days = new Map(input.deployments.map((d) => {
+    const e = efforts.get(d.id);
+    return [d.id, e ? (e.to.getTime() - e.from.getTime()) / DAY_MS : 0] as const;
+  }));
   const totalDays = [...days.values()].reduce((a, b) => a + b, 0);
 
   // --- event classification
@@ -275,6 +349,8 @@ export function computeStats(input: StatsInput): ProjectStats {
       detections: n,
       speciesCount: sp.size,
       rai: rai(n, days.get(d.id) ?? 0),
+      effortFrom: efforts.get(d.id)?.from ?? null,
+      effortTo: efforts.get(d.id)?.to ?? null,
       top: [...sp.entries()]
         .map(([sid, detections]) => ({ name: nameOf(sid).name, detections }))
         .sort((a, b) => b.detections - a.detections || a.name.localeCompare(b.name))
@@ -290,6 +366,41 @@ export function computeStats(input: StatsInput): ProjectStats {
       monthly.push({ month: m, detections: monthCounts.get(m) ?? 0 });
     }
   }
+
+  const accumulation = accumulationCurve(input.deployments.map((d) => [...(speciesPerDep.get(d.id)?.keys() ?? [])].filter((s) => s !== UNSPECIFIED)));
+
+  // Trend: effort of each month (wall-clock days of every deployment's working period) next to the top species.
+  const effortMonths = new Map<string, number>();
+  for (const d of input.deployments) {
+    const e = efforts.get(d.id);
+    if (!e) continue;
+    const a = wallFromInstant(e.from, d.timezone).getTime();
+    const b = wallFromInstant(e.to, d.timezone).getTime();
+    for (let m = monthKey(new Date(a)); ; m = nextMonth(m)) {
+      const ms = Date.parse(`${m}-01T00:00:00Z`);
+      const me = Date.parse(`${nextMonth(m)}-01T00:00:00Z`);
+      if (ms >= b) break;
+      const overlap = Math.min(b, me) - Math.max(a, ms);
+      if (overlap > 0) effortMonths.set(m, (effortMonths.get(m) ?? 0) + overlap / DAY_MS);
+    }
+  }
+  const trendKeys = [...new Set([...monthCounts.keys(), ...effortMonths.keys()])].sort();
+  const trendMonths: string[] = [];
+  if (trendKeys.length) for (let m = trendKeys[0]!; m <= trendKeys[trendKeys.length - 1]!; m = nextMonth(m)) trendMonths.push(m);
+  const topSpecies = species.filter((s) => s.speciesId !== null).slice(0, 5);
+  const speciesMonth = new Map<string, Map<string, number>>();
+  for (const d of detections) {
+    if (d.speciesId === UNSPECIFIED) continue;
+    const mk = monthKey(wallFromInstant(d.at, byDep.get(d.depId)!.timezone));
+    const m = speciesMonth.get(d.speciesId) ?? new Map<string, number>();
+    m.set(mk, (m.get(mk) ?? 0) + 1);
+    speciesMonth.set(d.speciesId, m);
+  }
+  const trend: TrendStats = {
+    months: trendMonths,
+    cameraDays: trendMonths.map((m) => round1(effortMonths.get(m) ?? 0)),
+    species: topSpecies.map((s) => ({ speciesId: s.speciesId, name: s.name, detections: trendMonths.map((m) => speciesMonth.get(s.speciesId!)?.get(m) ?? 0) })),
+  };
 
   return {
     independenceMin: gapMs / 60_000,
@@ -311,5 +422,7 @@ export function computeStats(input: StatsInput): ProjectStats {
     deployments,
     hourly,
     monthly,
+    accumulation,
+    trend,
   };
 }
