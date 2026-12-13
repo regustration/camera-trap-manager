@@ -3,11 +3,22 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
 import { hourLabel, monthLabel } from "@/lib/analysis/charts";
 import { formatInstant } from "@/lib/format";
+import { METRIC_TEXT, type Metric, abundance } from "@/lib/analysis/metric";
+import AccumulationChart from "./AccumulationChart.vue";
+import ActivityHeatmap from "./ActivityHeatmap.vue";
 import BarChart from "./BarChart.vue";
+import DeploymentBars from "./DeploymentBars.vue";
+import EffortTimeline from "./EffortTimeline.vue";
+import SpeciesBars from "./SpeciesBars.vue";
+import TrendChart from "./TrendChart.vue";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[] }>();
 
 const f = reactive({ from: "", to: "", deployment: "", gap: 30 });
+const metric = ref<Metric>("RAI");
+// Taiwanese reports (OI) merge records within 1 hour; RAI work usually uses 30 minutes.
+watch(metric, (m) => (f.gap = m === "OI" ? 60 : 30));
+const idx = (detections: number, days: number) => abundance(metric.value, detections, days);
 const stats = ref<ProjectStats | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -56,12 +67,15 @@ const hourlyBars = computed(() =>
   (chosen.value?.hourly ?? stats.value?.hourly ?? new Array<number>(24).fill(0)).map((v, h) => ({ label: `${hourLabel(h)}:00`, value: v })),
 );
 const monthlyBars = computed(() => (stats.value?.monthly ?? []).map((m) => ({ label: monthLabel(m.month), value: m.detections })));
-const maxRai = computed(() => Math.max(0, ...(stats.value?.species.map((s) => s.rai ?? 0) ?? [])));
+const maxRai = computed(() => Math.max(0, ...(stats.value?.species.map((s) => idx(s.detections, stats.value!.summary.cameraDays) ?? 0) ?? [])));
 
 const num = (n: number | null, digits = 1) => (n === null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: digits }));
 const when = (iso: string) => formatInstant(iso, props.deployments.find((d) => d.id === f.deployment)?.timezone ?? props.deployments[0]?.timezone ?? "UTC").slice(0, 10);
-const clear = () => Object.assign(f, { from: "", to: "", deployment: "", gap: 30 });
-const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !== "" || f.gap !== 30);
+const clear = () => {
+  metric.value = "RAI";
+  Object.assign(f, { from: "", to: "", deployment: "", gap: 30 });
+};
+const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !== "" || f.gap !== 30 || metric.value !== "RAI");
 </script>
 
 <template lang="pug">
@@ -81,6 +95,11 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
       label(title="同一個布設、同一個物種的紀錄，彼此間隔在這段時間內就算同一次偵測")
         | 獨立偵測間隔（分鐘） 
         input(v-model.number="f.gap" type="number" min="1" max="1440" step="1" required)
+      label(title="RAI：每 100 個攝影日；OI（台灣常用）：每 1000 個相機工作小時。選 OI 時間隔會自動改成 60 分鐘")
+        | 豐度指標 
+        select(v-model="metric")
+          option(value="RAI") RAI（次 / 100 台日）
+          option(value="OI") OI 出現指數（次 / 1000 小時）
       button.link(type="button" :disabled="!filtered" @click="clear") 還原預設
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="!gapOk" role="alert") 間隔請填 1 到 1440 分鐘
@@ -105,8 +124,8 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
           span.v {{ stats.summary.speciesCount }}
           span.l 物種
         .tile
-          span.v {{ num(stats.summary.rai) }}
-          span.l(title="每 100 個攝影日的獨立偵測數") 相對豐度指數
+          span.v {{ num(idx(stats.summary.detections, stats.summary.cameraDays)) }}
+          span.l(:title="METRIC_TEXT[metric].unit") {{ METRIC_TEXT[metric].name }}
       p.muted.small.others(
         v-if="stats.summary.humanEvents || stats.summary.vehicleEvents || stats.summary.blankEvents"
       ) 另外：人 {{ stats.summary.humanEvents }} 個事件、車輛 {{ stats.summary.vehicleEvents }} 個、空拍 {{ stats.summary.blankEvents }} 個（不列入物種統計）。
@@ -117,7 +136,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
             tr
               th 物種
               th.num(title="同一布設同一物種，間隔不超過設定時間的紀錄只算一次") 獨立偵測
-              th.num(title="每 100 個攝影日的獨立偵測數") 相對豐度
+              th.num(:title="METRIC_TEXT[metric].unit") {{ METRIC_TEXT[metric].short }}
               th.bar
               th.num(title="事件是 60 秒內的檔案分組，同一隻動物停留久一點就會有很多個") 事件
               th.num(title="事件上記錄的數量加總；沒填數量的事件以 1 計，所以是最少的估計") 個體數
@@ -138,15 +157,22 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
                 | {{ s.name }} 
                 .sci(v-if="s.scientificName") {{ s.scientificName }}
               td.num {{ s.detections }}
-              td.num {{ num(s.rai) }}
+              td.num {{ num(idx(s.detections, stats.summary.cameraDays)) }}
               td.bar(aria-hidden="true")
                 span.meter
-                  span.fill(:style="{ width: maxRai ? `${((s.rai ?? 0) / maxRai) * 100}%` : '0%' }")
+                  span.fill(:style="{ width: maxRai ? `${((idx(s.detections, stats.summary.cameraDays) ?? 0) / maxRai) * 100}%` : '0%' }")
               td.num {{ s.events }}
               td.num {{ s.individuals }}
               td.num {{ s.deployments }}
               td.small.nw {{ when(s.firstSeen) }} ～ {{ when(s.lastSeen) }}
       p.muted(v-else) 這個條件下還沒有已標記的動物紀錄。
+      .charts.wide
+        SpeciesBars(:species="stats.species" :camera-days="stats.summary.cameraDays" :metric="metric")
+        DeploymentBars(:deployments="stats.deployments" :metric="metric")
+        TrendChart(:trend="stats.trend" :metric="metric")
+        ActivityHeatmap(:species="stats.species")
+        AccumulationChart(:points="stats.accumulation")
+        EffortTimeline(:deployments="stats.deployments")
       .charts
         BarChart(
           :title="chosen ? `活動時段：${chosen.name}` : '活動時段：全部物種'"
@@ -167,7 +193,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
               th.num 檔案
               th.num 事件
               th.num 獨立偵測
-              th.num 相對豐度
+              th.num {{ METRIC_TEXT[metric].short }}
               th.num 物種數
               th 最常出現
           tbody
@@ -179,7 +205,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
               td.num {{ d.files }}
               td.num {{ d.events }}
               td.num {{ d.detections }}
-              td.num {{ num(d.rai) }}
+              td.num {{ num(idx(d.detections, d.cameraDays)) }}
               td.num {{ d.speciesCount }}
               td.small {{ d.top.map((t) => `${t.name} ${t.detections}`).join("、") || "—" }}
       details.help
@@ -197,6 +223,15 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
           li
             strong 相對豐度指數（RAI）
             | ：獨立偵測數 ÷ 攝影日數 × 100。它是比較用的指標，不是族群數量。
+          li
+            strong 出現指數（OI）
+            | ：獨立偵測數 ÷ 相機工作小時 × 1000，林業署等台灣報告常用，慣例以 1 小時合併同一次偵測。這裡以獨立偵測計算，不另外加總個體數。
+          li
+            strong 物種累積曲線
+            | ：依序加入相機點位，累積發現的物種數；以隨機排列 100 次的平均畫出，曲線趨平代表調查大致涵蓋了這個區域的物種。
+          li
+            strong 月別趨勢
+            | ：每月的指數已除以當月的調查努力量，所以相機沒開的月份不會被誤認為動物變少。
           li 只計算標記為「動物」的紀錄；人、車輛、空拍、尚未分類不列入物種統計。
 </template>
 
@@ -329,6 +364,9 @@ th {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: 14px;
   margin-top: 18px;
+}
+.charts.wide {
+  grid-template-columns: 1fr;
 }
 .help {
   margin-top: 18px;

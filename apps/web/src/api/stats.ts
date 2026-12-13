@@ -36,6 +36,21 @@ export interface DeploymentStat {
   speciesCount: number;
   rai: number | null;
   top: Array<{ name: string; detections: number }>;
+  effortFrom: string | null;
+  effortTo: string | null;
+}
+
+export interface AccumulationPoint {
+  samples: number;
+  mean: number;
+  min: number;
+  max: number;
+}
+
+export interface TrendStats {
+  months: string[];
+  cameraDays: number[];
+  species: Array<{ speciesId: string | null; name: string; detections: number[] }>;
 }
 
 export interface ProjectStats {
@@ -58,6 +73,8 @@ export interface ProjectStats {
   deployments: DeploymentStat[];
   hourly: number[];
   monthly: Array<{ month: string; detections: number }>;
+  accumulation: AccumulationPoint[];
+  trend: TrendStats;
 }
 
 export const statsApi = {

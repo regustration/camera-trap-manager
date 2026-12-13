@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish to Notion.
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
-import { computed, onMounted, reactive, ref } from "vue";
-import { ApiError, api, type ReportCandidate, type ReportDetail, type ReportSummary } from "@/api";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { ApiError, api, type ReportCandidate, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
 import { formatBytes } from "@/lib/format";
 import StarRating from "@/components/shared/StarRating.vue";
 
@@ -21,7 +21,13 @@ const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const localOnly = ref(false);
 const confirming = ref(false);
-const form = reactive({ title: "", from: "", to: "", perSpecies: 3 });
+const catalog = ref<ReportChartOption[]>([]);
+const form = reactive({ title: "", from: "", to: "", perSpecies: 3, charts: [] as string[], metric: "RAI" as "RAI" | "OI", gap: 30 });
+// Taiwanese reports (OI) merge records within 1 hour; RAI work usually uses 30 minutes.
+watch(
+  () => form.metric,
+  (m) => (form.gap = m === "OI" ? 60 : 30),
+);
 const title = ref("");
 const body = ref("");
 
@@ -51,6 +57,9 @@ async function loadList() {
     list.value = r.reports;
     ready.notion = r.notionReady;
     ready.share = r.shareReady;
+    // First load: everything is ticked; later loads keep what the person chose.
+    if (!catalog.value.length) form.charts = r.chartCatalog.map((c) => c.key);
+    catalog.value = r.chartCatalog;
   } catch (e) {
     fail(e);
   }
@@ -81,6 +90,9 @@ async function create() {
       from: form.from || undefined,
       to: form.to || undefined,
       perSpecies: form.perSpecies,
+      charts: form.charts,
+      metric: form.metric,
+      gap: form.gap,
     });
     await open(id);
     await loadList();
@@ -101,6 +113,42 @@ async function saveText() {
     report.value.bodyText = body.value;
     notice.value = "已儲存";
     await loadList();
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function changeMetric(metric: "RAI" | "OI") {
+  if (!report.value || !editable.value || metric === report.value.metric) return;
+  busy.value = true;
+  error.value = notice.value = null;
+  try {
+    await api.updateReport(report.value.id, { metric });
+    const r = await api.report(report.value.id);
+    report.value.metric = r.metric;
+    report.value.charts = r.charts;
+    report.value.speciesTable = r.speciesTable;
+    notice.value = "圖表已改用 " + metric + "；上面的報告文字是建立時產生的，不會跟著變，必要時請自行修改。";
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function toggleChart(key: string) {
+  if (!report.value || !editable.value) return;
+  const on = report.value.chartKeys.includes(key);
+  busy.value = true;
+  error.value = notice.value = null;
+  try {
+    await api.updateReport(report.value.id, { charts: on ? report.value.chartKeys.filter((k) => k !== key) : [...report.value.chartKeys, key] });
+    const r = await api.report(report.value.id);
+    report.value.chartKeys = r.chartKeys;
+    report.value.charts = r.charts;
+    report.value.speciesTable = r.speciesTable;
   } catch (e) {
     fail(e);
   } finally {
@@ -207,7 +255,22 @@ onMounted(loadList);
           label
             | 每物種精選數 
             input(v-model.number="form.perSpecies" type="number" min="1" max="10")
-          button.primary(:disabled="busy || (!!form.from && !!form.to && form.from > form.to)") 產生預覽
+          label
+            | 豐度指標 
+            select(v-model="form.metric")
+              option(value="RAI") RAI（次 / 100 台日）
+              option(value="OI") OI 出現指數（次 / 1000 工作小時）
+          label(title="同一點位、同一物種的紀錄，彼此間隔在這段時間內就算同一次偵測")
+            | 獨立偵測間隔（分鐘） 
+            input(v-model.number="form.gap" type="number" min="1" max="1440")
+          button.primary(:disabled="busy || !form.gap || (!!form.from && !!form.to && form.from > form.to)") 產生預覽
+        fieldset.picker
+          legend 要放進報告的圖表
+          label.check(v-for="c in catalog" :key="c.key")
+            input(type="checkbox" :value="c.key" v-model="form.charts")
+            span
+              strong {{ c.label }}
+              span.muted.small  {{ c.description }}
         p.muted.small(v-if="!ready.notion || !ready.share") 尚未設定：{{ !ready.notion ? "Notion（NOTION_TOKEN、NOTION_PARENT_PAGE_ID）" : "" }} {{ !ready.share ? "pCloud 分享（PCLOUD_ACCESS_TOKEN、PCLOUD_STORAGE_PATH）" : "" }}。可以先做草稿，設定好才能發佈。
       h3 歷史報告
       p.muted(v-if="!list.length") 還沒有報告。
@@ -234,9 +297,41 @@ onMounted(loadList);
         button.primary(:disabled="!dirty || busy || !editable" @click="saveText") 儲存文字
         span.muted.small(v-if="dirty") 有未儲存的修改
       h3 統計圖表
+      fieldset.picker(v-if="editable")
+        legend 顯示哪些圖表
+        label.check(v-for="c in report.chartCatalog" :key="c.key")
+          input(type="checkbox" :checked="report.chartKeys.includes(c.key)" :disabled="busy" @change="toggleChart(c.key)")
+          span
+            strong {{ c.label }}
+            span.muted.small  {{ c.description }}
+      p(v-if="editable")
+        label.inline
+          | 豐度指標 
+          select(:value="report.metric" :disabled="busy" @change="changeMetric(($event.target as HTMLSelectElement).value as 'RAI' | 'OI')")
+            option(value="RAI") RAI（次 / 100 台日）
+            option(value="OI") OI 出現指數（次 / 1000 工作小時）
+        span.muted.small(:title="'獨立偵測間隔在建立報告時決定'")  獨立偵測間隔 {{ report.independenceMin }} 分鐘（建立時決定）
+      p.muted(v-if="!report.charts.length && !report.speciesTable.length") 沒有選取任何圖表。
       .charts
         //- the same SVG that is uploaded to Notion; built by our own code from numbers, names are escaped there
         figure(v-for="c in report.charts" :key="c.key" :aria-label="c.caption" v-html="c.svg")
+        .tablecard(v-if="report.speciesTable.length")
+          h4 物種統計表
+          table
+            thead
+              tr
+                th 排名
+                th 物種
+                th.num 獨立偵測（次）
+                th.num {{ report.metric === "OI" ? "OI（次/1000小時）" : "RAI（次/100台日）" }}
+                th.num 出現點位（個）
+            tbody
+              tr(v-for="(s, n) in report.speciesTable" :key="s.name")
+                td {{ n + 1 }}
+                td {{ s.name }}
+                td.num {{ s.detections }}
+                td.num {{ s.rai ?? "—" }}
+                td.num {{ s.deployments }}
       h3 精選影像（{{ report.items.length }} 個，原始檔共 {{ formatBytes(totalBytes) }}）
       p.muted(v-if="!report.items.length") 沒有已評星的檔案。到「標記事件」為檔案評星，或從下方加入。
       .group(v-for="g in groups" :key="g.name")
@@ -316,6 +411,12 @@ label {
   gap: 4px;
   font-size: 0.9rem;
 }
+label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  display: inline-flex;
+}
 label.report__field {
   margin-bottom: 10px;
 }
@@ -343,13 +444,61 @@ textarea {
 }
 .charts {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 .charts figure {
   margin: 0;
   overflow-x: auto;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px #0f172a14, 0 4px 14px #0f172a0f;
+}
+.charts figure :deep(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 560px;
+}
+.picker {
   border: 1px solid var(--line);
   border-radius: 8px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  display: grid;
+  gap: 6px;
+}
+.check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+}
+.tablecard {
+  background: #fff;
+  color: #1f2933;
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: 0 1px 2px #0f172a14, 0 4px 14px #0f172a0f;
+  overflow-x: auto;
+}
+.tablecard h4 {
+  margin: 0 0 8px;
+}
+.tablecard table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.tablecard th {
+  background: #f3f8f5;
+  text-align: left;
+}
+.tablecard th,
+.tablecard td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #e6ebf0;
+}
+.tablecard .num {
+  text-align: right;
 }
 .report__grid {
   display: grid;

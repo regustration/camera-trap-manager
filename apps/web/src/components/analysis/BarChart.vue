@@ -118,7 +118,7 @@ figcaption {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 6px;
+  margin-bottom: 14px;
 }
 .plot {
   position: relative;
