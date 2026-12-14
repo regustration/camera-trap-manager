@@ -10,6 +10,7 @@
   "scripts": {
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
+    "dev": "pnpm --parallel --filter @ctm/api --filter @ctm/web dev",
     "dev:api": "pnpm --filter @ctm/api dev",
     "dev:web": "pnpm --filter @ctm/web dev",
     "build": "pnpm --filter @ctm/web build",
