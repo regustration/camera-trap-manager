@@ -5,7 +5,7 @@
   "version": "0.0.0",
   "packageManager": "pnpm@12.23.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
@@ -13,6 +13,7 @@
     "dev:api": "pnpm --filter @ctm/api dev",
     "dev:web": "pnpm --filter @ctm/web dev",
     "build": "pnpm --filter @ctm/web build",
+    "check:css": "pnpm build && node apps/web/scripts/check-class-collisions.mjs",
     "p0:pcloud": "pnpm --filter @ctm/pcloud p0",
     "db:validate": "pnpm --filter @ctm/db validate",
     "db:migrate": "pnpm --filter @ctm/db migrate",
