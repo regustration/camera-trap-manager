@@ -6,5 +6,6 @@ dist/
 *.log
 .pcloud-token.json
 .pcloud-device.json
+.p0-thumb.jpg
 .storage/
 backups/
