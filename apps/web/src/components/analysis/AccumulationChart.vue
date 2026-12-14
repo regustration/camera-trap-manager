@@ -30,7 +30,7 @@ const line = computed(() => props.points.map((p) => `${x(p.samples)},${y(p.mean)
       span.muted.small 曲線趨緩代表再增加點位也很少有新物種
     p.none.muted(v-if="n < 2") 相機點位少於 2 個，無法畫出曲線。
     svg(v-else :viewBox="`0 0 ${W} ${H}`" role="img" aria-label="物種累積曲線")
-      g.grid
+      g.accumulation__grid
         template(v-for="t in scale.ticks" :key="t")
           line(:x1="M.left" :x2="W - M.right" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }")
           text(:x="M.left - 6" :y="y(t) + 4" text-anchor="end") {{ tickText(t) }}
@@ -66,13 +66,13 @@ svg {
   height: auto;
   display: block;
 }
-.grid line {
+.accumulation__grid line {
   stroke: var(--line);
 }
-.grid line.base {
+.accumulation__grid line.base {
   stroke: var(--muted);
 }
-.grid text,
+.accumulation__grid text,
 .x {
   fill: var(--muted);
   font-size: 11px;

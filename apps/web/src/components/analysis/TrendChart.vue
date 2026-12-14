@@ -51,7 +51,7 @@ function runs(pts: Array<number | null>): string[] {
     p.none.muted(v-if="!series.length || !n") 這個條件下還沒有已標記的動物紀錄。
     template(v-else)
       svg(:viewBox="`0 0 ${W} ${H}`" role="img" aria-label="主要物種的月別趨勢")
-        g.grid
+        g.trend__grid
           template(v-for="t in scale.ticks" :key="t")
             line(:x1="M.left" :x2="W - M.right" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }")
             text(:x="M.left - 6" :y="y(t) + 4" text-anchor="end") {{ tickText(t) }}
@@ -92,13 +92,13 @@ svg {
   height: auto;
   display: block;
 }
-.grid line {
+.trend__grid line {
   stroke: var(--line);
 }
-.grid line.base {
+.trend__grid line.base {
   stroke: var(--muted);
 }
-.grid text,
+.trend__grid text,
 .x {
   fill: var(--muted);
   font-size: 11px;

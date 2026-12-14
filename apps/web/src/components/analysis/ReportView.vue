@@ -305,7 +305,7 @@ onMounted(loadList);
             strong {{ c.label }}
             span.muted.small  {{ c.description }}
       p(v-if="editable")
-        label.inline
+        label.report__field--inline
           | 豐度指標 
           select(:value="report.metric" :disabled="busy" @change="changeMetric(($event.target as HTMLSelectElement).value as 'RAI' | 'OI')")
             option(value="RAI") RAI（次 / 100 台日）
@@ -411,7 +411,7 @@ label {
   gap: 4px;
   font-size: 0.9rem;
 }
-label.inline {
+label.report__field--inline {
   flex-direction: row;
   align-items: center;
   gap: 6px;

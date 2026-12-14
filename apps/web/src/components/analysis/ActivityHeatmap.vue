@@ -25,7 +25,7 @@ const hh = (h: number) => String(h).padStart(2, "0");
       span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）
     p.none.muted(v-if="!rows.length") 這個條件下還沒有已標記的動物紀錄。
     .scroll(v-else)
-      .grid
+      .heatmap__grid
         .corner 物種＼時段（當地時間，時）
         .hour(v-for="h in 24" :key="h") {{ (h - 1) % 3 === 0 ? hh(h - 1) : "" }}
         .peakh 高峰
@@ -60,7 +60,7 @@ figcaption {
 .scroll {
   overflow-x: auto;
 }
-.grid {
+.heatmap__grid {
   display: grid;
   grid-template-columns: 9rem repeat(24, minmax(22px, 1fr)) 4.5rem;
   gap: 2px;
