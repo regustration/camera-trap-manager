@@ -7,6 +7,7 @@
     "cli": "node --env-file=../../.env src/cli.ts",
     "dev": "node --watch --env-file=../../.env src/main.ts",
     "start": "node --env-file=../../.env src/main.ts",
+    "serve:lan": "node --env-file=../../.env src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

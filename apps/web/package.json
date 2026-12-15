@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
+    "serve:lan": "vite preview --host 0.0.0.0 --port 5173 --strictPort",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run"
   },
