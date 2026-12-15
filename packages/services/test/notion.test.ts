@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type NotionBlock } from "@ctm/core";
-import { NotionPublisher, type NotionRequest, notionConfigFromEnv } from "../src/notion.ts";
+import { NotionError, NotionPublisher, type NotionRequest, notionConfigFromEnv } from "../src/notion.ts";
 
 const para = (n: number): NotionBlock => ({ object: "block", type: "paragraph", paragraph: { rich_text: [{ type: "text", text: { content: String(n) } }] } });
 
@@ -36,6 +36,19 @@ describe("NotionPublisher", () => {
     expect(calls[0]!.path).toBe("/v1/file_uploads");
     expect(calls[1]!.path).toBe("/v1/file_uploads/up1/send");
     expect(calls[1]!.file?.filename).toBe("a.svg");
+  });
+
+  it("moves a page to the trash, and treats an already trashed or missing page as done", async () => {
+    const calls: NotionRequest[] = [];
+    const pub = new NotionPublisher(async (req) => (calls.push(req), {}), { token: "t", parentPageId: "p" });
+    await pub.trashPage("pg");
+    expect(calls).toEqual([{ method: "PATCH", path: "/v1/pages/pg", json: { in_trash: true } }]);
+    for (const err of [new NotionError(404, "not found"), new NotionError(400, "Can't edit page on archived page")]) {
+      const gone = new NotionPublisher(async () => { throw err; }, { token: "t", parentPageId: "p" });
+      await expect(gone.trashPage("pg")).resolves.toBeUndefined();
+    }
+    const down = new NotionPublisher(async () => { throw new NotionError(403, "no access"); }, { token: "t", parentPageId: "p" });
+    await expect(down.trashPage("pg")).rejects.toThrow("403");
   });
 
   it("is configured only with both token and parent page", () => {

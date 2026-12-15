@@ -4,7 +4,8 @@
 //   GET/PATCH /api/reports/:id       read / edit title and text
 //   PUT /api/reports/:id/items       replace the featured media
 //   POST /api/reports/:id/publish    pCloud public links for the originals -> upload thumbnails and charts -> Notion page
-//   POST /api/reports/:id/unshare    revoke the pCloud links (the Notion page then has dead download links)
+//   POST /api/reports/:id/unshare    take the publish back: revoke the pCloud links, trash the Notion page, back to DRAFT
+//   DELETE /api/reports/:id          delete a report (a published one is taken back first)
 //
 // Local only: these routes are not registered on a public server (PUBLIC_MODE), and every handler also refuses a
 // request that does not come from the loopback address. Publishing needs ADMIN because it shares original files.
@@ -264,6 +265,72 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return { ok: true };
   });
 
+  type LoadedReport = NonNullable<Awaited<ReturnType<typeof loadReport>>>;
+  /** Anything this report put outside the database: public pCloud links or a Notion page. */
+  const hasRemnants = (r: LoadedReport) => !!r.notionPageId || r.items.some((i) => i.pcloudLinkId !== null || !!i.shareUrl);
+
+  /**
+   * Takes back everything a publish created: revokes the pCloud links, then moves the Notion page to the trash.
+   * Each finished step is recorded as it goes, so a failure leaves a state that can simply be retried.
+   * On success the report is a clean draft again (nothing of the old publish is kept, so a new publish starts over).
+   */
+  async function teardown(report: LoadedReport): Promise<{ ok: true; revoked: number; trashed: boolean } | { ok: false; status: number; message: string; revoked: number }> {
+    const links = report.items.filter((i) => i.pcloudLinkId !== null);
+    if (links.length && !deps.share) return { ok: false, status: 503, message: "尚未設定 pCloud 分享，無法撤銷連結", revoked: 0 };
+    if (report.notionPageId && !deps.notion) return { ok: false, status: 503, message: "尚未設定 Notion，無法刪除 Notion 頁面", revoked: 0 };
+    let revoked = 0;
+    const failed: string[] = [];
+    for (const i of links) {
+      try {
+        await deps.share!.revoke(Number(i.pcloudLinkId));
+        await prisma.reportItem.update({ where: { id: i.id }, data: { shareUrl: null, pcloudLinkId: null } });
+        revoked++;
+      } catch (e) {
+        failed.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    if (failed.length) return { ok: false, status: 502, message: `已撤銷 ${revoked} 個連結，${failed.length} 個失敗（${failed[0]}），可再試一次`, revoked };
+    let trashed = false;
+    if (report.notionPageId) {
+      try {
+        await deps.notion!.trashPage(report.notionPageId);
+        trashed = true;
+      } catch (e) {
+        return { ok: false, status: 502, message: `連結已撤銷，但 Notion 頁面刪除失敗：${e instanceof Error ? e.message : String(e)}，可再試一次`, revoked };
+      }
+    }
+    await prisma.$transaction([
+      prisma.reportItem.updateMany({ where: { reportId: report.id }, data: { shareUrl: null, pcloudLinkId: null, notionUploadId: null } }),
+      prisma.report.update({ where: { id: report.id }, data: { status: "DRAFT", error: null, notionPageId: null, notionUrl: null, publishedAt: null } }),
+    ]);
+    return { ok: true, revoked, trashed };
+  }
+
+  /**
+   * Deletes a report. A draft with nothing outside needs EDITOR; one that was published (or got part-way) is first
+   * taken back (links revoked, Notion page trashed) and needs ADMIN, like publishing does.
+   */
+  app.delete<{ Params: { id: string } }>("/api/reports/:id", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, report?.projectId, report && (report.status === "PUBLISHED" || hasRemnants(report)) ? "ADMIN" : "EDITOR");
+    if (!who) return reply;
+    if (report!.status === "PUBLISHING") return reply.code(409).send({ error: "not_deletable", message: "正在發佈中，請稍後再試" });
+    const taken = hasRemnants(report!) ? await teardown(report!) : null;
+    if (taken && !taken.ok) return reply.code(taken.status).send({ error: "teardown_failed", message: taken.message });
+    await prisma.report.delete({ where: { id: report!.id } });
+    await prisma.auditLog.create({
+      data: {
+        userId: who.userId,
+        action: "report.delete",
+        entity: "Report",
+        entityId: report!.id,
+        detail: { title: report!.title, status: report!.status, revoked: taken?.revoked ?? 0, notionTrashed: taken?.trashed ?? false },
+      },
+    });
+    return { ok: true };
+  });
+
   app.put<{ Params: { id: string } }>("/api/reports/:id/items", async (req, reply) => {
     if (!local(req, reply)) return reply;
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
@@ -399,21 +466,19 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     const who = await authorize(prisma, req, reply, report?.projectId, "ADMIN");
     if (!who) return reply;
-    if (!deps.share) return reply.code(503).send({ error: "not_configured", message: "尚未設定 pCloud 分享" });
-    let revoked = 0;
-    const failed: string[] = [];
-    for (const i of report!.items) {
-      if (i.pcloudLinkId === null) continue;
-      try {
-        await deps.share.revoke(Number(i.pcloudLinkId));
-        await prisma.reportItem.update({ where: { id: i.id }, data: { shareUrl: null, pcloudLinkId: null } });
-        revoked++;
-      } catch (e) {
-        failed.push(e instanceof Error ? e.message : String(e));
-      }
-    }
-    await prisma.auditLog.create({ data: { userId: who.userId, action: "report.unshare", entity: "Report", entityId: report!.id, detail: { revoked, failed: failed.length } } });
-    if (failed.length) return reply.code(502).send({ error: "unshare_partial", message: `已撤銷 ${revoked} 個，${failed.length} 個失敗，可再試一次`, revoked });
-    return { revoked };
+    if (report!.status === "PUBLISHING") return reply.code(409).send({ error: "publishing", message: "正在發佈中，請稍後再試" });
+    // Takes back the whole publish: links revoked, Notion page trashed, and the report is a draft again.
+    const taken = await teardown(report!);
+    await prisma.auditLog.create({
+      data: {
+        userId: who.userId,
+        action: "report.unshare",
+        entity: "Report",
+        entityId: report!.id,
+        detail: taken.ok ? { revoked: taken.revoked, notionTrashed: taken.trashed } : { revoked: taken.revoked, error: taken.message },
+      },
+    });
+    if (!taken.ok) return reply.code(taken.status).send({ error: "unshare_failed", message: taken.message, revoked: taken.revoked });
+    return { revoked: taken.revoked, notionTrashed: taken.trashed, status: "DRAFT" };
   });
 }

@@ -19,6 +19,8 @@ describe.skipIf(!up)("report", () => {
   let notionCalls: NotionRequest[];
   let linkCalls: string[];
   let failLinkFor: string | null;
+  let revokeCalls: number[];
+  let failRevoke: boolean;
   let sp: { deer: string; boar: string };
   const media: Record<string, string> = {};
 
@@ -38,7 +40,10 @@ describe.skipIf(!up)("report", () => {
       if (m.id === failLinkFor) throw new Error("pcloud down");
       return { linkId: linkCalls.length, url: `https://u.pcloud.link/${m.id}` };
     },
-    async revoke() {},
+    async revoke(linkId) {
+      if (failRevoke) throw new Error("pcloud down");
+      revokeCalls.push(linkId);
+    },
   };
 
   beforeAll(async () => {
@@ -58,6 +63,8 @@ describe.skipIf(!up)("report", () => {
     notionCalls = [];
     linkCalls = [];
     failLinkFor = null;
+    revokeCalls = [];
+    failRevoke = false;
     app = await build({ notion: fakeNotion(), share: fakeShare });
     c = { admin: await login(app, "admin@example.com"), editor: await login(app, "editor@example.com"), outsider: await login(app, "outsider@example.com") };
     const deer = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山羌" } });
@@ -91,6 +98,7 @@ describe.skipIf(!up)("report", () => {
     expect(res.statusCode).toBe(201);
     return res.json().id as string;
   };
+  const del = (id: string, cookie: string) => app.inject({ method: "DELETE", url: `/api/reports/${id}`, headers: { cookie } });
   const get = (id: string, cookie = c.editor) => app.inject({ method: "GET", url: `/api/reports/${id}`, headers: { cookie } });
 
   it("drafts the best 3 rated files per species and skips unrated ones", async () => {
@@ -214,11 +222,62 @@ describe.skipIf(!up)("report", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("revokes the links on unshare", async () => {
+  it("deletes a draft with its featured list; an outsider cannot", async () => {
+    const id = await draft();
+    expect((await del(id, c.outsider)).statusCode).toBe(404);
+    expect((await del(id, c.editor)).statusCode).toBe(200);
+    expect(await prisma.report.count({ where: { id } })).toBe(0);
+    expect(await prisma.reportItem.count({ where: { reportId: id } })).toBe(0);
+    expect((await get(id)).statusCode).toBe(404);
+    expect(await prisma.auditLog.count({ where: { action: "report.delete", entityId: id } })).toBe(1);
+    expect(notionCalls.filter((r) => r.method === "PATCH")).toHaveLength(0);
+  });
+
+  it("deleting a published report takes it back first: links revoked, Notion page trashed, ADMIN only", async () => {
+    const id = await draft();
+    await post(`/api/reports/${id}/publish`, c.admin);
+    expect((await del(id, c.editor)).statusCode).toBe(403);
+    expect(await prisma.report.count({ where: { id } })).toBe(1);
+    expect((await del(id, c.admin)).statusCode).toBe(200);
+    expect(revokeCalls).toHaveLength(4);
+    expect(notionCalls.find((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")?.json).toEqual({ in_trash: true });
+    expect(await prisma.report.count({ where: { id } })).toBe(0);
+  });
+
+  it("keeps the report when taking it back fails, so the delete can be retried", async () => {
+    const id = await draft();
+    await post(`/api/reports/${id}/publish`, c.admin);
+    failRevoke = true;
+    expect((await del(id, c.admin)).statusCode).toBe(502);
+    expect(await prisma.report.count({ where: { id } })).toBe(1);
+    expect(notionCalls.some((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")).toBe(false);
+    failRevoke = false;
+    expect((await del(id, c.admin)).statusCode).toBe(200);
+    expect(await prisma.report.count({ where: { id } })).toBe(0);
+  });
+
+  it("deletes a failed publish that already shared files, revoking them (ADMIN only)", async () => {
+    const id = await draft();
+    const order = (await prisma.reportItem.findMany({ where: { reportId: id }, orderBy: { sortOrder: "asc" } })).map((i) => i.mediaId);
+    failLinkFor = order[2]!;
+    await post(`/api/reports/${id}/publish`, c.admin);
+    expect((await prisma.report.findUniqueOrThrow({ where: { id } })).status).toBe("FAILED");
+    expect((await del(id, c.editor)).statusCode).toBe(403);
+    expect((await del(id, c.admin)).statusCode).toBe(200);
+    expect(revokeCalls).toHaveLength(2);
+    expect(await prisma.report.count({ where: { id } })).toBe(0);
+  });
+
+  it("unshare revokes the links, trashes the Notion page and returns a draft that can be published again", async () => {
     const id = await draft();
     await post(`/api/reports/${id}/publish`, c.admin);
     const res = await post(`/api/reports/${id}/unshare`, c.admin);
-    expect(res.json().revoked).toBe(4);
-    expect(await prisma.reportItem.count({ where: { reportId: id, shareUrl: { not: null } } })).toBe(0);
+    expect(res.json()).toMatchObject({ revoked: 4, notionTrashed: true, status: "DRAFT" });
+    expect(notionCalls.find((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")?.json).toEqual({ in_trash: true });
+    expect(await prisma.reportItem.count({ where: { reportId: id, OR: [{ shareUrl: { not: null } }, { notionUploadId: { not: null } }] } })).toBe(0);
+    expect((await get(id)).json()).toMatchObject({ status: "DRAFT", editable: true, notionUrl: null });
+    linkCalls = [];
+    expect((await post(`/api/reports/${id}/publish`, c.admin)).statusCode).toBe(200);
+    expect(linkCalls).toHaveLength(4); // a new publish starts over
   });
 });

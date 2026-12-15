@@ -74,8 +74,9 @@ export const reportsApi = {
   reportCandidates: (id: string) => request<{ candidates: ReportCandidate[] }>(`/api/reports/${id}/candidates`),
   updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI" }) =>
     request<{ ok: true }>(`/api/reports/${id}`, json("PATCH", patch)),
+  deleteReport: (id: string) => request<{ ok: true }>(`/api/reports/${id}`, json("DELETE")),
   setReportItems: (id: string, items: Array<{ mediaId: string; speciesId: string | null }>) =>
     request<{ count: number }>(`/api/reports/${id}/items`, json("PUT", { items })),
   publishReport: (id: string) => request<{ status: string; notionUrl: string }>(`/api/reports/${id}/publish`, json("POST")),
-  unshareReport: (id: string) => request<{ revoked: number }>(`/api/reports/${id}/unshare`, json("POST")),
+  unshareReport: (id: string) => request<{ revoked: number; notionTrashed: boolean; status: "DRAFT" }>(`/api/reports/${id}/unshare`, json("POST")),
 };

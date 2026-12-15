@@ -18,7 +18,8 @@ export interface NotionConfig {
   parentPageId: string;
 }
 
-const NOTION_VERSION = "2022-06-28";
+// 2026-03-11: `archived` became `in_trash`; the `after` parameter of append-children became `position` (we never pass it).
+const NOTION_VERSION = "2026-03-11";
 const MAX_ATTEMPTS = 4;
 
 export class NotionError extends Error {
@@ -97,5 +98,18 @@ export class NotionPublisher {
       await this.http({ method: "PATCH", path: `/v1/blocks/${page.id}/children`, json: { children: batch } });
     }
     return { id: page.id, url: page.url };
+  }
+
+  /**
+   * Moves a page to the Notion trash (restorable there for 30 days; the public API cannot delete for good).
+   * Idempotent: a page that is already gone or already in the trash counts as done.
+   */
+  async trashPage(pageId: string): Promise<void> {
+    try {
+      await this.http({ method: "PATCH", path: `/v1/pages/${pageId}`, json: { in_trash: true } });
+    } catch (e) {
+      if (e instanceof NotionError && (e.status === 404 || (e.status === 400 && /archived|trash/i.test(e.message)))) return;
+      throw e;
+    }
   }
 }

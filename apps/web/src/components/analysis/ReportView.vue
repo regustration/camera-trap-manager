@@ -207,16 +207,44 @@ async function publish() {
 }
 
 async function unshare() {
-  if (!report.value || !window.confirm("撤銷後，Notion 頁面上的「下載原始檔」連結會全部失效。確定嗎？")) return;
+  if (!report.value || !window.confirm("會撤銷所有 pCloud 分享連結，並把 Notion 上的頁面移到垃圾桶（Notion 垃圾桶可還原 30 天）。報告會退回草稿，可以再修改、重新發佈。確定嗎？")) return;
   const id = report.value.id;
   busy.value = true;
   error.value = notice.value = null;
   try {
     const r = await api.unshareReport(id);
     await open(id);
-    notice.value = `已撤銷 ${r.revoked} 個 pCloud 分享連結`;
+    notice.value = `已撤銷 ${r.revoked} 個 pCloud 分享連結${r.notionTrashed ? "、Notion 頁面已移到垃圾桶" : ""}，報告已退回草稿`;
   } catch (e) {
     fail(e);
+    await open(id); // part of it may have been done: show the real state, keep the message
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+// A draft can be deleted by an editor; anything that was published (or got part-way) needs an admin, because deleting
+// it first takes the pCloud links and the Notion page back.
+const deletable = (r: { status: string }) => r.status === "DRAFT" || (props.isAdmin && (r.status === "FAILED" || r.status === "PUBLISHED"));
+
+async function removeReport(id: string, name: string, status: string, fromEditor = false) {
+  const outside = status === "PUBLISHED" ? "\n\n這份報告已發佈：會先撤銷所有 pCloud 分享連結，並把 Notion 頁面移到垃圾桶（可在 Notion 垃圾桶還原 30 天）。" : "";
+  if (!window.confirm(`確定刪除「${name}」？\n報告內容與精選清單會一併刪除，無法復原（原始檔案不受影響）。${outside}`)) return;
+  busy.value = true;
+  error.value = notice.value = null;
+  try {
+    await api.deleteReport(id);
+    if (fromEditor) report.value = null;
+    await loadList();
+    notice.value = `已刪除「${name}」`;
+  } catch (e) {
+    fail(e);
+    // A published report may be part-way taken back (some links revoked): show the real state and keep the message.
+    const msg = error.value;
+    if (fromEditor) await open(id);
+    else await loadList();
+    error.value = msg;
   } finally {
     busy.value = false;
   }
@@ -280,13 +308,14 @@ onMounted(loadList);
           span.badge(:class="r.status") {{ STATUS[r.status] }}
           span.muted.small {{ day(r.createdAt) }}
           a(v-if="r.notionUrl" :href="r.notionUrl" target="_blank" rel="noopener noreferrer") Notion
+          button.link.danger(v-if="deletable(r)" :disabled="busy" @click="removeReport(r.id, r.title, r.status)") 刪除
     //- ===== editor =====
     template(v-else-if="report")
       p
         button.link(@click="back") ← 回到報告列表
         span.badge(:class="report.status") {{ STATUS[report.status] }}
       p.banner.error(v-if="report.error") {{ report.error }}
-      p.muted.small(v-if="!editable") 這份報告已{{ report.status === "PUBLISHING" ? "在發佈中" : "發佈" }}，內容不能再修改；要改請重新製作一份。
+      p.muted.small(v-if="!editable") 這份報告已{{ report.status === "PUBLISHING" ? "在發佈中" : "發佈" }}，內容不能再修改；要改請先在下方「撤銷分享並刪除 Notion 頁面」退回草稿。
       .card
         label.report__field
           | 標題
@@ -296,6 +325,7 @@ onMounted(loadList);
           textarea(v-model="body" rows="12" maxlength="20000" :disabled="!editable")
         button.primary(:disabled="!dirty || busy || !editable" @click="saveText") 儲存文字
         span.muted.small(v-if="dirty") 有未儲存的修改
+        button.danger(v-if="deletable(report) && report.status !== 'PUBLISHED'" :disabled="busy" @click="removeReport(report.id, report.title, report.status, true)") 刪除這份草稿
       h3 統計圖表
       fieldset.picker(v-if="editable")
         legend 顯示哪些圖表
@@ -365,7 +395,8 @@ onMounted(loadList);
             | 已發佈：
             a(:href="report.notionUrl ?? '#'" target="_blank" rel="noopener noreferrer") 開啟 Notion 頁面
             | 。 頁面預設只有你自己看得到，要讓別人看請在 Notion 用 Share → Publish。
-          button.danger(v-if="isAdmin" :disabled="busy" @click="unshare") 撤銷原始檔分享連結
+          button.danger(v-if="isAdmin" :disabled="busy" @click="unshare") 撤銷分享並刪除 Notion 頁面（退回草稿）
+          button.danger(v-if="isAdmin" :disabled="busy" @click="removeReport(report.id, report.title, report.status, true)") 刪除這份報告
         template(v-else)
           p.muted(v-if="!isAdmin") 發佈會公開分享原始檔，只有專案管理員能執行。
           p.muted(v-else-if="!report.notionReady || !report.shareReady") 尚未設定 Notion 或 pCloud 分享，目前只能編輯草稿。
