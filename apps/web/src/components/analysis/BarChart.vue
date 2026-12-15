@@ -9,9 +9,16 @@ const props = defineProps<{
   title: string;
   /** What one bar measures, for the tooltip and the table ("獨立偵測"). */
   unit: string;
-  bars: Array<{ label: string; value: number }>;
+  /** `tip` (optional) is the fuller name used in the tooltip, the table and the screen-reader text, e.g. "03:00–04:00". */
+  bars: Array<{ label: string; value: number; tip?: string }>;
   /** Show every n-th x label (the others stay readable through the tooltip). */
   labelEvery?: number;
+  /**
+   * Labels placed on the column EDGES instead of under each bar: `at` 0 is the left edge of the first bar and
+   * `bars.length` the right edge of the last. Use when a bar is a range (an hour) and the label is where it starts.
+   * When given, the per-bar labels are not drawn.
+   */
+  edgeTicks?: Array<{ at: number; text: string }>;
   /** Header for the first table column ("時段"). */
   labelHeader: string;
 }>();
@@ -83,14 +90,18 @@ const tipStyle = computed(() => {
               @focus="hover = i"
               @blur="hover = null"
               tabindex="0"
-              :aria-label="`${b.label}：${b.value} ${unit}`"
+              :aria-label="`${b.tip ?? b.label}：${b.value} ${unit}`"
             )
             path.bar(:d="path(i, b.value)" :class="{ on: hover === i }" pointer-events="none")
-            text.x(v-if="i % every === 0" :x="M.left + i * slot + slot / 2" :y="H - 8" text-anchor="middle") {{ b.label }}
+            text.x(v-if="!edgeTicks && i % every === 0" :x="M.left + i * slot + slot / 2" :y="H - 8" text-anchor="middle") {{ b.label }}
+        g(v-if="edgeTicks")
+          template(v-for="t in edgeTicks" :key="t.at")
+            line.tick(:x1="M.left + t.at * slot" :x2="M.left + t.at * slot" :y1="M.top + innerH" :y2="M.top + innerH + 4")
+            text.x(:x="M.left + t.at * slot" :y="H - 8" text-anchor="middle") {{ t.text }}
       .tip(v-if="hover !== null" :style="tipStyle" role="status")
         strong {{ bars[hover]!.value.toLocaleString("en-US") }}
-        |  {{ unit }} 
-        .muted {{ bars[hover]!.label }}
+        |  {{ unit }}
+        .muted {{ bars[hover]!.tip ?? bars[hover]!.label }}
       p.none.muted(v-if="total === 0") 這個期間沒有資料
     table(v-else)
       thead
@@ -99,7 +110,7 @@ const tipStyle = computed(() => {
           th.num {{ unit }}
       tbody
         tr(v-for="(b, i) in bars" :key="i")
-          td {{ b.label }}
+          td {{ b.tip ?? b.label }}
           td.num {{ b.value.toLocaleString("en-US") }}
 </template>
 
@@ -139,6 +150,10 @@ svg {
 .x {
   fill: var(--muted);
   font-size: 11px;
+}
+.tick {
+  stroke: var(--axis);
+  stroke-width: 1;
 }
 .bar {
   fill: var(--series-1);

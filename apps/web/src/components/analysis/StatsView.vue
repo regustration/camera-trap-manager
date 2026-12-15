@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
-import { hourLabel, monthLabel } from "@/lib/analysis/charts";
+import { HOUR_EDGE_TICKS, hourBars, monthLabel } from "@/lib/analysis/charts";
 import { formatInstant } from "@/lib/format";
 import { METRIC_TEXT, type Metric, abundance } from "@/lib/analysis/metric";
 import AccumulationChart from "./AccumulationChart.vue";
@@ -64,7 +64,7 @@ onBeforeUnmount(() => {
 const key = (s: { speciesId: string | null }) => s.speciesId ?? "__none__";
 const chosen = computed(() => stats.value?.species.find((s) => key(s) === picked.value) ?? null);
 const hourlyBars = computed(() =>
-  (chosen.value?.hourly ?? stats.value?.hourly ?? new Array<number>(24).fill(0)).map((v, h) => ({ label: `${hourLabel(h)}:00`, value: v })),
+  hourBars(chosen.value?.hourly ?? stats.value?.hourly ?? new Array<number>(24).fill(0)),
 );
 const monthlyBars = computed(() => (stats.value?.monthly ?? []).map((m) => ({ label: monthLabel(m.month), value: m.detections })));
 const maxRai = computed(() => Math.max(0, ...(stats.value?.species.map((s) => idx(s.detections, stats.value!.summary.cameraDays) ?? 0) ?? [])));
@@ -179,10 +179,10 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
           unit="獨立偵測"
           label-header="時段（當地時間）"
           :bars="hourlyBars"
-          :label-every="3"
+          :edge-ticks="HOUR_EDGE_TICKS"
         )
         BarChart(title="每月獨立偵測" unit="獨立偵測" label-header="月份" :bars="monthlyBars")
-      p.muted.small 活動時段用各布設自己的時區的當地時間。點上面的物種可以只看該物種，再點一次取消。
+      p.muted.small 活動時段用各布設自己的時區的當地時間；橫軸數字是該小時開始的時刻，每根長條是一整個小時（例如 03 到 04 之間那根是 03:00–03:59 的次數）。點上面的物種可以只看該物種，再點一次取消。
       h3 各布設
       .scroll
         table

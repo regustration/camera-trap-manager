@@ -1,44 +1,70 @@
 <script setup lang="ts">
 // Heatmap: when each species is active (rows = species, columns = local hour). Colour is scaled per species so a
 // rare species' pattern stays readable next to a common one (the same chart the report has).
-import { computed } from "vue";
+// The cells carry no numbers: point at one to read its count (mouse, or a tap on a touch screen).
+import { computed, shallowRef } from "vue";
 import type { ProjectStats } from "@/api";
+import { type HeatmapCell, type HeatmapRow, heatmapRows, hourLabel, hourRange } from "@/lib/analysis/charts";
 
 const props = defineProps<{ species: ProjectStats["species"]; limit?: number }>();
 
-const rows = computed(() =>
-  props.species
-    .filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0))
-    .slice(0, props.limit ?? 8)
-    .map((s) => {
-      const max = Math.max(...s.hourly);
-      return { key: s.speciesId ?? "__none__", name: s.name, peak: s.hourly.indexOf(max), cells: s.hourly.map((v) => ({ v, t: v / max })) };
-    }),
-);
-const hh = (h: number) => String(h).padStart(2, "0");
+const rows = computed(() => heatmapRows(props.species, props.limit));
+
+interface Hover {
+  row: HeatmapRow;
+  cell: HeatmapCell;
+  x: number;
+  y: number;
+}
+// shallow: the rows and cells are compared by identity to highlight the one under the pointer.
+const hover = shallowRef<Hover | null>(null);
+// An empty cell has nothing to tell: no tooltip, no outline.
+function point(e: PointerEvent, row: HeatmapRow, cell: HeatmapCell) {
+  hover.value = cell.count > 0 ? { row, cell, x: e.clientX, y: e.clientY } : null;
+}
+const percent = (share: number) => (share > 0 && share < 0.01 ? "<1" : String(Math.round(share * 100)));
+// Keep the tooltip inside the window: flip to the left of / above the pointer near the right and bottom edges.
+const tipStyle = computed(() => {
+  const h = hover.value;
+  if (!h) return undefined;
+  const flipX = h.x > window.innerWidth - 230;
+  const flipY = h.y > window.innerHeight - 90;
+  return { left: `${h.x}px`, top: `${h.y}px`, transform: `translate(${flipX ? "calc(-100% - 14px)" : "14px"}, ${flipY ? "calc(-100% - 14px)" : "14px"})` };
+});
 </script>
 
 <template lang="pug">
   figure.chart
     figcaption
       strong 各物種出沒時段
-      span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）
+      span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）；把滑鼠移到格子上可看次數
     p.none.muted(v-if="!rows.length") 這個條件下還沒有已標記的動物紀錄。
     .scroll(v-else)
-      .heatmap__grid
-        .corner 物種＼時段（當地時間，時）
-        .hour(v-for="h in 24" :key="h") {{ (h - 1) % 3 === 0 ? hh(h - 1) : "" }}
-        .peakh 高峰
+      .heatmap__grid(@pointerleave="hover = null")
+        .corner 物種＼時刻（當地時間，時）
+        //- Labels sit on the cell edges: "03" is the moment 03:00 starts, so the cell right of it is 03:00-04:00.
+        .hour(v-for="h in 24" :key="h")
+          span.tick(v-if="(h - 1) % 3 === 0") {{ hourLabel(h - 1) }}
+          span.tick.end(v-if="h === 24") 24
+        .totalh 總次數
         template(v-for="r in rows" :key="r.key")
-          .name(:title="r.name") {{ r.name }}
+          .name(:title="r.name" :class="{ on: hover?.row === r }") {{ r.name }}
           .cell(
-            v-for="(c, h) in r.cells"
-            :key="h"
-            :class="{ zero: c.v === 0, dark: c.t > 0.55 }"
-            :style="c.v ? { background: `color-mix(in srgb, var(--chart) ${Math.round(12 + c.t * 88)}%, transparent)` } : undefined"
-            :title="`${r.name} ${hh(h)}:00　${c.v} 次獨立偵測`"
-          ) {{ c.v || "" }}
-          .peakv {{ hh(r.peak) }} 時
+            v-for="c in r.cells"
+            :key="c.hour"
+            role="img"
+            :aria-label="`${r.name} ${hourRange(c.hour)}：${c.count} 次獨立偵測`"
+            :class="{ zero: c.count === 0, on: hover?.cell === c }"
+            :style="c.count ? { background: `color-mix(in srgb, var(--chart) ${Math.round(12 + c.t * 88)}%, transparent)` } : undefined"
+            @pointerenter="point($event, r, c)"
+            @pointermove="point($event, r, c)"
+          )
+          .totalv {{ r.total.toLocaleString("en-US") }} 次
+    Teleport(to="body")
+      .heat-tip(v-if="hover" :style="tipStyle" role="status")
+        strong {{ hover.row.name }}
+        span.when {{ hourRange(hover.cell.hour) }}
+        span {{ hover.cell.count }} 次獨立偵測（佔該物種的 {{ percent(hover.cell.share) }}%）
 </template>
 
 <style scoped>
@@ -59,17 +85,18 @@ figcaption {
 }
 .scroll {
   overflow-x: auto;
+  padding-top: 4px;
 }
 .heatmap__grid {
   display: grid;
-  grid-template-columns: 9rem repeat(24, minmax(22px, 1fr)) 4.5rem;
+  grid-template-columns: 9rem repeat(24, minmax(22px, 1fr)) 5.5rem;
   gap: 2px;
-  min-width: 760px;
+  min-width: 780px;
   align-items: center;
 }
 .corner,
 .hour,
-.peakh {
+.totalh {
   font-size: 0.72rem;
   color: var(--muted);
   text-align: center;
@@ -77,6 +104,31 @@ figcaption {
 .corner {
   text-align: right;
   padding-right: 8px;
+}
+.hour {
+  position: relative;
+  height: 1.2rem;
+}
+.tick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+}
+.tick.end {
+  left: auto;
+  right: 0;
+  transform: translateX(50%);
+}
+.tick::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: 4px;
+  width: 1px;
+  background: var(--muted);
 }
 .name {
   text-align: right;
@@ -86,25 +138,52 @@ figcaption {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.name.on {
+  font-weight: 600;
+}
 .cell {
   height: 26px;
   border-radius: 3px;
-  display: grid;
-  place-items: center;
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
+  cursor: default;
 }
 .cell.zero {
   background: var(--line);
   opacity: 0.5;
 }
-.cell.dark {
-  color: #fff;
+.cell.on {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+  position: relative;
 }
-.peakv {
+.totalv {
   font-size: 0.82rem;
   font-weight: 600;
   color: #c9741a;
   padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+</style>
+
+<style>
+/* Teleported to <body>, so it cannot be scoped. */
+.heat-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+.heat-tip .when {
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
 }
 </style>
