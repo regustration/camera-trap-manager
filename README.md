@@ -336,6 +336,7 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 | [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計、待辦清單（2026-12-02 方向已修訂：公開平台改走 R2，rclone 掛載降為備案） |
 | [docs/inbox-design.md](docs/inbox-design.md) | 收件匣匯入的設計與實作時的調整 |
 | [docs/backup.md](docs/backup.md) | 資料庫與關鍵影片備份 |
+| [docs/lan-serve.md](docs/lan-serve.md) | 暫時對區網開放（`pnpm serve:lan`）：啟動步驟、防火牆、帳號、worker、風險與疑難排解 |
 | [docs/sample-analysis.md](docs/sample-analysis.md) | 樣本影片分析（為什麼時間要當牆上時鐘、為什麼要做瀏覽版） |
 | [docs/pcloud-setup.md](docs/pcloud-setup.md) | pCloud API（OAuth App）申請記錄；**目前不使用**，檔案走 pCloud Drive |
 | [data/taxa/README.md](data/taxa/README.md) | 物種參考名錄的出處與授權 |
