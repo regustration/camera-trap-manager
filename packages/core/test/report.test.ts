@@ -65,6 +65,23 @@ describe("report charts", () => {
     expect(REPORT_CHART_KEYS).toContain("speciesTable");
   });
 
+  it("hourly heatmap: total count per species instead of a peak, no numbers in the cells, ticks on cell edges", async () => {
+    const { hourlyChartSvg } = await import("../src/report-charts.ts");
+    const empty = computeStats({ deployments: [], events: [], species: new Map() });
+    const hourly = new Array<number>(24).fill(0);
+    hourly[3] = 9;
+    hourly[23] = 4;
+    hourly[10] = 1;
+    const sp = (name: string, h: number[]) => ({ speciesId: name, name, scientificName: null, events: 1, detections: 1, individuals: 1, deployments: 1, firstSeen: new Date(), lastSeen: new Date(), rai: 1, hourly: h });
+    const svg = hourlyChartSvg({ ...empty, species: [sp("A", hourly)] } as never);
+    expect(svg).toContain(">14</tspan> 次"); // 9 + 4 + 1
+    expect(svg).not.toContain("高峰");
+    // no count is written inside a cell: those texts used to be 10.5px
+    expect(svg).not.toContain('font-size="10.5"');
+    // ticks 00, 03 … 24: the closing 24 sits on the right edge
+    for (const t of ["00", "03", "21", "24"]) expect(svg).toContain(`>${t}</text>`);
+  });
+
   it("renders valid-looking SVG for empty and filled stats, escaping names", async () => {
     const { reportCharts, speciesChartSvg } = await import("../src/report-charts.ts");
     const empty = computeStats({ deployments: [], events: [], species: new Map() });

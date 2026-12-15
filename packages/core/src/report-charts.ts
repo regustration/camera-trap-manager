@@ -188,20 +188,25 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
   const rows = stats.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)).slice(0, limit);
   if (!rows.length) return empty("hourly", title, sub, "尚無偵測資料");
   const left = 150;
-  const right = 84;
+  const right = 96;
   const top = 96;
   const rowH = 30;
   const cw = (W - left - right) / 24;
   const plotBottom = top + rows.length * rowH;
   const h = plotBottom + 40 + 30 + 28;
   let body = "";
-  for (let i = 0; i < 24; i += 3) {
-    body += `<text x="${num(left + cw * i + cw / 2)}" y="${top - 8}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
+  // Labels sit on the cell EDGES (the clock time the hour starts), with a tick: "03" is the line between 02:59 and 03:00,
+  // so the cell right of it is 03:00-04:00. A label centred on the cell would read like the middle of the hour.
+  for (let i = 0; i <= 24; i += 3) {
+    const x = num(left + cw * i);
+    body +=
+      `<line x1="${x}" x2="${x}" y1="${top - 5}" y2="${top}" stroke="${AXIS}"/>` +
+      `<text x="${x}" y="${top - 9}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
   }
   rows.forEach((r, ri) => {
     const y = top + ri * rowH;
     const max = Math.max(...r.hourly);
-    const peak = r.hourly.indexOf(max);
+    const total = r.hourly.reduce((a, b) => a + b, 0);
     body += `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>`;
     r.hourly.forEach((v, i) => {
       const x = left + cw * i;
@@ -209,13 +214,13 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
       const t = v / max;
       const fill = v === 0 ? "#f1f4f6" : `rgb(${Math.round(222 - t * 180)},${Math.round(240 - t * 128)},${Math.round(230 - t * 148)})`;
       body += `<rect x="${num(x + 1)}" y="${y + 2}" width="${num(cw - 2)}" height="${rowH - 4}" rx="3" fill="${fill}"/>`;
-      if (v > 0) body += `<text x="${num(x + cw / 2)}" y="${y + 19}" font-size="10.5" text-anchor="middle" fill="${t > 0.55 ? "#ffffff" : INK}">${v}</text>`;
     });
-    body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">高峰 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${String(peak).padStart(2, "0")} 時</tspan></text>`;
+    // Shades show when; the total says how much data the pattern rests on.
+    body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${total}</tspan> 次</text>`;
   });
   body += `<line x1="${left}" x2="${left}" y1="${top}" y2="${plotBottom}" stroke="${AXIS}"/>`;
-  body += xTitle(left + (cw * 24) / 2, plotBottom + 24, "一天中的時段（時，當地時間 0–23）") + yTitle(18, top + (rows.length * rowH) / 2, "物種");
-  return frame("hourly", h, title, sub, body, `${rule(stats)}；格內數字為次數，顏色深淺以各物種自己的最大值為準`);
+  body += xTitle(left + (cw * 24) / 2, plotBottom + 24, "一天中的時刻（時，當地時間）") + yTitle(18, top + (rows.length * rowH) / 2, "物種");
+  return frame("hourly", h, title, sub, body, `${rule(stats)}；右側為各物種的獨立偵測總次數，顏色深淺以各物種自己的最大值為準`);
 }
 
 const SERIES = ["#2f7d5b", "#e08a2b", "#3b6fb6", "#8a5bb5", "#c4475a"];
