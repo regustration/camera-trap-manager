@@ -108,12 +108,16 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
    │
    ▼ 讀者開 Notion 頁面 → 看縮圖與圖表 → 點「下載原始檔」從 pCloud 下載
 
-撤銷：POST /api/reports/:id/unshare → 刪除 pCloud 公開連結（Notion 頁面上的連結變成死連結）
+撤銷：POST /api/reports/:id/unshare（管理員）→ 刪除 pCloud 公開連結 → Notion 頁面移到垃圾桶
+      → 清掉 shareUrl／pcloudLinkId／notionUploadId 與 notionUrl，狀態退回 DRAFT（可再編輯、重新發佈）
+      任一步失敗 → 狀態不變、回 502，已完成的步驟不重做，可再按一次
+刪除：DELETE /api/reports/:id → 草稿（無連結、無 Notion 頁面）編輯者可刪；
+      已發佈或發佈到一半失敗而留下東西的報告，管理員先做上面的撤銷，成功才刪除；PUBLISHING 回 409
 ```
 
 - 影片**不放進 Notion 頁面播放**，只放縮圖與下載連結；Notion 只存小檔。
 - 路由只在本機註冊：`PUBLIC_MODE=true` 時不存在（404），且每個請求都檢查來自本機位址。發佈需要專案管理員，因為會公開分享原始檔。
-- pCloud 公開連結的流量算在使用者的 pCloud 帳號；pCloud API 審核已通過。**應用程式設成「Specific folder only」，token 只看得到沙盒資料夾 `P:\Applications\camera-trap-manager\`，所以 `STORAGE_DIR` 必須放在它裡面（2026-12-10 已從 `P:\CameraTrapStorage\storage` 搬入），`PCLOUD_STORAGE_PATH=/storage`。** 收件匣不需要搬，留在沙盒外，token 碰不到尚未入庫的檔案。token 用 `pnpm p0:pcloud auth` 取得。2026-12-10 已用真實 Notion／pCloud 帳號實測發佈（使用者確認），連結建立與撤銷也單獨測過。
+- pCloud 公開連結的流量算在使用者的 pCloud 帳號；pCloud API 審核已通過。**應用程式設成「Specific folder only」，token 只看得到沙盒資料夾 `P:\Applications\camera-trap-manager\`，所以 `STORAGE_DIR` 必須放在它裡面（2026-12-10 已從 `P:\CameraTrapStorage\storage` 搬入），`PCLOUD_STORAGE_PATH=/storage`。** 收件匣不需要搬，留在沙盒外，token 碰不到尚未入庫的檔案。token 用 `pnpm p0:pcloud auth` 取得。2026-12-10 已用真實 Notion／pCloud 帳號實測發佈（使用者確認），連結建立與撤銷也單獨測過。**2026-12-16 變更（尚未用真實帳號驗證）**：Notion API 版本從 `2022-06-28` 升到 `2026-03-11`（垃圾桶請求改用 `in_trash`），並新增「撤銷時一併把 Notion 頁面移到垃圾桶」與「刪除報告」；這幾項只用模擬的 Notion／pCloud 測過，要在真實帳號走一次發佈、撤銷、再發佈、刪除。
 
 <details><summary>原規劃（已不採用）：自架 /s/:token 報告頁與 R2 簽章影片</summary>
 

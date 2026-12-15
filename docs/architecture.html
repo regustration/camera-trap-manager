@@ -471,10 +471,10 @@
           <text class="lb" x="460" y="510" text-anchor="middle">在 Notion 手動 Share → Publish（API 做不到）</text>
           <line class="e" x1="87" y1="548" x2="583" y2="548" marker-end="url(#a4k)"/>
           <text class="lb" x="335" y="542" text-anchor="middle">讀者點「下載原始檔」</text>
-          <text class="d" x="10" y="580">撤銷：管理員按「撤銷原始檔分享連結」，pCloud 連結立即失效；Notion 頁面上的下載連結會變成死連結。</text>
+          <text class="d" x="10" y="580">撤銷：管理員按「撤銷分享並刪除 Notion 頁面」，pCloud 連結失效、Notion 頁面進垃圾桶、報告退回草稿。</text>
         </svg>
       </div>
-      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。Notion 只存縮圖與圖表這類小檔，不存影片。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>NOTION_TOKEN</code>、<code>NOTION_PARENT_PAGE_ID</code>、<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 都要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-10 已用真實 Notion 與 pCloud 帳號實測發佈。</figcaption>
+      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。Notion 只存縮圖與圖表這類小檔，不存影片。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>NOTION_TOKEN</code>、<code>NOTION_PARENT_PAGE_ID</code>、<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 都要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-10 已用真實 Notion 與 pCloud 帳號實測發佈。2026-12-16 起：撤銷會一併把 Notion 頁面移到垃圾桶並讓報告退回草稿，報告可以刪除（已發佈的要管理員，會先撤銷），Notion API 版本升到 2026-03-11；這幾項尚未用真實帳號驗證。</figcaption>
     </figure>
 
     <h3>4b. 標記時播放（規劃）</h3>
@@ -525,7 +525,7 @@
     </ul>
   </section>
 
-  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
+  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10；2026-12-16 更新撤銷與刪除）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
 </main>
 </body>
 </html>

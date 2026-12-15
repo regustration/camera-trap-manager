@@ -100,9 +100,12 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 2. **編輯**：可改標題與文字、移除精選、按「加入其他已評星的檔案」從候選清單加入。
 3. **發佈**（專案管理員）：「確認內容並發佈…」會先跳出視窗，列出將被公開下載的檔案與總大小，按「確定發佈」後依序：對精選的**原始檔**建立 pCloud 公開連結 → 上傳縮圖與圖表（SVG）到 Notion → 建立 Notion 頁面。失敗可重試，已完成的步驟不會重做。
 4. **公開給讀者**：Notion API 不能發佈頁面，要在 Notion 自己按 Share → Publish 一次。頁面只有縮圖與下載連結，不內嵌影片。
-5. **撤銷**：「撤銷原始檔分享連結」會刪除 pCloud 公開連結，Notion 頁面上的連結就失效。
+5. **撤銷**（專案管理員）：「撤銷分享並刪除 Notion 頁面（退回草稿）」會依序刪除 pCloud 公開連結、把 Notion 頁面移到垃圾桶（Notion 垃圾桶可還原 30 天；公開 API 無法永久刪除），報告退回草稿，可再編輯、重新發佈（重新發佈會從頭建立連結與頁面）。某一步失敗時報告維持原狀，再按一次就從失敗處繼續。
+6. **刪除**：草稿（編輯者以上）可在歷史報告列表或編輯頁刪除，連同精選清單一起刪，不影響原始檔案。已發佈、或發佈到一半失敗而留下連結或 Notion 頁面的報告，只有專案管理員能刪，會先做上一步的撤銷，成功後才刪除。發佈中的報告不能刪。
 
 **設定**（`.env`，範例見 `.env.example`）：`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID`（內部整合要邀請進父頁面）、`PCLOUD_ACCESS_TOKEN`（`pnpm p0:pcloud auth` 取得）、`PCLOUD_STORAGE_PATH`。pCloud 應用程式若是「Specific folder only」，`STORAGE_DIR` 必須放在它的沙盒資料夾內（`P:\Applications\<應用程式名稱>\storage`，`PCLOUD_STORAGE_PATH=/storage`）。沒設齊時草稿照常可用，只有發佈不能按。
+
+**Notion API 版本**：程式固定送 `Notion-Version: 2026-03-11`（`packages/services/src/notion.ts`）。這一版起「移到垃圾桶」用 `in_trash`，不再是 `archived`；升級到更新的版本前請先讀官方升級指南。
 
 **費用與限制**：Notion API 本身免費；免費方案有檔案與區塊總數上限，請看 Notion 官方說明。pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。
 
