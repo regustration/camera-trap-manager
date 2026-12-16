@@ -1329,6 +1329,7 @@ h1 {
   /* as tall as the visible content area: fitListColumn() sets --list-h from where the column is now to the bottom of the window */
   height: var(--list-h, calc(100vh - 16px));
   overflow-y: auto; /* the list scrolls by itself, so the open event stays in view */
+  scrollbar-gutter: stable; /* its scrollbar appearing (fewer / more events) must not shift the cards */
   /* the scroll container clips anything outside it: leave room for the 2px active/picked ring on the left and top */
   padding: 0 4px 0 3px;
 }
