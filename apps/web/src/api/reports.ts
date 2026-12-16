@@ -86,6 +86,9 @@ export const reportsApi = {
   reportCandidates: (id: string) => request<{ candidates: ReportCandidate[] }>(`/api/reports/${id}/candidates`),
   updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI" }) =>
     request<{ ok: true }>(`/api/reports/${id}`, json("PATCH", patch)),
+  /** Re-run the statistics with the latest data; the text is kept unless regenerateText. */
+  refreshReport: (id: string, regenerateText = false) =>
+    request<{ ok: true }>(`/api/reports/${id}/refresh`, json("POST", { regenerateText })),
   deleteReport: (id: string) => request<{ ok: true }>(`/api/reports/${id}`, json("DELETE")),
   setReportItems: (id: string, items: Array<{ mediaId: string; speciesId: string | null }>) =>
     request<{ count: number }>(`/api/reports/${id}/items`, json("PUT", { items })),

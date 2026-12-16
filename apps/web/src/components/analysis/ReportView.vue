@@ -5,6 +5,8 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ApiError, api, type ReportCandidate, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
 import { formatBytes } from "@/lib/format";
 import StarRating from "@/components/shared/StarRating.vue";
+import { askConfirm } from "@/lib/confirm";
+import { toast } from "@/lib/toast";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
 
 const props = defineProps<{ projectId: string; isAdmin: boolean }>();
@@ -19,7 +21,6 @@ const showCandidates = ref(false);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref<string | null>(null);
-const notice = ref<string | null>(null);
 const localOnly = ref(false);
 const confirming = ref(false);
 const catalog = ref<ReportChartOption[]>([]);
@@ -70,7 +71,7 @@ async function loadList() {
 
 async function open(id: string) {
   loading.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   showCandidates.value = confirming.value = false;
   try {
     const r = await api.report(id);
@@ -109,12 +110,12 @@ async function create() {
 async function saveText() {
   if (!report.value) return;
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     await api.updateReport(report.value.id, { title: title.value.trim(), bodyText: body.value });
     report.value.title = title.value.trim();
     report.value.bodyText = body.value;
-    notice.value = "已儲存";
+    toast("已儲存");
     await loadList();
   } catch (e) {
     fail(e);
@@ -126,14 +127,50 @@ async function saveText() {
 async function changeMetric(metric: "RAI" | "OI") {
   if (!report.value || !editable.value || metric === report.value.metric) return;
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     await api.updateReport(report.value.id, { metric });
     const r = await api.report(report.value.id);
     report.value.metric = r.metric;
     report.value.charts = r.charts;
     report.value.speciesTable = r.speciesTable;
-    notice.value = "圖表已改用 " + metric + "；上面的報告文字是建立時產生的，不會跟著變，必要時請自行修改。";
+    toast("圖表已改用 " + metric + "；上面的報告文字是建立時產生的，不會跟著變，必要時請自行修改。");
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+const regenText = ref(false);
+/** Re-run the statistics with today's data; the featured files and (by default) the text stay as they are. */
+async function refreshStats() {
+  if (!report.value || !editable.value) return;
+  if (regenText.value) {
+    const ok = await askConfirm({
+      title: "重新產生報告文字？",
+      message: ["會用最新統計重新產生報告文字，你目前在文字裡的修改會被覆蓋。"],
+      confirmLabel: "重算並覆蓋文字",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  const withText = regenText.value;
+  busy.value = true;
+  error.value = null;
+  try {
+    await api.refreshReport(report.value.id, withText);
+    const r = await api.report(report.value.id);
+    report.value.summary = r.summary;
+    report.value.charts = r.charts;
+    report.value.speciesTable = r.speciesTable;
+    if (withText) {
+      report.value.bodyText = r.bodyText;
+      body.value = r.bodyText;
+    }
+    toast(withText
+      ? "統計已用最新資料重算，報告文字也已重新產生。"
+      : "統計已用最新資料重算；報告文字沒有變，必要時請自行修改或勾選「同時重新產生文字」。");
   } catch (e) {
     fail(e);
   } finally {
@@ -145,7 +182,7 @@ async function toggleChart(key: string) {
   if (!report.value || !editable.value) return;
   const on = report.value.chartKeys.includes(key);
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     await api.updateReport(report.value.id, { charts: on ? report.value.chartKeys.filter((k) => k !== key) : [...report.value.chartKeys, key] });
     const r = await api.report(report.value.id);
@@ -193,11 +230,11 @@ async function publish() {
   if (!report.value) return;
   const id = report.value.id;
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     await api.publishReport(id);
     await open(id);
-    notice.value = "已發佈到 Notion。請開啟頁面，用 Share → Publish 決定誰能看。";
+    toast("已發佈到 Notion。請開啟頁面，用 Share → Publish 決定誰能看。");
     await loadList();
   } catch (e) {
     fail(e);
@@ -210,14 +247,21 @@ async function publish() {
 }
 
 async function unshare() {
-  if (!report.value || !window.confirm("會撤銷所有 pCloud 分享連結，並把 Notion 上的頁面移到垃圾桶（Notion 垃圾桶可還原 30 天）。報告會退回草稿，可以再修改、重新發佈。確定嗎？")) return;
+  if (!report.value) return;
+  const ok = await askConfirm({
+    title: "撤銷分享並退回草稿？",
+    message: ["會撤銷所有 pCloud 分享連結，並把 Notion 上的頁面移到垃圾桶（Notion 垃圾桶可還原 30 天）。", "報告會退回草稿，可以再修改、重新發佈。"],
+    confirmLabel: "撤銷並退回草稿",
+    danger: true,
+  });
+  if (!ok) return;
   const id = report.value.id;
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     const r = await api.unshareReport(id);
     await open(id);
-    notice.value = `已撤銷 ${r.revoked} 個 pCloud 分享連結${r.notionTrashed ? "、Notion 頁面已移到垃圾桶" : ""}，報告已退回草稿`;
+    toast(`已撤銷 ${r.revoked} 個 pCloud 分享連結${r.notionTrashed ? "、Notion 頁面已移到垃圾桶" : ""}，報告已退回草稿`);
   } catch (e) {
     fail(e);
     await open(id); // part of it may have been done: show the real state, keep the message
@@ -232,15 +276,16 @@ async function unshare() {
 const deletable = (r: { status: string }) => r.status === "DRAFT" || (props.isAdmin && (r.status === "FAILED" || r.status === "PUBLISHED"));
 
 async function removeReport(id: string, name: string, status: string, fromEditor = false) {
-  const outside = status === "PUBLISHED" ? "\n\n這份報告已發佈：會先撤銷所有 pCloud 分享連結，並把 Notion 頁面移到垃圾桶（可在 Notion 垃圾桶還原 30 天）。" : "";
-  if (!window.confirm(`確定刪除「${name}」？\n報告內容與精選清單會一併刪除，無法復原（原始檔案不受影響）。${outside}`)) return;
+  const message = ["報告內容與精選清單會一併刪除，無法復原（原始檔案不受影響）。"];
+  if (status === "PUBLISHED") message.push("這份報告已發佈：會先撤銷所有 pCloud 分享連結，並把 Notion 頁面移到垃圾桶（可在 Notion 垃圾桶還原 30 天）。");
+  if (!(await askConfirm({ title: `確定刪除「${name}」？`, message, confirmLabel: "刪除", danger: true }))) return;
   busy.value = true;
-  error.value = notice.value = null;
+  error.value = null;
   try {
     await api.deleteReport(id);
     if (fromEditor) report.value = null;
     await loadList();
-    notice.value = `已刪除「${name}」`;
+    toast(`已刪除「${name}」`);
   } catch (e) {
     fail(e);
     // A published report may be part-way taken back (some links revoked): show the real state and keep the message.
@@ -255,7 +300,7 @@ async function removeReport(id: string, name: string, status: string, fromEditor
 
 const back = () => {
   report.value = null;
-  error.value = notice.value = null;
+  error.value = null;
   void loadList();
 };
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
@@ -267,7 +312,6 @@ onMounted(loadList);
   section.report
     p.banner(v-if="localOnly" role="status") 「製作報告」只在本機提供，這台伺服器沒有開啟這個功能。
     p.banner.error(v-if="error" role="alert") {{ error }}
-    p.banner(v-if="notice" role="status") {{ notice }}
     //- ===== list + new =====
     template(v-if="!report && !localOnly")
       .card
@@ -344,6 +388,12 @@ onMounted(loadList);
             option(value="RAI") RAI（次 / 100 台日）
             option(value="OI") OI 出現指數（次 / 1000 工作小時）
         span.muted.small(:title="'獨立偵測間隔在建立報告時決定'")  獨立偵測間隔 {{ report.independenceMin }} 分鐘（建立時決定）
+      p(v-if="editable")
+        button(:disabled="busy || dirty" :title="dirty ? '請先儲存文字' : ''" @click="refreshStats") 用最新資料重算統計
+        label.report__field--inline.regen
+          input(v-model="regenText" type="checkbox" :disabled="busy")
+          | 同時重新產生報告文字（覆蓋目前文字）
+        span.muted.small 圖表與統計表是建立時的快照，之後新增或修改的標記不會自動納入；精選影像不受影響。
       p.muted(v-if="!report.charts.length && !report.speciesTable.length") 沒有選取任何圖表。
       .charts
         //- the same SVG that is uploaded to Notion; built by our own code from numbers, names are escaped there

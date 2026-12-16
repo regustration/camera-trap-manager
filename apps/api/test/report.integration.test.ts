@@ -148,6 +148,32 @@ describe.skipIf(!up)("report", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("re-runs the statistics on demand, keeping the edited text unless a new one is asked for", async () => {
+    const id = await draft();
+    await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { bodyText: "我的內文" } });
+    const before = (await get(id)).json();
+    // data that arrives after the draft was made: a new tagged event
+    const at = new Date("2026-07-23T10:00:00Z");
+    const ev = await prisma.event.create({ data: { deploymentId: w.depA.id, startAt: at, endAt: new Date(at.getTime() + 60_000) } });
+    await prisma.media.create({
+      data: { ...plainMedia(w.depA.id, { sha256: "sha-late", pcloudPath: "originals/late.mov" }), originalFilename: "late.mov", takenAt: at, cameraTimeRaw: at, eventId: ev.id },
+    });
+    await prisma.observation.create({ data: { eventId: ev.id, speciesId: sp.boar, observationType: "animal" } });
+    expect((await get(id)).json().summary).toEqual(before.summary); // a snapshot: nothing moved yet
+
+    expect((await post(`/api/reports/${id}/refresh`, c.editor, {})).statusCode).toBe(200);
+    const kept = (await get(id)).json();
+    expect(kept.summary).not.toEqual(before.summary);
+    expect(kept.bodyText).toBe("我的內文");
+    expect(kept.independenceMin).toBe(before.independenceMin);
+    expect(kept.items).toHaveLength(before.items.length);
+
+    expect((await post(`/api/reports/${id}/refresh`, c.editor, { regenerateText: true })).statusCode).toBe(200);
+    expect((await get(id)).json().bodyText).toContain("Project A");
+
+    expect((await post(`/api/reports/${id}/refresh`, c.outsider, {})).statusCode).toBeGreaterThanOrEqual(403);
+  });
+
   it("lets an editor change the text and the featured list, but only with this project's files", async () => {
     const id = await draft();
     const patch = await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { bodyText: "我的內文" } });

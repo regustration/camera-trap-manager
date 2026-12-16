@@ -292,6 +292,36 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return { ok: true };
   });
 
+  // Re-run the statistics with today's data (same period and independence gap) and replace the snapshot. The text the
+  // person wrote is kept unless they ask for a fresh one; the featured files are not touched.
+  app.post<{ Params: { id: string } }>("/api/reports/:id/refresh", async (req, reply) => {
+    if (!local(req, reply)) return reply;
+    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
+    const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
+    if (!who) return reply;
+    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再重算" });
+    const parsed = z.object({ regenerateText: z.boolean().optional() }).safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "欄位不正確" });
+    const old = report!.snapshot as unknown as ProjectStats;
+    const stats = await loadProjectStats(prisma, report!.projectId, {
+      from: report!.periodFrom ?? undefined,
+      to: report!.periodTo ?? undefined,
+      gap: old.independenceMin,
+    });
+    const project = await prisma.project.findUnique({ where: { id: report!.projectId }, select: { name: true } });
+    await prisma.report.update({
+      where: { id: report!.id },
+      data: {
+        snapshot: JSON.parse(JSON.stringify(stats)) as Prisma.InputJsonValue,
+        ...(parsed.data.regenerateText ? { bodyText: buildReportText(stats, project?.name ?? "專案", report!.metric as AbundanceMetric) } : {}),
+      },
+    });
+    await prisma.auditLog.create({
+      data: { userId: who.userId, action: "report.refresh", entity: "Report", entityId: report!.id, detail: { regenerateText: !!parsed.data.regenerateText } },
+    });
+    return { ok: true };
+  });
+
   type LoadedReport = NonNullable<Awaited<ReturnType<typeof loadReport>>>;
   /** Anything this report put outside the database: public pCloud links or a Notion page. */
   const hasRemnants = (r: LoadedReport) => !!r.notionPageId || r.items.some((i) => i.pcloudLinkId !== null || !!i.shareUrl);
