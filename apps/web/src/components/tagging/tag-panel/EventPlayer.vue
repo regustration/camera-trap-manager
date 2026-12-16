@@ -13,7 +13,10 @@ const props = defineProps<{
   event: EventRow;
   /** The event the panel will move to after this one: its first clip is fetched in the background. */
   nextEvent?: EventRow | null;
+  /** The parent moves between files itself (previous / next in a list): the buttons ask it through `move`. */
+  external?: boolean;
 }>();
+const emit = defineEmits<{ move: [direction: -1 | 1] }>();
 /** The index of the clip on screen. */
 const clip = defineModel<number>("clip", { default: 0 });
 
@@ -208,6 +211,7 @@ watch(clip, () =>
   }),
 );
 function moveClip(direction: -1 | 1) {
+  if (props.external) return emit("move", direction);
   const n = clips.value.length;
   if (n > 1) clip.value = direction === 1 ? nextClip(clip.value, n) : prevClip(clip.value, n);
 }
@@ -290,7 +294,7 @@ defineExpose({
           :want-original="wantOriginal"
           :source-label="sourceLabel"
           :snap-mode="snapMode"
-          :can-clip="clips.length > 1"
+          :can-clip="external || clips.length > 1"
           @rate="setRate"
           @original="setOriginal"
           @fullscreen="toggleFullscreen"

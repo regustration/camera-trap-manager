@@ -164,21 +164,30 @@ const observationsByMedia = computed(() => {
   for (const e of events.value) for (const m of e.media) map.set(m.id, e.observations);
   return map;
 });
-/** What the video dialog can edit for the file on screen: stars, note and the event's backup mark. Null = nothing to edit
- *  (a search hit from another deployment, or a file that is in no event). */
-const playingTools = computed(() => {
+/** The event of the file on screen, so the video dialog can use the tagging player and its stars / note / backup tools.
+ *  Null = plain playback (a search hit from another deployment, or a file that is in no event). */
+const playingEvent = computed(() => {
   const id = playing.value?.id;
-  if (!id) return null;
-  for (const e of events.value) {
-    const clip = e.media.find((m) => m.id === id);
-    if (clip) {
-      const row = media.value.find((m) => m.id === id);
-      const locked = !!(row?.batchId && lockedIds.value.has(row.batchId));
-      return { eventId: e.id, rating: clip.rating, note: clip.note, keepBackup: e.keepBackup, readonly: !canEdit.value || locked };
-    }
-  }
-  return null;
+  return id ? (events.value.find((e) => e.media.some((m) => m.id === id)) ?? null) : null;
 });
+/** The row shown as selected: the file being played, and for a moment after the dialog closes. */
+const HIGHLIGHT_LINGER_MS = 800;
+const highlightId = ref<string | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => playing.value?.id ?? null,
+  (id) => {
+    clearTimeout(highlightTimer);
+    if (id) highlightId.value = id; // also when stepping to the previous / next file
+    else highlightTimer = setTimeout(() => (highlightId.value = null), HIGHLIGHT_LINGER_MS);
+  },
+);
+onBeforeUnmount(() => clearTimeout(highlightTimer));
+/** Previous / next in the video dialog follow the files list as it is on screen (filters included). */
+const playingList = computed(() => (view.value === "files" ? rows.value : undefined));
+const playingReadonly = computed(
+  () => !canEdit.value || !!(playingEvent.value?.batchId && lockedIds.value.has(playingEvent.value.batchId)),
+);
 /** After the dialog saved something: refresh the lists without the loading state, so the dialog stays as it is. */
 async function refreshQuiet() {
   try {
@@ -993,6 +1002,8 @@ function openDeployment(id: string) {
                         option(value="none") 未評星
                 MediaTable(
                   :observations-by-media="observationsByMedia"
+                  :highlight-id="highlightId"
+                  :playing="!!playing"
                   :rows="rows"
                   :batch-names="batchNames"
                   :locked-batch-ids="lockedIds"
@@ -1042,9 +1053,12 @@ function openDeployment(id: string) {
                       template(v-else) 這個布設還沒有事件。先匯入影片。
     VideoDialog(
       v-if="playing"
-      :key="playing.id"
       :media="playing"
-      :tools="playingTools"
+      :list="playingList"
+      @select="playing = $event"
+      :event="playingEvent"
+      :species="species"
+      :readonly="playingReadonly"
       @changed="refreshQuiet"
       @close="playing = null"
     )

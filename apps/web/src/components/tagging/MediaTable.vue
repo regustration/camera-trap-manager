@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type MediaRow, type Observation } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
@@ -27,6 +27,10 @@ const props = defineProps<{
   dismissed: ReadonlySet<string>;
   /** The observations (species tags) of the event each file belongs to, by media id. */
   observationsByMedia: ReadonlyMap<string, Observation[]>;
+  /** The file shown as selected (being played, or just closed: the parent clears it after a moment). */
+  highlightId?: string | null;
+  /** The video dialog is open: the selected row is kept in view as the dialog steps through the list. */
+  playing?: boolean;
 }>();
 const emit = defineEmits<{
   play: [row: MediaRow];
@@ -53,6 +57,17 @@ const issueText = (r: MediaRow) =>
 // slid down by hand instead: --head-y is how far the window has scrolled past the top of the table, under the
 // pinned banners/filters (App.vue sets --files-sticky-h on a parent).
 const wrapEl = ref<HTMLElement | null>(null);
+// Stepping through the files in the dialog moves the selection: keep that row on screen (under the pinned header).
+watch(
+  () => props.highlightId,
+  (id) => {
+    if (!id || !props.playing) return;
+    void nextTick(() => {
+      const tr = [...(wrapEl.value?.querySelectorAll<HTMLElement>("tbody tr[data-id]") ?? [])].find((x) => x.dataset.id === id);
+      tr?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  },
+);
 let frame = 0;
 function pinHead() {
   frame = 0;
@@ -95,7 +110,12 @@ onBeforeUnmount(() => {
           th 解析度
           th(title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取") 畫面資訊
       tbody
-        tr(v-for="r in rows" :key="r.id" :class="{ active: r.id === activeAnchorId }")
+        tr(
+          v-for="r in rows"
+          :key="r.id"
+          :data-id="r.id"
+          :class="{ active: r.id === activeAnchorId, selected: r.id === highlightId }"
+        )
           td.thumbcol(@click="$emit('play', r)")
             button.thumb(:aria-label="`播放 ${r.originalFilename}`")
               img(
@@ -194,6 +214,15 @@ tbody tr:last-child td {
 }
 tr.active td {
   background: var(--corrected-bg);
+}
+tbody tr td {
+  transition: background-color 0.6s ease; /* the selection fades out when it is cleared */
+}
+tbody tr {
+  scroll-margin-top: calc(var(--files-sticky-h, 0px) + 56px); /* below the pinned filters and header */
+}
+tbody tr.selected td {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
 }
 /* a faint version of the "being corrected" colour; mixed over the surface so the pinned (opaque) first column matches */
 tbody tr:not(.active):hover td {
