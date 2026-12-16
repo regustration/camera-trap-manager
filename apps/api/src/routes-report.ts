@@ -59,7 +59,14 @@ const patchBody = z.object({
   bodyText: z.string().max(20_000).optional(),
   charts: chartKeysSchema.optional(),
   metric: metricSchema.optional(),
+  reviewed: z.literal(true).optional(),
 });
+// Record which metric the text was generated or checked against in the same snapshot.
+// A stats-only refresh invalidates that check. Older snapshots lack this field.
+type ReportSnapshot = ProjectStats & { reviewedMetric?: AbundanceMetric | null; snapshotAt?: string };
+function snapshot(stats: ProjectStats, reviewedMetric: AbundanceMetric | null): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify({ ...stats, reviewedMetric, snapshotAt: new Date().toISOString() }));
+}
 /** Keys in catalog order, no duplicates. */
 const orderedKeys = (keys: readonly string[]) => REPORT_CHART_KEYS.filter((k) => keys.includes(k));
 const itemsBody = z.object({
@@ -155,20 +162,16 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     });
   }
 
-  const summary = (r: { id: string; title: string; status: string; notionUrl: string | null; createdAt: Date; publishedAt: Date | null }) => ({
-    id: r.id,
-    title: r.title,
-    status: r.status,
-    notionUrl: r.notionUrl,
-    createdAt: r.createdAt,
-    publishedAt: r.publishedAt,
-  });
+  const summaryFields = {
+    id: true, title: true, status: true, notionUrl: true, createdAt: true, publishedAt: true,
+    periodFrom: true, periodTo: true,
+  } as const;
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
     if (!local(req, reply)) return reply;
     if (!(await authorize(prisma, req, reply, req.params.id, "EDITOR"))) return reply;
-    const rows = await prisma.report.findMany({ where: { projectId: req.params.id }, orderBy: { createdAt: "desc" }, take: 100 });
-    return { reports: rows.map(summary), notionReady: !!deps.notion, shareReady: !!deps.share, chartCatalog: REPORT_CHART_CATALOG };
+    const reports = await prisma.report.findMany({ where: { projectId: req.params.id }, select: summaryFields, orderBy: { createdAt: "desc" }, take: 100 });
+    return { reports, notionReady: !!deps.notion, shareReady: !!deps.share, chartCatalog: REPORT_CHART_CATALOG };
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
@@ -190,7 +193,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         title: parsed.data.title ?? defaultReportTitle(project?.name ?? "專案", from, to),
         periodFrom: from ?? null,
         periodTo: to ?? null,
-        snapshot: JSON.parse(JSON.stringify(stats)) as Prisma.InputJsonValue,
+        snapshot: snapshot(stats, metric),
         bodyText: buildReportText(stats, project?.name ?? "專案", metric),
         metric,
         chartKeys: orderedKeys(parsed.data.charts ?? REPORT_CHART_KEYS),
@@ -203,25 +206,38 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return reply.code(201).send({ id: report.id });
   });
 
-  app.get<{ Params: { id: string } }>("/api/reports/:id", async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { includeUnselectedCharts?: string } }>("/api/reports/:id", async (req, reply) => {
     if (!local(req, reply)) return reply;
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     if (!(await authorize(prisma, req, reply, report?.projectId, "EDITOR"))) return reply;
-    const stats = report!.snapshot as unknown as ProjectStats;
+    const stats = report!.snapshot as unknown as ReportSnapshot;
+    const editable = EDITABLE.includes(report!.status);
+    const renderedKeys = editable && req.query.includeUnselectedCharts === "1" ? REPORT_CHART_KEYS : report!.chartKeys;
+    const lastRefresh = stats.snapshotAt ? null : await prisma.auditLog.findFirst({
+      where: { entity: "Report", entityId: report!.id, action: "report.refresh" },
+      orderBy: { createdAt: "desc" }, select: { createdAt: true },
+    });
     return {
-      ...summary(report!),
+      id: report!.id,
+      title: report!.title,
+      status: report!.status,
+      notionUrl: report!.notionUrl,
+      createdAt: report!.createdAt,
+      publishedAt: report!.publishedAt,
+      snapshotAt: stats.snapshotAt ?? lastRefresh?.createdAt ?? report!.createdAt,
+      needsReview: stats.reviewedMetric !== report!.metric,
       projectId: report!.projectId,
       periodFrom: report!.periodFrom,
       periodTo: report!.periodTo,
       bodyText: report!.bodyText,
       error: report!.error,
-      editable: EDITABLE.includes(report!.status),
+      editable,
       summary: stats.summary,
       chartKeys: report!.chartKeys,
       metric: report!.metric,
       independenceMin: stats.independenceMin,
-      charts: reportCharts(stats, report!.chartKeys, report!.metric as AbundanceMetric),
-      speciesTable: report!.chartKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
+      charts: reportCharts(stats, renderedKeys, report!.metric as AbundanceMetric),
+      speciesTable: renderedKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
       chartCatalog: REPORT_CHART_CATALOG,
       items: await describeItems(report!),
       notionReady: !!deps.notion,
@@ -287,9 +303,15 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
     const parsed = patchBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "標題 1-200 字，內文最多 20000 字" });
-    const { charts, metric, ...rest } = parsed.data;
-    await prisma.report.update({ where: { id: report!.id }, data: { ...rest, ...(metric ? { metric } : {}), ...(charts ? { chartKeys: orderedKeys(charts) } : {}) } });
-    return { ok: true };
+    const { charts, metric, reviewed, ...rest } = parsed.data;
+    const chartKeys = charts === undefined ? undefined : orderedKeys(charts);
+    const data: Prisma.ReportUpdateManyMutationInput = { ...rest, metric, ...(chartKeys !== undefined ? { chartKeys } : {}) };
+    if (reviewed) {
+      data.snapshot = { ...(report!.snapshot as Prisma.JsonObject), reviewedMetric: metric ?? report!.metric };
+    }
+    const result = await prisma.report.updateMany({ where: { id: report!.id, updatedAt: report!.updatedAt, status: report!.status }, data });
+    if (!result.count) return reply.code(409).send({ error: "changed", message: "報告已變更，請重新開啟後再試。" });
+    return { ok: true, chartKeys };
   });
 
   // Re-run the statistics with today's data (same period and independence gap) and replace the snapshot. The text the
@@ -312,7 +334,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     await prisma.report.update({
       where: { id: report!.id },
       data: {
-        snapshot: JSON.parse(JSON.stringify(stats)) as Prisma.InputJsonValue,
+        snapshot: snapshot(stats, parsed.data.regenerateText ? report!.metric as AbundanceMetric : null),
         ...(parsed.data.regenerateText ? { bodyText: buildReportText(stats, project?.name ?? "專案", report!.metric as AbundanceMetric) } : {}),
       },
     });

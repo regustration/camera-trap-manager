@@ -10,6 +10,8 @@ export interface ReportSummary {
   notionUrl: string | null;
   createdAt: string;
   publishedAt: string | null;
+  periodFrom: string | null;
+  periodTo: string | null;
 }
 export interface ReportItemView {
   id: string;
@@ -33,8 +35,8 @@ export interface ReportItemView {
 }
 export interface ReportDetail extends ReportSummary {
   projectId: string;
-  periodFrom: string | null;
-  periodTo: string | null;
+  snapshotAt: string;
+  needsReview: boolean;
   bodyText: string;
   error: string | null;
   editable: boolean;
@@ -82,10 +84,11 @@ export const reportsApi = {
     request<{ reports: ReportSummary[]; notionReady: boolean; shareReady: boolean; chartCatalog: ReportChartOption[] }>(`/api/projects/${projectId}/reports`),
   createReport: (projectId: string, body: { title?: string; from?: string; to?: string; perSpecies?: number; charts?: string[]; metric?: "RAI" | "OI"; gap?: number }) =>
     request<{ id: string }>(`/api/projects/${projectId}/reports`, json("POST", body)),
-  report: (id: string) => request<ReportDetail>(`/api/reports/${id}`),
+  report: (id: string, includeUnselectedCharts = false) =>
+    request<ReportDetail>(`/api/reports/${id}${includeUnselectedCharts ? "?includeUnselectedCharts=1" : ""}`),
   reportCandidates: (id: string) => request<{ candidates: ReportCandidate[] }>(`/api/reports/${id}/candidates`),
-  updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI" }) =>
-    request<{ ok: true }>(`/api/reports/${id}`, json("PATCH", patch)),
+  updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI"; reviewed?: true }) =>
+    request<{ ok: true; chartKeys?: string[] }>(`/api/reports/${id}`, json("PATCH", patch)),
   /** Re-run the statistics with the latest data; the text is kept unless regenerateText. */
   refreshReport: (id: string, regenerateText = false) =>
     request<{ ok: true }>(`/api/reports/${id}/refresh`, json("POST", { regenerateText })),

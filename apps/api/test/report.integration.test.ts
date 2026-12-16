@@ -129,6 +129,38 @@ describe.skipIf(!up)("report", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("lists the actual reporting period without sending private draft content or snapshots", async () => {
+    const url = `/api/projects/${w.projectA.id}/reports`;
+    const created = await post(url, c.editor, { from: "2026-07-01", to: "2026-07-31" });
+    const response = await app.inject({ method: "GET", url, headers: { cookie: c.editor } });
+    const [row] = response.json().reports;
+    expect(row).toMatchObject({ id: created.json().id, periodFrom: "2026-07-01", periodTo: "2026-07-31" });
+    expect(row).not.toHaveProperty("bodyText");
+    expect(row).not.toHaveProperty("snapshot");
+  });
+
+  it("previews unselected charts on a draft and only includes saved choices in the published report", async () => {
+    const created = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { charts: [] });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().id as string;
+    const url = `/api/reports/${id}`;
+    const browse = () => app.inject({ method: "GET", url: `${url}?includeUnselectedCharts=1`, headers: { cookie: c.editor } });
+    const excluded = (await browse()).json();
+    expect(excluded.chartKeys).toEqual([]);
+    expect(excluded.charts).toHaveLength(8);
+    expect(excluded.speciesTable.length).toBeGreaterThan(0);
+    expect((await get(id)).json()).toMatchObject({ chartKeys: [], charts: [], speciesTable: [] });
+
+    const patch = await app.inject({ method: "PATCH", url, headers: { cookie: c.editor }, payload: { charts: ["monthly"] } });
+    expect(patch.json().chartKeys).toEqual(["monthly"]);
+    const included = (await get(id)).json();
+    expect(included.charts).toEqual(excluded.charts.filter((chart: { key: string }) => chart.key === "monthly"));
+    expect((await post(`${url}/publish`, c.admin)).statusCode).toBe(200);
+    expect((await browse()).json()).toMatchObject({ chartKeys: ["monthly"], charts: included.charts, speciesTable: [] });
+    // Three thumbnails and one chart; none of the unselected preview charts are uploaded.
+    expect(notionCalls.filter((call) => call.path === "/v1/file_uploads")).toHaveLength(4);
+  });
+
   it("uses OI and its own independence gap when asked, and the metric can be changed later", async () => {
     const created = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { metric: "OI", gap: 60, charts: ["deployments", "speciesTable"] });
     expect(created.statusCode).toBe(201);
@@ -137,12 +169,17 @@ describe.skipIf(!up)("report", () => {
     expect(r.metric).toBe("OI");
     expect(r.independenceMin).toBe(60);
     expect(r.bodyText).toContain("OI");
+    expect(r.needsReview).toBe(false);
+    const snapshotAt = r.snapshotAt;
     expect(r.charts.map((x: { key: string }) => x.key)).toEqual(["deployments"]);
     expect(r.charts[0].svg).toContain("OI（次/1000小時）");
     const patch = await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { metric: "RAI" } });
     expect(patch.statusCode).toBe(200);
     r = (await get(id)).json();
     expect(r.metric).toBe("RAI");
+    expect(r.needsReview).toBe(true);
+    await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { reviewed: true } });
+    expect((await get(id)).json()).toMatchObject({ needsReview: false, snapshotAt, bodyText: r.bodyText });
     expect(r.charts[0].svg).toContain("RAI（次/100台日）");
     const bad = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { metric: "XYZ" });
     expect(bad.statusCode).toBe(400);
@@ -165,11 +202,14 @@ describe.skipIf(!up)("report", () => {
     const kept = (await get(id)).json();
     expect(kept.summary).not.toEqual(before.summary);
     expect(kept.bodyText).toBe("我的內文");
+    expect(kept.needsReview).toBe(true);
+    expect(Date.parse(kept.snapshotAt)).toBeGreaterThan(Date.parse(before.snapshotAt));
     expect(kept.independenceMin).toBe(before.independenceMin);
     expect(kept.items).toHaveLength(before.items.length);
 
     expect((await post(`/api/reports/${id}/refresh`, c.editor, { regenerateText: true })).statusCode).toBe(200);
     expect((await get(id)).json().bodyText).toContain("Project A");
+    expect((await get(id)).json().needsReview).toBe(false);
 
     expect((await post(`/api/reports/${id}/refresh`, c.outsider, {})).statusCode).toBeGreaterThanOrEqual(403);
   });

@@ -673,6 +673,11 @@ function go(key: PageKey) {
   correcting.value = null;
 }
 
+const reportEditor = ref<InstanceType<typeof ReportView> | null>(null);
+async function leaveReport(action: () => void) {
+  if (!reportEditor.value || await reportEditor.value.confirmLeave()) action();
+}
+
 // ---- sidebar: full, or a narrow icon rail. The tagging page starts as a rail so the video gets the room.
 const COLLAPSE_KEY = "ctm.sidebarCollapsed";
 const narrowQuery = window.matchMedia("(max-width: 900px)");
@@ -779,6 +784,13 @@ async function openReview(id: string) {
 // event / filter changes). The other way round — a reload, a link, back / forward — applyRoute() puts the state in place.
 const router = useRouter();
 const route = useRoute();
+// Sidebar actions change page state before the address changes. Browser history does the reverse.
+const stopReportGuard = router.beforeEach((to) => {
+  if (!reportEditor.value || page.value !== "report") return;
+  const target = parsePath(to.fullPath);
+  if (target.page !== "report" || target.projectId !== activeProjectId.value) return reportEditor.value.confirmLeave();
+});
+onBeforeUnmount(stopReportGuard);
 const routeReady = ref(false);
 const routing = ref(false); // an address is being applied: the state is not written back yet
 let pendingBatch: string | null = null; // batch asked for by the address ("" = all), used by the next deployment load
@@ -879,17 +891,18 @@ function openDeployment(id: string) {
       :is-admin="isAdmin"
       :can-report="canEdit"
       :badges="navBadges"
-      @go="go"
-      @switch-project="switchProject"
+      @go="key => key === page ? go(key) : leaveReport(() => go(key))"
+      @switch-project="id => id !== activeProjectId && leaveReport(() => switchProject(id))"
       @select-deployment="deploymentId = $event"
       @select-batch="selectBatch"
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
-      @logout="logout"
+      @logout="leaveReport(logout)"
       @exit-settings="exitSettings"
     )
     .content
-      header.page-head(:class="{ 'settings-head': inSettings }")
+      //- 製作報告 draws its own big header (this one's content included), so it is skipped there
+      header.page-head(v-if="!(page === 'report' && current)" :class="{ 'settings-head': inSettings }")
         button.menu-btn(type="button" aria-label="開啟選單" @click="drawerOpen = true") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -1022,7 +1035,7 @@ function openDeployment(id: string) {
             template(v-else-if="current")
               //- on the events tab the batch card already shows files, timezone and progress: only warnings are left here
               section.summary(
-                v-if="page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount"
+                v-if="page !== 'report' && (page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount)"
                 aria-label="摘要"
               )
                 template(v-if="page !== 'events'")
@@ -1052,9 +1065,13 @@ function openDeployment(id: string) {
               )
               ReportView(
                 v-else-if="view === 'report'"
+                ref="reportEditor"
                 :key="current.projectId"
                 :project-id="current.projectId"
+                :project-name="activeProject?.name ?? ''"
+                :role-label="activeProject ? (ROLE_LABEL[activeProject.role] ?? '') : ''"
                 :is-admin="isAdmin"
+                @menu="drawerOpen = true"
               )
               MapView(
                 v-else-if="view === 'map'"
