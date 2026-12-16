@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Pick a species by typing: the project's own species first, then the national reference list (TaiCOL).
 // Choosing a list entry adds it to the project (names and GBIF key copied) and selects it in one step.
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type Species } from "@/api";
 import { type PickOption, matchedAlias, mergeOptions, moveActive } from "@/lib/species/speciesPick";
 import { catalogSize, useTaxaSearch } from "@/lib/species/useTaxaSearch";
@@ -42,6 +42,38 @@ const rowCount = computed(() => options.value.length + (query.value.trim() ? 1 :
 watch(query, (q) => {
   active.value = -1;
   search(q);
+});
+
+// On a phone the on-screen keyboard covers whatever is under the field. While the list is open the field and list
+// become a sheet pinned to the *visible* part of the screen (the visual viewport, which the keyboard shrinks).
+const narrowQuery = window.matchMedia("(max-width: 640px)");
+const narrow = ref(narrowQuery.matches);
+const onNarrow = (e: MediaQueryListEvent) => (narrow.value = e.matches);
+narrowQuery.addEventListener("change", onNarrow);
+const sheet = computed(() => open.value && narrow.value);
+const SHEET_GAP = 16; // room left around the sheet, px
+const sheetStyle = ref<Record<string, string>>({});
+function fitSheet() {
+  const vv = window.visualViewport;
+  sheetStyle.value = vv
+    ? { top: `${vv.offsetTop + SHEET_GAP}px`, height: `${Math.max(vv.height - 2 * SHEET_GAP, 160)}px` }
+    : { top: `${SHEET_GAP}px`, height: `${window.innerHeight - 2 * SHEET_GAP}px` };
+}
+watch(sheet, (on) => {
+  const vv = window.visualViewport;
+  if (on) {
+    fitSheet();
+    vv?.addEventListener("resize", fitSheet);
+    vv?.addEventListener("scroll", fitSheet);
+  } else {
+    vv?.removeEventListener("resize", fitSheet);
+    vv?.removeEventListener("scroll", fitSheet);
+  }
+});
+onBeforeUnmount(() => {
+  narrowQuery.removeEventListener("change", onNarrow);
+  window.visualViewport?.removeEventListener("resize", fitSheet);
+  window.visualViewport?.removeEventListener("scroll", fitSheet);
 });
 
 function show() {
@@ -138,7 +170,12 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         | #{' '}
         span.muted （不在名錄裡，請填下方名稱）
       button.link(type="button" @click="reset") 更換
-    template(v-else)
+    //- keeps the field's place in the form while the sheet takes the input out of the flow
+    .spacer(v-if="sheet")
+    .field(v-if="!(selected || isManual)" :class="{ sheet }" :style="sheet ? sheetStyle : undefined")
+      .sheet-head(v-if="sheet")
+        strong 選擇物種
+        button.link(type="button" @click="close") 取消
       input(
         :id="id"
         ref="inputEl"
@@ -156,7 +193,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         @input="show"
         @keydown="onKey"
       )
-      ul.menu(v-if="open" :id="listId" role="listbox" aria-label="物種")
+      ul.menu(v-if="open" :id="listId" role="listbox" aria-label="物種" :class="{ sheet }")
         li.note.muted(v-if="!query.trim() && !species.length") 還沒有物種。輸入名稱，從全台名錄加入。
         li.note.muted(v-if="!query.trim() && species.length") 專案物種（依使用次數）。輸入名稱可搜尋全台名錄。
         li(
@@ -212,18 +249,72 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   min-width: min(260px, 100%);
   /* No flex-basis: the parent is a column, where a basis would become a 320px-tall gap under the input. */
 }
+/* The field and the chosen chip are the same fixed height, so picking a species does not move what is below. The chip's
+   outline is an inset shadow, not a border: it adds no size of its own. */
+.combo {
+  --h: 2.4rem;
+}
 .combo input {
   width: 100%;
+  height: var(--h);
+  box-sizing: border-box;
+}
+.spacer {
+  height: var(--h);
 }
 .chosen {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--accent);
+  height: var(--h);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--accent);
   border-radius: 6px;
   background: var(--ok-bg);
+  line-height: 1.2;
+  overflow: hidden;
+}
+.chosen > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* phone: the field and its list fill the visible screen (positioned from script, see fitSheet) */
+.field.sheet {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  /* the second shadow dims the page behind, like a modal's backdrop */
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.25),
+    0 0 0 100vmax rgb(0 0 0 / 0.4);
+}
+.sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.menu.sheet {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  box-shadow: none;
+  border: 0;
+  padding: 0;
 }
 .menu {
   position: absolute;

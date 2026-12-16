@@ -161,6 +161,23 @@ export function describeObservation(
   return parts.join(" · ");
 }
 
+/**
+ * The chips of an event: the same species is one chip whatever the sex or age, with the counts added up
+ * (a male and a female 山羌 → "山羌 ×2"); other types appear once.
+ */
+export function summarizeObservations(
+  list: ReadonlyArray<{ type: string; speciesId?: string | null; speciesName: string | null; count: number | null }>,
+): Array<{ key: string; type: string; label: string }> {
+  const groups = new Map<string, { type: string; name: string; total: number }>();
+  for (const o of list) {
+    const key = o.type === "animal" ? `animal:${o.speciesId ?? o.speciesName ?? ""}` : o.type;
+    const g = groups.get(key) ?? { type: o.type, name: o.type === "animal" ? (o.speciesName ?? "（物種）") : (OBS_TYPE_LABEL[o.type] ?? o.type), total: 0 };
+    g.total += o.type === "animal" ? Math.max(o.count ?? 1, 1) : 0;
+    groups.set(key, g);
+  }
+  return [...groups].map(([key, g]) => ({ key, type: g.type, label: g.type === "animal" && g.total > 1 ? `${g.name} ×${g.total}` : g.name }));
+}
+
 /** True while the worker has not finished the thumbnail/proxy yet. */
 export const isProcessing = (status: string) => status === "PENDING" || status === "PROCESSING";
 

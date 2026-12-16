@@ -104,11 +104,18 @@ defineExpose({ reset, load });
         select(v-model="form.lifeStage")
           option(value="") 未記錄
           option(v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k") {{ label }}
-      label
-        | 性別
-        select(v-model="form.sex")
-          option(value="") 未記錄
-          option(v-for="(label, k) in SEX_LABEL" :key="k" :value="k") {{ label }}
+      .sex
+        span.lbl#sex-label 性別
+        //- two toggle buttons; pressing the chosen one again goes back to 未記錄
+        .seg(role="group" aria-labelledby="sex-label")
+          button(
+            v-for="(label, k) in SEX_LABEL"
+            :key="k"
+            type="button"
+            :class="{ on: form.sex === k }"
+            :aria-pressed="form.sex === k"
+            @click="form.sex = form.sex === k ? '' : k"
+          ) {{ label }}
     details.more(:open="!!(form.behavior || form.comments)")
       summary 行為、這筆標記的備註
       .top
@@ -162,6 +169,32 @@ label {
 label input,
 label select {
   width: 100%;
+}
+.sex {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+}
+.seg {
+  display: flex;
+}
+.seg button {
+  flex: 1;
+  border-radius: 0;
+  padding: 6px 8px;
+  line-height: 1.2; /* same height as the selects beside it */
+}
+.seg button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.seg button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.seg button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 .species-field {
   display: flex;

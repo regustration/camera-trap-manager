@@ -15,6 +15,7 @@ import {
   formatOffset,
   formatWall,
   parseIssues,
+  summarizeObservations,
   wallFromInput,
 } from "@/lib/format";
 
@@ -83,6 +84,14 @@ describe("format", () => {
     expect(describeObservation({ ...base, count: 2, lifeStage: "adult", sex: "female" })).toBe("山羌 ×2 · 成體 · 雌");
     expect(describeObservation({ ...base, type: "blank", speciesName: null })).toBe("沒有動物（空拍）");
     expect(describeObservation({ ...base, type: "unclassified", speciesName: null })).toBe("尚未分類");
+  });
+
+  it("summarizeObservations merges one species whatever the sex", () => {
+    const a = { type: "animal", speciesId: "s1", speciesName: "山羌", count: 1 };
+    expect(summarizeObservations([a, { ...a }]).map((c) => c.label)).toEqual(["山羌 ×2"]);
+    expect(summarizeObservations([{ ...a, count: 2 }, { ...a, count: null }]).map((c) => c.label)).toEqual(["山羌 ×3"]);
+    expect(summarizeObservations([a, { ...a, speciesId: "s2", speciesName: "水鹿" }]).map((c) => c.label)).toEqual(["山羌", "水鹿"]);
+    expect(summarizeObservations([{ type: "blank", speciesName: null, count: null }]).map((c) => c.label)).toEqual(["沒有動物（空拍）"]);
   });
 
   it("role helpers", () => {

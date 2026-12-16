@@ -8,7 +8,7 @@ import {
   formatBytes,
   formatDuration,
   formatInstant,
-  describeObservation,
+  summarizeObservations,
   describeOverlay,
   isProcessing,
   parseIssues,
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
               span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
           td.sp
             span.chips(v-if="observationsByMedia.get(r.id)?.length")
-              span.chip(v-for="o in observationsByMedia.get(r.id)" :key="o.id" :class="o.type") {{ describeObservation(o, { brief: true }) }}
+              span.chip(v-for="c in summarizeObservations(observationsByMedia.get(r.id) ?? [])" :key="c.key" :class="c.type") {{ c.label }}
             span.muted.small(v-else :title="r.eventId ? '這個事件還沒有標記' : '尚未歸入事件'") —
           td.nw
             //- read-only: stars are set in the video dialog (click the thumbnail)

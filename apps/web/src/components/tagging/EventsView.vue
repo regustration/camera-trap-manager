@@ -6,7 +6,7 @@ import { api, type EventRow, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
 import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
-import { describeObservation, eventSummary, formatDuration } from "@/lib/format";
+import { eventSummary, formatDuration, summarizeObservations } from "@/lib/format";
 import { isTagged } from "@/lib/tagging/tagging";
 
 const props = defineProps<{
@@ -214,7 +214,7 @@ function confirmBlank() {
               WhenStamp.when.mono(:at="e.startAt" :tz="tz")
               span.side
                 span.chips(v-if="e.observations.length")
-                  span.chip(v-for="o in e.observations" :key="o.id" :class="o.type") {{ describeObservation(o, { brief: true }) }}
+                  span.chip(v-for="c in summarizeObservations(e.observations)" :key="c.key" :class="c.type") {{ c.label }}
               //- not drawn, but a screen reader still hears which cards are left to do
               span.sr(v-if="!isTagged(e) && !e.observations.length") 未標記
       li.empty.muted(v-if="shown.length === 0") 沒有符合的事件
