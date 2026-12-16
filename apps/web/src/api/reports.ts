@@ -1,4 +1,5 @@
 import { json, request } from "./client";
+import type { PlayableMedia } from "./media";
 import type { ProjectStats } from "./stats";
 
 export type ReportStatus = "DRAFT" | "PUBLISHING" | "PUBLISHED" | "FAILED";
@@ -21,6 +22,12 @@ export interface ReportItemView {
   rating: number | null;
   sizeBytes: number;
   hasThumb: boolean;
+  /** What the video dialog needs to play the file. */
+  hasProxy: boolean;
+  proxyHeight: number | null;
+  proxySizeBytes: number | null;
+  height: number | null;
+  status: PlayableMedia["status"];
   deleted: boolean;
   shared: boolean;
 }
@@ -63,6 +70,11 @@ export interface ReportCandidate {
   type: "VIDEO" | "PHOTO";
   sizeBytes: number;
   hasThumb: boolean;
+  hasProxy: boolean;
+  proxyHeight: number | null;
+  proxySizeBytes: number | null;
+  height: number | null;
+  status: PlayableMedia["status"];
 }
 
 export const reportsApi = {

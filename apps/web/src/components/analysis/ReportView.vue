@@ -5,6 +5,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ApiError, api, type ReportCandidate, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
 import { formatBytes } from "@/lib/format";
 import StarRating from "@/components/shared/StarRating.vue";
+import VideoDialog from "@/components/tagging/VideoDialog.vue";
 
 const props = defineProps<{ projectId: string; isAdmin: boolean }>();
 
@@ -30,6 +31,8 @@ watch(
 );
 const title = ref("");
 const body = ref("");
+/** A video (of the draft, or a candidate to add) being checked in the dialog. */
+const playing = ref<(ReportDetail["items"][number] | ReportCandidate) | null>(null);
 
 const dirty = computed(() => !!report.value && (title.value !== report.value.title || body.value !== report.value.bodyText));
 const editable = computed(() => !!report.value?.editable);
@@ -368,8 +371,16 @@ onMounted(loadList);
         h4 {{ g.name }}
         .report__grid
           figure.item(v-for="i in g.items" :key="i.id" :class="{ gone: i.deleted }")
-            img(v-if="i.hasThumb" :src="api.thumbUrl(i.mediaId)" :alt="i.filename" loading="lazy")
-            .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
+            //- open the file to check it is the one that goes into the report (photos: the original in a new tab)
+            component.open(
+              :is="i.type === 'VIDEO' ? 'button' : 'a'"
+              v-bind="i.type === 'VIDEO' ? { type: 'button', onClick: () => (playing = i) } : { href: api.streamUrl(i.mediaId), target: '_blank', rel: 'noopener noreferrer' }"
+              :disabled="i.deleted || undefined"
+              :title="i.type === 'VIDEO' ? '播放影片' : '開啟原始照片'"
+            )
+              img(v-if="i.hasThumb" :src="api.thumbUrl(i.mediaId)" :alt="i.filename" loading="lazy")
+              .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
+              span.play(v-if="i.type === 'VIDEO'" aria-hidden="true") ▶
             figcaption
               span.fn(:title="i.filename") {{ i.filename }}
               StarRating(:model-value="i.rating" readonly)
@@ -381,8 +392,14 @@ onMounted(loadList);
         .report__grid.cands(v-if="showCandidates")
           p.muted(v-if="!candidates.length") 沒有其他已評星的檔案。
           figure.item(v-for="c in candidates" :key="c.mediaId + (c.speciesId ?? '')")
-            img(v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy")
-            .nothumb(v-else) {{ c.type === "VIDEO" ? "影片" : "照片" }}
+            component.open(
+              :is="c.type === 'VIDEO' ? 'button' : 'a'"
+              v-bind="c.type === 'VIDEO' ? { type: 'button', onClick: () => (playing = c) } : { href: api.streamUrl(c.mediaId), target: '_blank', rel: 'noopener noreferrer' }"
+              :title="c.type === 'VIDEO' ? '播放影片' : '開啟原始照片'"
+            )
+              img(v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy")
+              .nothumb(v-else) {{ c.type === "VIDEO" ? "影片" : "照片" }}
+              span.play(v-if="c.type === 'VIDEO'" aria-hidden="true") ▶
             figcaption
               span.fn(:title="c.filename") {{ c.filename }}
               span.muted.small {{ c.speciesName }}
@@ -415,6 +432,11 @@ onMounted(loadList);
             button.primary(:disabled="busy" @click="publish") {{ busy ? "發佈中…（檔案多時需要幾分鐘）" : "確定發佈" }}
             button(:disabled="busy" @click="confirming = false") 取消
     p.muted(v-if="loading") 載入中…
+    VideoDialog(
+      v-if="playing"
+      :media="{ id: playing.mediaId, originalFilename: playing.filename, hasProxy: playing.hasProxy, proxyHeight: playing.proxyHeight, proxySizeBytes: playing.proxySizeBytes, height: playing.height, sizeBytes: playing.sizeBytes, status: playing.status }"
+      @close="playing = null"
+    )
 </template>
 
 <style scoped>
@@ -545,6 +567,37 @@ textarea {
 }
 .item.gone {
   opacity: 0.5;
+}
+.open {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+.open[disabled] {
+  cursor: default;
+}
+.play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 0.9rem;
+  pointer-events: none;
+  transition: background 0.15s;
+}
+.open:hover .play {
+  background: var(--accent);
 }
 .item img,
 .nothumb {

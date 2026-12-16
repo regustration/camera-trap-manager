@@ -119,6 +119,11 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         rating: true,
         sizeBytes: true,
         deletedAt: true,
+        height: true,
+        status: true,
+        proxyPath: true,
+        proxyHeight: true,
+        proxySizeBytes: true,
         thumbnail: { select: { mediaId: true } },
       },
     });
@@ -138,6 +143,12 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         rating: m?.rating ?? null,
         sizeBytes: m ? Number(m.sizeBytes) : 0,
         hasThumb: !!m?.thumbnail,
+        // what the video dialog needs to play it
+        hasProxy: !!m && m.proxyPath !== null,
+        proxyHeight: m?.proxyHeight ?? null,
+        proxySizeBytes: m?.proxySizeBytes == null ? null : Number(m.proxySizeBytes),
+        height: m?.height ?? null,
+        status: m?.status ?? "READY",
         deleted: !m || !!m.deletedAt,
         shared: !!i.shareUrl,
       };
@@ -229,7 +240,18 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const top = all.slice(0, 60);
     const media = await prisma.media.findMany({
       where: { id: { in: top.map((c) => c.mediaId) } },
-      select: { id: true, originalFilename: true, type: true, sizeBytes: true, thumbnail: { select: { mediaId: true } } },
+      select: {
+        id: true,
+        originalFilename: true,
+        type: true,
+        sizeBytes: true,
+        height: true,
+        status: true,
+        proxyPath: true,
+        proxyHeight: true,
+        proxySizeBytes: true,
+        thumbnail: { select: { mediaId: true } },
+      },
     });
     const byId = new Map(media.map((m) => [m.id, m]));
     const species = await prisma.species.findMany({ where: { projectId: report!.projectId }, select: { id: true, commonName: true } });
@@ -247,6 +269,11 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
           type: m.type,
           sizeBytes: Number(m.sizeBytes),
           hasThumb: !!m.thumbnail,
+          hasProxy: m.proxyPath !== null,
+          proxyHeight: m.proxyHeight,
+          proxySizeBytes: m.proxySizeBytes === null ? null : Number(m.proxySizeBytes),
+          height: m.height,
+          status: m.status,
         };
       }),
     };
