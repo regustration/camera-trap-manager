@@ -158,6 +158,40 @@ const rows = computed(() => {
   else if (ratingFilter.value) list = list.filter((m) => (m.rating ?? 0) >= Number(ratingFilter.value));
   return list;
 });
+/** The observations of the event each file belongs to, so the files list can show the species next to a file. */
+const observationsByMedia = computed(() => {
+  const map = new Map<string, EventRow["observations"]>();
+  for (const e of events.value) for (const m of e.media) map.set(m.id, e.observations);
+  return map;
+});
+/** What the video dialog can edit for the file on screen: stars, note and the event's backup mark. Null = nothing to edit
+ *  (a search hit from another deployment, or a file that is in no event). */
+const playingTools = computed(() => {
+  const id = playing.value?.id;
+  if (!id) return null;
+  for (const e of events.value) {
+    const clip = e.media.find((m) => m.id === id);
+    if (clip) {
+      const row = media.value.find((m) => m.id === id);
+      const locked = !!(row?.batchId && lockedIds.value.has(row.batchId));
+      return { eventId: e.id, rating: clip.rating, note: clip.note, keepBackup: e.keepBackup, readonly: !canEdit.value || locked };
+    }
+  }
+  return null;
+});
+/** After the dialog saved something: refresh the lists without the loading state, so the dialog stays as it is. */
+async function refreshQuiet() {
+  try {
+    const [m, e] = await Promise.all([
+      api.media(deploymentId.value, batchId.value),
+      api.events(deploymentId.value, batchId.value),
+    ]);
+    media.value = m.media;
+    events.value = e.events;
+  } catch {
+    /* the next normal reload shows it */
+  }
+}
 const processingCount = computed(() => media.value.filter((m) => isProcessing(m.status)).length);
 const failedCount = computed(() => media.value.filter((m) => m.status === "FAILED").length);
 const untaggedEvents = computed(
@@ -925,6 +959,7 @@ function openDeployment(id: string) {
                   :anchor="correcting"
                   :anchor-el="correctionAnchorEl"
                   :all-media="correctionMedia"
+                  :corrections="corrections"
                   :batches="deploymentBatches"
                   :tz="tz"
                   :deployment-id="deploymentId"
@@ -933,7 +968,7 @@ function openDeployment(id: string) {
                 )
                 .files-sticky(:ref="bindFilesSticky")
                   p.banner(v-if="currentLocked" role="status") 此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
-                  p.banner(v-if="counts.SUSPECT && !correcting" role="status")
+                  p.banner(v-if="counts.SUSPECT" role="status")
                     template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
                     template(v-else) 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
                   p.banner(v-if="nameMismatchCount" role="status")
@@ -957,6 +992,7 @@ function openDeployment(id: string) {
                         option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
                         option(value="none") 未評星
                 MediaTable(
+                  :observations-by-media="observationsByMedia"
                   :rows="rows"
                   :batch-names="batchNames"
                   :locked-batch-ids="lockedIds"
@@ -1004,7 +1040,14 @@ function openDeployment(id: string) {
                     p
                       template(v-if="events.length") 點左邊的事件，就會在這裡播放影片{{ canEdit ? "並開始標記" : "" }}。
                       template(v-else) 這個布設還沒有事件。先匯入影片。
-    VideoDialog(v-if="playing" :key="playing.id" :media="playing" @close="playing = null")
+    VideoDialog(
+      v-if="playing"
+      :key="playing.id"
+      :media="playing"
+      :tools="playingTools"
+      @changed="refreshQuiet"
+      @close="playing = null"
+    )
 </template>
 
 <style scoped>

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ApiError, api, type CorrectionInput, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
+import { ApiError, api, type CorrectionInput, type CorrectionRow, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
-import { formatInstant, formatOffset, formatWall, wallFromInput } from "@/lib/format";
+import { STATUS_LABEL, formatInstant, formatOffset, formatWall, parseIssues, wallFromInput } from "@/lib/format";
 
 const props = defineProps<{
   anchor: MediaRow;
   allMedia: MediaRow[];
   tz: string;
   deploymentId: string;
+  /** The deployment's corrections: the reason behind a 已校正 time is read from them. */
+  corrections: CorrectionRow[];
   /** The deployment's batches: a correction can be limited to the one the file belongs to. */
   batches: ProjectBatch[];
   /** The button that opened the popover: it is placed next to it. */
@@ -63,6 +65,27 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", place, true);
   document.removeEventListener("pointerdown", onPointerDown);
   document.removeEventListener("keydown", onKey);
+});
+
+// ---- why the time is flagged: shown first, so a person knows what they are fixing (or what was fixed, and why)
+const issues = computed(() => parseIssues(props.anchor.timeNote));
+/** The detail text the API stored with each issue ("CODE: message; CODE: message"). */
+const issueDetails = computed(() =>
+  (props.anchor.timeNote ?? "")
+    .split("; ")
+    .map((x) => x.replace(/^[A-Z_]+: /, "").trim())
+    .filter(Boolean),
+);
+/** Live corrections that reach this file: its batch, and its camera time inside the range. */
+const appliedCorrections = computed(() => {
+  const raw = Date.parse(props.anchor.cameraTimeRaw);
+  return props.corrections.filter((c) => {
+    if (c.revertedAt) return false;
+    if (c.scope.batchId && c.scope.batchId !== props.anchor.batchId) return false;
+    const from = c.scope.rawFrom ? Date.parse(c.scope.rawFrom) : -Infinity;
+    const to = c.scope.rawTo ? Date.parse(c.scope.rawTo) : Infinity;
+    return raw >= from && raw <= to;
+  });
 });
 
 const PREVIEW_ROWS = 8;
@@ -149,6 +172,21 @@ async function apply() {
         | 對照這支影片，填入它
         strong 實際拍攝的時間
         | ，系統會算出相機時鐘的誤差，套用到同一段錯誤時鐘的檔案。原始時間不會被改動，之後可以還原。
+      .why(v-if="anchor.timeStatus !== 'OK'" :class="anchor.timeStatus" role="note")
+        strong 時間狀態：{{ STATUS_LABEL[anchor.timeStatus] }}
+        template(v-if="anchor.timeStatus === 'SUSPECT'")
+          ul(v-if="issues.length")
+            li(v-for="(i, n) in issues" :key="i.code")
+              | {{ i.label }}{{ i.warning ? "（提醒）" : "" }}
+              span.muted(v-if="issueDetails[n]") 　{{ issueDetails[n] }}
+          p(v-else) 系統判斷這個時間看起來不對（沒有留下詳細說明）。
+        template(v-else)
+          p(v-if="!appliedCorrections.length") 這個檔案的時間已經校正過（找不到對應的校正紀錄）。
+          ul(v-else)
+            li(v-for="c in appliedCorrections" :key="c.id")
+              span.mono {{ formatOffset(c.offsetSec) }}
+              | 　{{ c.reason ? `事由：${c.reason}` : "（當時沒有填寫事由）" }}
+              span.muted 　{{ new Date(c.createdAt).toLocaleString() }}
       dl
         dt 校正的檔案
         dd {{ anchor.originalFilename }}
@@ -225,6 +263,24 @@ h2 {
   color: var(--muted);
   margin: 8px 0 12px;
   max-width: 70ch;
+}
+.why {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--suspect-bg);
+  color: var(--suspect);
+}
+.why.CORRECTED {
+  background: var(--corrected-bg);
+  color: var(--corrected);
+}
+.why ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.why p {
+  margin: 4px 0 0;
 }
 dl {
   display: grid;

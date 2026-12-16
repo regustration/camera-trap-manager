@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { api, type MediaRow } from "@/api";
+import { api, type MediaRow, type Observation } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
 import {
@@ -8,6 +8,7 @@ import {
   formatBytes,
   formatDuration,
   formatInstant,
+  describeObservation,
   describeOverlay,
   isProcessing,
   parseIssues,
@@ -24,6 +25,8 @@ const props = defineProps<{
   canEdit: boolean;
   /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
   dismissed: ReadonlySet<string>;
+  /** The observations (species tags) of the event each file belongs to, by media id. */
+  observationsByMedia: ReadonlyMap<string, Observation[]>;
 }>();
 const emit = defineEmits<{
   play: [row: MediaRow];
@@ -85,6 +88,7 @@ onBeforeUnmount(() => {
           th.thumbcol 縮圖／檔名
           th(v-if="batchNames") 批次
           th(:title="`校正後的真實時間，以 ${tz} 顯示`") 紀錄時間（{{ tz }}）
+          th 物種
           th 星等
           th 長度
           th 大小
@@ -118,10 +122,15 @@ onBeforeUnmount(() => {
             @click="correct(r, $event)"
             @keydown.enter.self="correct(r, $event)"
           )
-            WhenStamp(:at="r.takenAt" :tz="tz")
+            WhenStamp.-mt-3(:at="r.takenAt" :tz="tz")
               span.badge.absolute(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
               span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
+          td.sp
+            span.chips(v-if="observationsByMedia.get(r.id)?.length")
+              span.chip(v-for="o in observationsByMedia.get(r.id)" :key="o.id" :class="o.type") {{ describeObservation(o, { brief: true }) }}
+            span.muted.small(v-else :title="r.eventId ? '這個事件還沒有標記' : '尚未歸入事件'") —
           td.nw
+            //- read-only: stars are set in the video dialog (click the thumbnail)
             StarRating(v-if="r.rating" :model-value="r.rating" readonly)
             span.muted.small(v-else) —
           td.nw {{ formatDuration(r.durationSec) }}
@@ -143,7 +152,7 @@ onBeforeUnmount(() => {
                   button.link(@click="$emit('restore', r)") 還原
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
         tr(v-if="rows.length === 0")
-          td.empty.muted(:colspan="batchNames ? 8 : 7") 沒有符合的檔案
+          td.empty.muted(:colspan="batchNames ? 9 : 8") 沒有符合的檔案
 </template>
 
 <style scoped>
@@ -314,6 +323,30 @@ td.nw {
 td.ov {
   min-width: 9rem;
   font-size: 0.85rem;
+}
+td.sp {
+  min-width: 7rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-weight: 600;
+}
+.chip.blank,
+.chip.human,
+.chip.vehicle,
+.chip.unknown,
+.chip.unclassified {
+  background: var(--corrected-bg);
+  color: var(--corrected);
 }
 .mismatch {
   color: var(--warn);
