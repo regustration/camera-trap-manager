@@ -96,6 +96,9 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
    │   每物種挑評星最高 3 個檔案（未評星、已刪除不選）→ ReportItem
    ▼
 預覽頁：圖表（SVG）、可改標題與文字、可移除或從其他已評星檔案加入精選
+   │   精選與候選可點開預覽（影片用現有串流路由播瀏覽版）
+   │   統計是快照：POST /api/reports/:id/refresh（草稿才行，否則 409）用同期間與同獨立偵測間隔重算
+   │   Report.snapshot；文字預設不動（regenerateText: true 才重新產生），精選不動
    │
    ▼ 專案管理員按「確認內容並發佈」（會列出將公開的原始檔與總大小）→ 狀態 PUBLISHING
    │   ① 每個精選原始檔：pCloud getfilepublink → 永久公開連結（存 ReportItem.shareUrl）

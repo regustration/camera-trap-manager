@@ -18,6 +18,13 @@ Tailwind v4 (theme + utilities only, **no Preflight**) sits next to the existing
 Never name a class after a Tailwind utility (`grid`, `grow`, `block`, `inline`, `hidden`, `container`, ...): Tailwind generates the utility for the
 token and it leaks into your component. After a build run `node apps/web/scripts/check-class-collisions.mjs`.
 
+## User feedback: no native dialogs
+
+Never call `window.confirm` / `alert` / `prompt`.
+
+- Ask before something destructive: `await askConfirm({ title, message: ["..."], confirmLabel, danger: true })` from `@/lib/confirm` (resolves `true` / `false`; Escape and the backdrop cancel; focus starts on the cancel button). `ConfirmDialog.vue` is mounted once in `App.vue`.
+- Tell the user something worked: `toast("已儲存")` from `@/lib/toast` (auto-dismisses, click to close; `toast(text, "error")` for the red variant). `ToastHost.vue` is mounted once in `App.vue`. Errors that need a decision stay inline banners.
+
 ## Pitfalls
 
 - A utility loses to a scoped rule on the same property. When you convert an element to utilities, delete its scoped rule.

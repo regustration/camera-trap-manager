@@ -419,7 +419,7 @@
     <h3>4a. 製作報告（已實作，只在本機）</h3>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 600" role="img" aria-label="製作報告流程（已實作）：本機瀏覽器向本機 API 建立草稿，API 從資料庫算統計並每物種挑評星最高 3 個檔案，回傳預覽。使用者修改文字與精選後，管理員確認發佈。API 向 pCloud 為每個精選原始檔建立公開連結，把縮圖與圖表上傳 Notion，建立 Notion 頁面並回傳網址。使用者在 Notion 手動按 Share、Publish，讀者開啟 Notion 頁面並用連結從 pCloud 下載原始檔。">
+        <svg viewBox="0 0 940 600" role="img" aria-label="製作報告流程（已實作）：本機瀏覽器向本機 API 建立草稿，API 從資料庫算統計並每物種挑評星最高 3 個檔案，回傳預覽。使用者修改文字與精選（可點開縮圖預覽，也可用最新資料重算統計快照）後，管理員確認發佈。API 向 pCloud 為每個精選原始檔建立公開連結，把縮圖與圖表上傳 Notion，建立 Notion 頁面並回傳網址。使用者在 Notion 手動按 Share、Publish，讀者開啟 Notion 頁面並用連結從 pCloud 下載原始檔。">
           <defs>
             <marker id="a4k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
@@ -448,6 +448,8 @@
           <text class="lb" x="210" y="170" text-anchor="middle">草稿：圖表、文字、精選縮圖</text>
           <line class="e" x1="87" y1="206" x2="333" y2="206" marker-end="url(#a4k)"/>
           <text class="lb" x="210" y="200" text-anchor="middle">改文字、移除或加入精選</text>
+          <text class="d" x="350" y="176">統計是產生當下的快照；「用最新資料重算統計」只換快照與圖表，文字與精選不動。</text>
+          <text class="d" x="350" y="206">精選與候選的縮圖可點開預覽（影片播瀏覽版，照片開原始檔）。</text>
 
           <line class="n-note" x1="10" y1="230" x2="930" y2="230"/>
           <text class="lane-name" x="10" y="252">② 確認並發佈（只有專案管理員）</text>
@@ -474,7 +476,7 @@
           <text class="d" x="10" y="580">撤銷：管理員按「撤銷分享並刪除 Notion 頁面」，pCloud 連結失效、Notion 頁面進垃圾桶、報告退回草稿。</text>
         </svg>
       </div>
-      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。Notion 只存縮圖與圖表這類小檔，不存影片。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>NOTION_TOKEN</code>、<code>NOTION_PARENT_PAGE_ID</code>、<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 都要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-10 已用真實 Notion 與 pCloud 帳號實測發佈。2026-12-16 起：撤銷會一併把 Notion 頁面移到垃圾桶並讓報告退回草稿，報告可以刪除（已發佈的要管理員，會先撤銷），Notion API 版本升到 2026-03-11；這幾項尚未用真實帳號驗證。</figcaption>
+      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。Notion 只存縮圖與圖表這類小檔，不存影片。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>NOTION_TOKEN</code>、<code>NOTION_PARENT_PAGE_ID</code>、<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 都要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-10 已用真實 Notion 與 pCloud 帳號實測發佈。2026-12-16 起：撤銷會一併把 Notion 頁面移到垃圾桶並讓報告退回草稿，報告可以刪除（已發佈的要管理員，會先撤銷），Notion API 版本升到 2026-03-11；這幾項尚未用真實帳號驗證。草稿另有「用最新資料重算統計」（只換快照與圖表）與縮圖預覽。</figcaption>
     </figure>
 
     <h3>4b. 標記時播放（規劃）</h3>
@@ -525,7 +527,7 @@
     </ul>
   </section>
 
-  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10；2026-12-16 更新撤銷與刪除）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
+  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10；2026-12-16 更新撤銷與刪除，並新增草稿統計重算：POST /api/reports/:id/refresh，只換快照、文字與精選不動）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
 </main>
 </body>
 </html>
