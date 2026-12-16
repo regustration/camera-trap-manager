@@ -388,12 +388,13 @@ onMounted(loadList);
             option(value="RAI") RAI（次 / 100 台日）
             option(value="OI") OI 出現指數（次 / 1000 工作小時）
         span.muted.small(:title="'獨立偵測間隔在建立報告時決定'")  獨立偵測間隔 {{ report.independenceMin }} 分鐘（建立時決定）
-      p(v-if="editable")
-        button(:disabled="busy || dirty" :title="dirty ? '請先儲存文字' : ''" @click="refreshStats") 用最新資料重算統計
-        label.report__field--inline.regen
-          input(v-model="regenText" type="checkbox" :disabled="busy")
-          | 同時重新產生報告文字（覆蓋目前文字）
-        span.muted.small 圖表與統計表是建立時的快照，之後新增或修改的標記不會自動納入；精選影像不受影響。
+      .refresh(v-if="editable")
+        .refresh__row
+          button.primary(:disabled="busy || dirty" :title="dirty ? '請先儲存文字' : ''" @click="refreshStats") ↻ 用最新資料重算統計
+          label.refresh__opt
+            input(v-model="regenText" type="checkbox" :disabled="busy")
+            | 同時重新產生報告文字（覆蓋目前文字）
+        p.muted.small.refresh__hint 圖表與統計表是建立時的快照，之後新增或修改的標記不會自動納入；精選影像不受影響。
       p.muted(v-if="!report.charts.length && !report.speciesTable.length") 沒有選取任何圖表。
       .charts
         //- the same SVG that is uploaded to Notion; built by our own code from numbers, names are escaped there
@@ -544,6 +545,27 @@ textarea {
   display: flex;
   gap: 10px;
   align-items: center;
+}
+.refresh {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.refresh__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.refresh__opt {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.refresh__hint {
+  margin: 0;
 }
 .charts {
   display: grid;
