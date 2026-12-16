@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { buildPath, parsePath, type RouteState } from "@/lib/routes";
 import {
   ApiError,
   api,
@@ -279,7 +281,18 @@ function switchProject(id: string) {
   else void run(loadDeployment);
 }
 
+/** How many deployment loads are running: the address stays as it was until the page has settled (see the address bar section). */
+const loadingCount = ref(0);
 async function loadDeployment() {
+  loadingCount.value++;
+  try {
+    await loadDeploymentNow();
+  } finally {
+    loadingCount.value--;
+    showPendingEvent();
+  }
+}
+async function loadDeploymentNow() {
   if (!deploymentId.value) {
     // The last deployment was deleted: do not leave its rows on screen.
     media.value = [];
@@ -292,6 +305,11 @@ async function loadDeployment() {
   // Batches first: the chosen batch decides which media and events are fetched.
   const pid = current.value?.projectId;
   if (pid) batches.value = (await api.batches(pid)).batches;
+  if (pendingBatch !== null) {
+    batchId.value = pendingBatch; // from the address; kept by validBatchId while it belongs to the deployment
+    pickDefaultBatch = false;
+    pendingBatch = null;
+  }
   batchId.value = pickDefaultBatch
     ? defaultBatchId(batches.value, deploymentId.value)
     : validBatchId(batches.value, deploymentId.value, batchId.value);
@@ -329,6 +347,9 @@ async function enter(user: MeResponse) {
   loading.value = true;
   await run(loadDeployments);
   loading.value = false;
+  await router.isReady();
+  await applyRoute(parsePath(route.fullPath)); // opens the page the address asks for (a link, a reload)
+  routeReady.value = true;
 }
 
 onMounted(async () => {
@@ -583,6 +604,8 @@ async function revert(id: string) {
 
 async function logout() {
   await api.logout().catch(() => {});
+  routeReady.value = false;
+  void router.replace("/");
   view.value = "overview";
   me.value = null;
   clearData();
@@ -747,6 +770,81 @@ async function openReview(id: string) {
   panel.value = null;
   if (changed) await nextTick(); // the deployment watcher resets the filter; set ours after it ran
   filter.value = "SUSPECT";
+}
+
+// ---- the address bar: every page has its own URL (see lib/routes.ts). The state above stays the source of truth while
+// the person clicks around: it is written to the address (a new history entry per page, a replaced one for batch /
+// event / filter changes). The other way round — a reload, a link, back / forward — applyRoute() puts the state in place.
+const router = useRouter();
+const route = useRoute();
+const routeReady = ref(false);
+const routing = ref(false); // an address is being applied: the state is not written back yet
+let pendingBatch: string | null = null; // batch asked for by the address ("" = all), used by the next deployment load
+let pendingEventId: string | null = null; // event asked for by the address, opened once the events are loaded
+
+const routeState = computed<RouteState>(() => ({
+  page: page.value,
+  projectId: activeProjectId.value,
+  deploymentId: deploymentId.value,
+  batchId: batchId.value,
+  eventId: tagging.value?.id ?? null,
+  filter: filter.value,
+}));
+const pathNow = computed(() => router.resolve(buildPath(routeState.value)).fullPath);
+
+watch(
+  // not while an address is applied or a deployment is loading: the state is half way there
+  () => (routeReady.value && me.value && !routing.value && !loadingCount.value ? pathNow.value : null),
+  (path) => {
+    if (!path || path === route.fullPath) return;
+    const samePage = path.split("?")[0] === route.path;
+    void (samePage ? router.replace(path) : router.push(path));
+  },
+  { flush: "post" },
+);
+
+watch(
+  () => route.fullPath,
+  (full) => {
+    if (!routeReady.value || !me.value || full === pathNow.value) return; // our own write
+    void applyRoute(parsePath(full));
+  },
+);
+
+/** Open an event named by the address, once its list is there. */
+function showPendingEvent() {
+  if (!pendingEventId || loadingCount.value) return;
+  const ev = events.value.find((e) => e.id === pendingEventId);
+  pendingEventId = null;
+  if (ev && page.value === "events") showEvent(ev);
+}
+
+async function applyRoute(r: RouteState) {
+  if (!me.value) return;
+  routing.value = true;
+  try {
+    const projectOk = r.projectId && me.value.projects.some((p) => p.id === r.projectId);
+    if (projectOk && r.projectId !== activeProjectId.value) {
+      tagging.value = null;
+      correcting.value = null;
+      activeProjectId.value = r.projectId;
+    }
+    const target = r.deploymentId ? deployments.value.find((d) => d.id === r.deploymentId) : undefined;
+    pendingEventId = r.page === "events" ? r.eventId : null;
+    if (target && target.projectId === activeProjectId.value) {
+      pendingBatch = r.batchId;
+      if (target.id !== deploymentId.value) deploymentId.value = target.id; // its watcher loads it, on pendingBatch
+      else if (r.batchId !== null && r.batchId !== batchId.value) await run(loadDeployment);
+      else pendingBatch = null; // nothing to reload
+    }
+    await nextTick(); // the deployment watcher has reset its page state by now
+    go(r.page);
+    if (r.page === "events" && !r.eventId) tagging.value = null; // back to the list: no event open
+    if (r.filter && FILTERS.some((f) => f.key === r.filter)) filter.value = r.filter as Filter;
+    showPendingEvent();
+  } finally {
+    routing.value = false;
+  }
 }
 
 /** From a map popup: jump to that deployment's files. */
