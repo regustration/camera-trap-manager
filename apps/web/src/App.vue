@@ -994,6 +994,7 @@ function openDeployment(id: string) {
             :active-project-id="activeProjectId"
             @open="openFromOverview"
             @create="go('projects')"
+            @settings="switchProject($event); go('projects')"
           )
           ProjectDashboard(
             v-else-if="view === 'dashboard' && activeProject"

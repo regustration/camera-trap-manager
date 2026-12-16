@@ -3,11 +3,11 @@
 import { computed, onMounted, ref } from "vue";
 import { api, type DashboardOverview } from "@/api";
 import { ago, progressPct } from "@/lib/project/calendar";
-import { ROLE_LABEL } from "@/lib/format";
+import { ROLE_LABEL, isAdminRole } from "@/lib/format";
 
 defineProps<{ activeProjectId: string }>();
 /** Open a project, on its dashboard (default) or straight into tagging. */
-const emit = defineEmits<{ open: [projectId: string, page: "dashboard" | "events"]; create: [] }>();
+const emit = defineEmits<{ open: [projectId: string, page: "dashboard" | "events"]; create: []; settings: [projectId: string] }>();
 
 const data = ref<DashboardOverview | null>(null);
 const error = ref<string | null>(null);
@@ -37,7 +37,12 @@ const max = (weekly: number[]) => Math.max(1, ...weekly);
         li.card(v-for="p in projects" :key="p.id" :class="{ current: p.id === activeProjectId }")
           header
             button.name(type="button" @click="emit('open', p.id, 'dashboard')") {{ p.name }}
-            span.role {{ ROLE_LABEL[p.role] }}
+            span.head-r
+              span.role {{ ROLE_LABEL[p.role] }}
+              button.gear(v-if="isAdminRole(p.role)" type="button" title="專案設定" aria-label="專案設定" @click="emit('settings', p.id)")
+                svg(viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+                  circle(cx="12" cy="12" r="3")
+                  path(d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z")
           p.muted.desc(v-if="p.description") {{ p.description }}
           .progress
             .bar(:title="`${p.eventCount - p.untaggedEventCount} / ${p.eventCount} 個事件已標記`")
@@ -113,6 +118,26 @@ header {
 }
 .name:hover {
   color: var(--accent);
+}
+.head-r {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.gear:hover {
+  color: var(--accent);
+  background: var(--corrected-bg);
 }
 .role {
   padding: 1px 8px;
