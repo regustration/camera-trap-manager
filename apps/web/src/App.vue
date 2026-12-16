@@ -30,6 +30,8 @@ import MediaTable from "@/components/tagging/MediaTable.vue";
 import MembersPanel from "@/components/project/MembersPanel.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
+import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
+import ToastHost from "@/components/shared/ToastHost.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 import SearchView from "@/components/analysis/SearchView.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
@@ -1161,6 +1163,8 @@ function openDeployment(id: string) {
       @changed="refreshQuiet"
       @close="playing = null"
     )
+    ConfirmDialog
+    ToastHost
 </template>
 
 <style scoped>
