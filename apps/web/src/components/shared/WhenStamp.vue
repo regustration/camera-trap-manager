@@ -10,7 +10,7 @@ const p = computed(() => splitInstant(props.at, props.tz));
 
 <template lang="pug">
   .stamp
-    .date
+    .date.relative
       .yr {{ p.year }}
       .md {{ p.md }}
       slot

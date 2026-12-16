@@ -119,8 +119,8 @@ onBeforeUnmount(() => {
             @keydown.enter.self="correct(r, $event)"
           )
             WhenStamp(:at="r.takenAt" :tz="tz")
-              span.badge(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
-              span.badge(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
+              span.badge.absolute(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
+              span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
           td.nw
             StarRating(v-if="r.rating" :model-value="r.rating" readonly)
             span.muted.small(v-else) —
