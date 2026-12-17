@@ -221,11 +221,15 @@ figcaption {
   outline-offset: 0;
   position: relative;
 }
+.totalh,
+.totalv {
+  text-align: right;
+  padding-right: 6px;
+}
 .totalv {
   font-size: 0.82rem;
   font-weight: 600;
   color: #c9741a;
-  padding-left: 8px;
   font-variant-numeric: tabular-nums;
 }
 </style>
