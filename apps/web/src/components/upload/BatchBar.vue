@@ -49,18 +49,15 @@ function confirm() {
 
 <template lang="pug">
   section.bar(:class="{ locked: batch?.curation === 'ARCHIVED' }" aria-label="批次")
-    //- the batch name and camera are already in the page header: this card says state, dates, size
+    //- the batch name and camera are already in the page header: this strip says state, dates, size
     .top
       template(v-if="batch")
         span.state(:class="batch.curation") {{ CURATION_LABEL[batch.curation] }}
-        span.muted.small.dates
-          | {{ rangeLabel(batch) }}
-          template(v-if="batch.retrievedOn")
-            template(v-if="rangeLabel(batch)") ·
-            | {{ batch.retrievedOn }} 回收
+        span.muted.small.dates(v-if="rangeLabel(batch)") {{ rangeLabel(batch) }}
       strong.name(v-else)
         | 全部批次 
         span.muted.small {{ batchCount }} 張 SD 卡
+    .muted.small(v-if="batch?.retrievedOn") {{ batch.retrievedOn }} 回收
     .muted.small {{ fileCount }} 個檔案 · 時區 {{ tz }}
     .prog
       .track(
@@ -101,10 +98,8 @@ function confirm() {
   flex-direction: column;
   gap: 4px;
   margin-bottom: 8px;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--line); /* a plain strip with a rule under it, not a card */
 }
 .top {
   display: flex;

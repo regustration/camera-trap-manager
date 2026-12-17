@@ -376,10 +376,12 @@ function confirmBlank() {
   padding: 1px 6px;
   border-radius: 4px;
 }
+/* the time, and under it (on its own row, so a narrow card never squeezes it) what was tagged */
 .info {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: 4px;
   padding: 8px 10px 10px;
 }
 .when {
@@ -454,10 +456,6 @@ function confirmBlank() {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     align-items: stretch;
-  }
-  .info {
-    flex-wrap: wrap;
-    gap: 4px 8px;
   }
   .events > li.divider {
     grid-column: 1 / -1;
