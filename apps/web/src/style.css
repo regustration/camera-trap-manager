@@ -50,12 +50,12 @@
     overflow: hidden;
   }
   :root {
-    /* Neutrals (slightly green-tinted greys) */
-    --bg: #f3f5f3;
-    --surface: #ffffff;
+    /* Light theme: ivory canvas with lighter warm surfaces. */
+    --bg: #f8f5ed;
+    --surface: #fffdf8;
     --text: #19211d;
     --muted: #5d6962;
-    --line: #dde3df;
+    --line: #e2ddcf;
     /* Primary: forest green. Secondary accent: amber (attention / counts). */
     --accent: #2a6e52;
     --accent-text: #ffffff;
@@ -64,11 +64,11 @@
     /* Semantic */
     --ok: #2a6e52;
     --ok-bg: #e2f0e8;
-    --suspect: #a9680f;
+    --suspect: #8f5709;
     --suspect-bg: #f9edd6;
     --corrected: #24609f;
     --corrected-bg: #e1ecf8;
-    --warn: #8a6d12;
+    --warn: #775e0e;
     --danger: #b3261e;
     --chart: #2a6e52;
     --untagged-bg: #f6d98f;
