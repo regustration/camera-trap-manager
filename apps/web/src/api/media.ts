@@ -57,6 +57,9 @@ export const mediaApi = {
     ),
   annotateMedia: (mediaId: string, patch: { rating?: number | null; note?: string | null }) =>
     request<{ rating: number | null; note: string | null }>(`/api/media/${mediaId}/annotation`, json("PATCH", patch)),
+  /** The OCR misread the camera name on these files: store the name registered on the camera instead (raw OCR text is kept). */
+  correctOverlayName: (deploymentId: string, mediaIds: string[]) =>
+    request<{ updated: number; name: string }>(`/api/deployments/${deploymentId}/overlay-name`, json("POST", { mediaIds })),
   /** The untouched original (large, may use codecs browsers dislike). */
   streamUrl: (mediaId: string) => `/api/media/${mediaId}/stream`,
   /** 720p H.264/AAC browsing copy. */

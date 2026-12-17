@@ -25,6 +25,8 @@ const props = defineProps<{
   canEdit: boolean;
   /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
   dismissed: ReadonlySet<string>;
+  /** The name registered on the camera: what a misread name can be corrected to (editors only). */
+  registeredName?: string | null;
   /** The observations (species tags) of the event each file belongs to, by media id. */
   observationsByMedia: ReadonlyMap<string, Observation[]>;
   /** The file shown as selected (being played, or just closed: the parent clears it after a moment). */
@@ -42,6 +44,7 @@ const emit = defineEmits<{
   play: [row: MediaRow];
   correct: [row: MediaRow, button: HTMLElement];
   dismiss: [row: MediaRow];
+  "correct-name": [row: MediaRow];
   restore: [row: MediaRow];
   "empty-action": [];
 }>();
@@ -206,6 +209,7 @@ onBeforeUnmount(() => {
               template(v-if="r.overlay.nameMatches === false")
                 .mismatch(v-if="!dismissed.has(r.id)")
                   | 與這台相機登錄的名稱不符
+                  button.link(v-if="canCorrect(r) && registeredName" @click="$emit('correct-name', r)") 改成 {{ registeredName }}
                   button.link(@click="$emit('dismiss', r)") 是辨識錯誤
                 .muted.small(v-else)
                   | 已確認為辨識錯誤

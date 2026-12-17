@@ -83,6 +83,36 @@ describe.skipIf(!(up && paths.every(existsSync)))("data routes with real samples
     expect(((await get(`/api/deployments/${depId}/media`)).json().media as Array<{ id: string; overlay: Record<string, unknown> }>).find((m) => m.id === a!.id)!.overlay.nameMatches).toBeNull();
   });
 
+  it("corrects a misread camera name to the registered one, only for files of that deployment", async () => {
+    const dep = await prisma.deployment.findUniqueOrThrow({ where: { id: depId } });
+    const [a, b] = await prisma.media.findMany({ where: { deploymentId: depId }, orderBy: { takenAt: "asc" } });
+    const read = (id: string, name: string) =>
+      prisma.media.update({ where: { id }, data: { overlayReadAt: new Date(), overlayCameraName: name, overlayText: `raw ${name}` } });
+    await read(a!.id, "CAMERA0G");
+    await read(b!.id, "CAMERA0G");
+    const list = async () =>
+      new Map(((await get(`/api/deployments/${depId}/media`)).json().media as Array<{ id: string; overlay: { nameMatches: boolean | null } }>).map((m) => [m.id, m.overlay.nameMatches]));
+
+    // nothing registered on the camera: there is nothing to correct to
+    expect((await post(`/api/deployments/${depId}/overlay-name`, { mediaIds: [a!.id] })).statusCode).toBe(422);
+
+    await prisma.camera.update({ where: { id: dep.cameraId }, data: { overlayName: "CAMERA6" } });
+    expect((await list()).get(a!.id)).toBe(false);
+    expect((await post(`/api/deployments/${depId}/overlay-name`, { mediaIds: [] })).statusCode).toBe(400);
+    const res = await post(`/api/deployments/${depId}/overlay-name`, { mediaIds: [a!.id, "00000000-0000-0000-0000-000000000000"] });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ updated: 1, name: "CAMERA6" });
+    const after = await list();
+    expect(after.get(a!.id)).toBe(true); // corrected
+    expect(after.get(b!.id)).toBe(false); // untouched
+    expect((await prisma.media.findUniqueOrThrow({ where: { id: a!.id } })).overlayText).toBe("raw CAMERA0G"); // the raw reading stays
+    expect(await prisma.auditLog.count({ where: { action: "media.overlay_name", entityId: depId } })).toBe(1);
+
+    // an archived batch is locked
+    await prisma.importBatch.updateMany({ where: { id: { in: [b!.batchId!] } }, data: { curation: "ARCHIVED" } });
+    expect((await post(`/api/deployments/${depId}/overlay-name`, { mediaIds: [b!.id] })).statusCode).toBe(409);
+  });
+
   it("404 for an unknown deployment", async () => {
     expect((await get("/api/deployments/00000000-0000-0000-0000-000000000000/media")).statusCode).toBe(404);
   });

@@ -46,6 +46,7 @@ import VideoDialog from "@/components/tagging/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "@/lib/format";
 import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
 import { toast } from "@/lib/toast";
+import { askConfirm } from "@/lib/confirm";
 import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
@@ -137,6 +138,28 @@ function dismissNameMismatch(ids: string[] = nameMismatchRows.value.map((m) => m
   for (const id of ids) next.add(id);
   saveDismissed(next);
   if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
+}
+/** Store the registered camera name on files whose name the OCR misread (after asking: it replaces what was read). */
+async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraName: string | null } }>) {
+  const registered = current.value?.cameraOverlayName;
+  if (!rows.length || !registered) return;
+  const read = [...new Set(rows.map((r) => r.overlay.cameraName ?? "—"))].join("、");
+  const ok = await askConfirm({
+    title: `把 ${rows.length} 個檔案的相機名稱改成 ${registered}？`,
+    message: [
+      `目前讀到的是 ${read}。`,
+      "只有確定這些影片就是這台相機拍的、純粹是文字辨識錯誤時才改。如果是 SD 卡放錯布設，請不要改。",
+      "改完之後不再列為「相機名稱不符」。原始辨識文字會保留。",
+    ],
+    confirmLabel: "改成登錄的名稱",
+  });
+  if (!ok) return;
+  await run(async () => {
+    const r = await api.correctOverlayName(deploymentId.value, rows.map((m) => m.id));
+    toast(`已把 ${r.updated} 個檔案的相機名稱改成 ${r.name}`);
+    await loadDeployment();
+    if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
+  });
 }
 function restoreNameMismatch(id: string) {
   const next = new Set(dismissedMismatch.value);
@@ -1240,6 +1263,7 @@ function openDeployment(id: string) {
                   p.banner(v-if="nameMismatchCount" role="status")
                     | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
                     button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
+                    button.link(v-if="canEdit && !currentLocked && current.cameraOverlayName" @click="correctNameMismatch(nameMismatchRows)") 全部改成 {{ current.cameraOverlayName }}
                     button.link(@click="dismissNameMismatch()") 全部都是辨識錯誤，不再提醒
                   nav.filters(aria-label="篩選")
                     button(
@@ -1269,7 +1293,9 @@ function openDeployment(id: string) {
                   :can-edit="canEdit && !currentLocked"
                   :active-anchor-id="correcting?.id ?? null"
                   :dismissed="dismissedMismatch"
+                  :registered-name="current.cameraOverlayName ?? null"
                   @dismiss="dismissNameMismatch([$event.id])"
+                  @correct-name="correctNameMismatch([$event])"
                   @restore="restoreNameMismatch($event.id)"
                   @play="playing = $event"
                   :compact="narrow && !fullTable"

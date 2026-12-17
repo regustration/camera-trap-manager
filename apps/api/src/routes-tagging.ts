@@ -325,6 +325,35 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     return updated;
   });
 
+  /**
+   * "These files are this camera; the OCR misread the name." Sets the stored strip name of the given files to the
+   * name registered on the deployment's camera. The raw OCR text (overlayText) is left as it was, and a name is
+   * only ever set to the registered one, so this cannot be used to type in an arbitrary value.
+   */
+  app.post<{ Params: { id: string } }>("/api/deployments/:id/overlay-name", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, projectId: true, camera: { select: { overlayName: true } } },
+    });
+    const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
+    if (!who) return reply;
+    const parsed = z.object({ mediaIds: z.array(z.uuid()).min(1).max(1000) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請指定要修正的檔案" });
+    const name = dep!.camera.overlayName;
+    if (!name) return reply.code(422).send({ error: "no_registered_name", message: "這台相機還沒登錄畫面上的名稱，沒有可以改成的值" });
+    const rows = await prisma.media.findMany({
+      where: { id: { in: parsed.data.mediaIds }, deploymentId: dep!.id, deletedAt: null, overlayCameraName: { not: null } },
+      select: { id: true, batchId: true },
+    });
+    if (!rows.length) return reply.code(404).send({ error: "not_found", message: "找不到可修正的檔案" });
+    if (await lockedBatch(prisma, reply, rows.map((r) => r.batchId))) return reply;
+    const { count } = await prisma.media.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { overlayCameraName: name } });
+    await prisma.auditLog.create({
+      data: { userId: who.userId, action: "media.overlay_name", entity: "Deployment", entityId: dep!.id, detail: { count, name } },
+    });
+    return { updated: count, name };
+  });
+
   app.post<{ Params: { id: string } }>("/api/events/:id/observations", async (req, reply) => {
     const ev = await loadEvent(req.params.id);
     const who = await authorize(prisma, req, reply, ev?.deployment.projectId, "EDITOR");
