@@ -134,6 +134,17 @@ describe.skipIf(!up)("key-video backup", () => {
       expect((await prisma.species.findUniqueOrThrow({ where: { id: rare.id } })).rare).toBe(false);
     });
 
+    it("marks the cat, dog and white-rumped shama as alien by name, and lets an edit change it", async () => {
+      const post = (body: object) =>
+        app.inject({ method: "POST", url: `/api/projects/${w.projectA.id}/species`, payload: body, headers: { cookie: c.editor } });
+      expect((await post({ commonName: "貓" })).json().alien).toBe(true);
+      expect((await post({ commonName: "白腰鵲鴝", scientificName: "Copsychus malabaricus" })).json().alien).toBe(true);
+      const deer = (await post({ commonName: "山羌", scientificName: "Muntiacus reevesi" })).json();
+      expect(deer.alien).toBe(false);
+      await app.inject({ method: "PATCH", url: `/api/species/${deer.id}`, payload: { commonName: "山羌", alien: true }, headers: { cookie: c.editor } });
+      expect((await prisma.species.findUniqueOrThrow({ where: { id: deer.id } })).alien).toBe(true);
+    });
+
     it("the species list carries the flag", async () => {
       await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "石虎", rare: true } });
       await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山羌" } });

@@ -61,6 +61,7 @@ export interface ReportSpeciesRow {
   detections: number;
   rai: number | null;
   deployments: number;
+  alien?: boolean;
 }
 export interface ReportCandidate {
   mediaId: string;

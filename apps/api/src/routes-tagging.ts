@@ -1,5 +1,6 @@
 // Species list and event-level observations (Camtrap DP "observations"). Reading needs VIEWER,
 // changing anything needs EDITOR. Species must belong to the same project as the event they tag.
+import { isAlienSpecies } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -22,16 +23,19 @@ const speciesBody = z.object({
   scientificName: text(200),
   // a hint only: tagging a rare species suggests keeping a backup of the video
   rare: z.boolean().optional(),
+  // alien (non-native) species; omitted = decided from the name when added, left as is when edited
+  alien: z.boolean().optional(),
 });
 
-const fromCatalogBody = z.object({ taicolId: z.string().trim().min(1).max(40), rare: z.boolean().optional() });
+const fromCatalogBody = z.object({ taicolId: z.string().trim().min(1).max(40), rare: z.boolean().optional(), alien: z.boolean().optional() });
 
-type SpeciesRow = { id: string; commonName: string; scientificName: string | null; rare: boolean; taicolId: string | null; gbifKey: number | null };
+type SpeciesRow = { id: string; commonName: string; scientificName: string | null; rare: boolean; alien: boolean; taicolId: string | null; gbifKey: number | null };
 const speciesJson = (s: SpeciesRow, usageCount: number) => ({
   id: s.id,
   commonName: s.commonName,
   scientificName: s.scientificName,
   rare: s.rare,
+  alien: s.alien,
   taicolId: s.taicolId,
   gbifKey: s.gbifKey,
   usageCount,
@@ -96,6 +100,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       commonName: s.commonName,
       scientificName: s.scientificName,
       rare: s.rare,
+      alien: s.alien,
       taicolId: s.taicolId,
       gbifKey: s.gbifKey,
       usageCount: s._count.observations,
@@ -110,7 +115,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     const parsed = fromCatalogBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請選擇名錄中的物種" });
     const projectId = req.params.id;
-    const { taicolId, rare } = parsed.data;
+    const { taicolId, rare, alien } = parsed.data;
 
     const have = await prisma.species.findUnique({ where: { projectId_taicolId: { projectId, taicolId } }, include: { _count: { select: { observations: true } } } });
     if (have) return reply.code(200).send(speciesJson(have, have._count.observations));
@@ -126,7 +131,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (await taken(commonName)) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
 
     const s = await prisma.species.create({
-      data: { projectId, commonName, scientificName: entry.scientificName, rare: rare ?? false, taicolId: entry.taicolId, gbifKey: entry.gbifKey },
+      data: { projectId, commonName, scientificName: entry.scientificName, rare: rare ?? false, alien: alien ?? isAlienSpecies({ scientificName: entry.scientificName }), taicolId: entry.taicolId, gbifKey: entry.gbifKey },
     });
     await audit(who.userId, "species.create", s.id, { projectId, name: s.commonName, taicolId: entry.taicolId });
     return reply.code(201).send(speciesJson(s, 0));
@@ -142,7 +147,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     });
     if (dup) return reply.code(409).send({ error: "duplicate", message: "已經有同名的物種" });
     const s = await prisma.species.create({
-      data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null, rare: parsed.data.rare ?? false },
+      data: { projectId: req.params.id, commonName: parsed.data.commonName, scientificName: parsed.data.scientificName ?? null, rare: parsed.data.rare ?? false, alien: parsed.data.alien ?? isAlienSpecies({ scientificName: parsed.data.scientificName, commonName: parsed.data.commonName }) },
     });
     await audit(who.userId, "species.create", s.id, { projectId: req.params.id, name: s.commonName });
     return reply.code(201).send(speciesJson(s, 0));
@@ -166,9 +171,10 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
         commonName: parsed.data.commonName,
         scientificName: parsed.data.scientificName ?? null,
         ...(parsed.data.rare === undefined ? {} : { rare: parsed.data.rare }), // omitted = leave as is
+        ...(parsed.data.alien === undefined ? {} : { alien: parsed.data.alien }),
       },
     });
-    await audit(who.userId, "species.update", sp!.id, { name: parsed.data.commonName, rare: parsed.data.rare });
+    await audit(who.userId, "species.update", sp!.id, { name: parsed.data.commonName, rare: parsed.data.rare, alien: parsed.data.alien });
     return { ok: true };
   });
 

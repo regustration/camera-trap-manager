@@ -390,6 +390,9 @@ model Species {
   commonName     String
   // Only a hint: tagging this species suggests keeping a backup of the video. Never flags anything by itself.
   rare           Boolean       @default(false)
+  // Alien (non-native) species such as the domestic cat, dog and white-rumped shama: marked in the pickers and listed
+  // apart from the native animals in the statistics and the report. Defaults from isAlienSpecies() when it is added.
+  alien          Boolean       @default(false)
   // Set when the species was added from the reference list (TaxonCatalog): copies, so a later list update never changes a tagged species.
   taicolId       String?
   gbifKey        Int?

@@ -11,10 +11,12 @@ const emit = defineEmits<{ close: []; changed: [] }>();
 const newCommon = ref("");
 const newScientific = ref("");
 const newRare = ref(false);
+const newAlien = ref(false); // unticked: the server still marks cat / dog / white-rumped shama by name
 const editingId = ref<string | null>(null);
 const editCommon = ref("");
 const editScientific = ref("");
 const editRare = ref(false);
+const editAlien = ref(false);
 const confirmDelete = ref<string | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -69,9 +71,10 @@ async function linkExact() {
 
 const add = () =>
   run(async () => {
-    await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim(), newRare.value);
+    await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim(), newRare.value, newAlien.value || undefined);
     newCommon.value = newScientific.value = "";
     newRare.value = false;
+    newAlien.value = false;
   });
 
 function startEdit(s: Species) {
@@ -79,10 +82,11 @@ function startEdit(s: Species) {
   editCommon.value = s.commonName;
   editScientific.value = s.scientificName ?? "";
   editRare.value = s.rare;
+  editAlien.value = s.alien === true;
 }
 const saveEdit = (s: Species) =>
   run(async () => {
-    await api.updateSpecies(s.id, editCommon.value.trim(), editScientific.value.trim(), editRare.value);
+    await api.updateSpecies(s.id, editCommon.value.trim(), editScientific.value.trim(), editRare.value, editAlien.value);
     editingId.value = null;
   });
 const remove = (s: Species) =>
@@ -105,6 +109,8 @@ const remove = (s: Species) =>
       | 會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。
       strong 稀有
       | 只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
+      strong 外來種
+      | 貓、犬、白腰鵲鴝會自動標上；統計與報告會把外來種和原生動物分開顯示，報告文字也會註明有記錄到外來種。
     .tidy(v-if="canEdit && species.length && (unlinked || noGbif)" role="status")
       span
         template(v-if="unlinked") {{ unlinked }} 個物種還沒對應名錄
@@ -120,6 +126,7 @@ const remove = (s: Species) =>
           th 學名
           th 名錄
           th 稀有
+          th 外來種
           th 使用次數
           th(v-if="canEdit")
       tbody
@@ -133,6 +140,8 @@ const remove = (s: Species) =>
               td.muted.small {{ s.taicolId ? "名錄" : "—" }}
               td
                 input(v-model="editRare" type="checkbox" :aria-label="`${s.commonName} 是稀有物種`")
+              td
+                input(v-model="editAlien" type="checkbox" :aria-label="`${s.commonName} 是外來種`")
               td {{ s.usageCount }}
               td.end
                 button.primary(:disabled="busy || !editCommon.trim()" @click="saveEdit(s)") 儲存
@@ -155,6 +164,8 @@ const remove = (s: Species) =>
                   span.warn(v-else title="這個物種在 GBIF 找不到安全的對應，匯出時不帶 GBIF 識別碼") 無 GBIF
                 span.muted(v-else title="手動新增，沒有對應名錄") 手動
               td {{ s.rare ? "稀有" : "" }}
+              td
+                span.pill.alien(v-if="s.alien") 外來種
               td {{ s.usageCount }}
               td.end(v-if="canEdit")
                 template(v-if="confirmDelete === s.id")
@@ -173,10 +184,10 @@ const remove = (s: Species) =>
                     @click="confirmDelete = s.id"
                   ) 刪除
           tr.sub(v-if="openId === s.id")
-            td(colspan="6")
+            td(colspan="7")
               SpeciesLinkEditor(:species="s" :all="species" @changed="emit('changed')" @close="openId = null")
         tr(v-if="!species.length")
-          td.muted.empty(colspan="6") 還沒有物種。標記事件時也可以直接新增。
+          td.muted.empty(colspan="7") 還沒有物種。標記事件時也可以直接新增。
     section.catalog(v-if="canEdit" aria-label="從名錄加入")
       h3 從全台物種名錄加入
       input(
@@ -198,6 +209,7 @@ const remove = (s: Species) =>
             i.muted {{ h.scientificName }}
             span.pill(v-if="h.rank === 'Subspecies'") 亞種
             span.pill(v-if="h.isEndemic") 特有
+            span.pill.alien(v-if="h.isAlien") 外來種
             span.pill.warn(v-if="h.protectedLevel") 保育 {{ h.protectedLevel }}
             span.muted.small(v-if="matchedAlias(h, listQuery)") 別名：{{ matchedAlias(h, listQuery) }}
             .muted.small
@@ -217,6 +229,9 @@ const remove = (s: Species) =>
       label.check
         input(v-model="newRare" type="checkbox")
         |  稀有物種（標記時提示備份）
+      label.check
+        input(v-model="newAlien" type="checkbox")
+        |  外來種（貓、犬、白腰鵲鴝不用勾，會自動標記）
       button.primary(type="submit" :disabled="busy || !newCommon.trim()") 新增物種
     p.err(v-if="error" role="alert") {{ error }}
 </template>
@@ -357,5 +372,9 @@ h3.full {
 .pill.warn {
   background: var(--suspect-bg);
   color: var(--suspect);
+}
+.pill.alien {
+  background: #f6e3ef;
+  color: #a3306f;
 }
 </style>

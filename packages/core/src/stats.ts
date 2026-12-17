@@ -35,7 +35,7 @@ export interface StatsEvent {
 export interface StatsInput {
   deployments: readonly StatsDeployment[];
   events: readonly StatsEvent[];
-  species: ReadonlyMap<string, { name: string; scientificName: string | null }>;
+  species: ReadonlyMap<string, { name: string; scientificName: string | null; alien?: boolean }>;
   /** Calendar days in each deployment's own timezone, inclusive. */
   from?: string;
   to?: string;
@@ -49,6 +49,8 @@ export interface SpeciesStat {
   speciesId: string | null;
   name: string;
   scientificName: string | null;
+  /** Alien (non-native) species. Missing in snapshots saved before the mark existed: read it as `=== true`. */
+  alien?: boolean;
   /** 60-second events that contain this species. */
   events: number;
   /** Independent detections. */
@@ -310,7 +312,9 @@ export function computeStats(input: StatsInput): ProjectStats {
   }
 
   const nameOf = (sid: string) =>
-    sid === UNSPECIFIED ? { name: "（未指定物種）", scientificName: null } : (input.species.get(sid) ?? { name: "（已刪除的物種）", scientificName: null });
+    sid === UNSPECIFIED
+      ? { name: "（未指定物種）", scientificName: null, alien: false }
+      : (input.species.get(sid) ?? { name: "（已刪除的物種）", scientificName: null, alien: false });
 
   const species: SpeciesStat[] = [...speciesAcc.entries()]
     .map(([sid, a]) => {

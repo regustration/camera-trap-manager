@@ -36,14 +36,23 @@ export interface HeatmapCell {
 export interface HeatmapRow {
   key: string;
   name: string;
+  alien: boolean;
   total: number;
   cells: HeatmapCell[];
 }
 
-/** Rows of the hour-of-day heatmap: species that were seen at all, most detected first, scaled per species. */
-export function heatmapRows(species: ReadonlyArray<{ speciesId: string | null; name: string; hourly: number[] }>, limit = 8): HeatmapRow[] {
-  return species
-    .filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0))
+/**
+ * Rows of the hour-of-day heatmap: species that were seen at all, scaled per species. Native animals come first, the
+ * alien species (cat, dog, white-rumped shama ...) as a separate group after them; each group is most detected first.
+ */
+export function heatmapRows(
+  species: ReadonlyArray<{ speciesId: string | null; name: string; alien?: boolean; hourly: number[] }>,
+  limit = 8,
+): HeatmapRow[] {
+  const seen = species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0));
+  const native = seen.filter((s) => s.alien !== true);
+  const alien = seen.filter((s) => s.alien === true);
+  return [...native, ...alien]
     .slice(0, limit)
     .map((s) => {
       const max = Math.max(...s.hourly);
@@ -51,6 +60,7 @@ export function heatmapRows(species: ReadonlyArray<{ speciesId: string | null; n
       return {
         key: s.speciesId ?? "__none__",
         name: s.name,
+        alien: s.alien === true,
         total,
         cells: s.hourly.map((count, hour) => ({ hour, count, t: count / max, share: count / total })),
       };

@@ -27,7 +27,9 @@ defineProps<{
           tbody
             tr(v-for="(row, n) in rows" :key="row.name")
               td {{ n + 1 }}
-              td {{ row.name }}
+              td
+                | {{ row.name }}
+                span.alien-tag(v-if="row.alien") 外來種
               td.num {{ row.detections }}
               td.num {{ row.rai ?? "—" }}
               td.num {{ row.deployments }}
@@ -64,6 +66,7 @@ figure :deep(svg) {
 .tablecard th { background: #f3f8f5; text-align: left; }
 .tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid #e6ebf0; }
 .tablecard th.num, .tablecard td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #f6e3ef; color: #a3306f; font-size: .72rem; font-weight: 600; }
 p { margin: 0; font-size: .85rem; }
 .on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid #dde3df; }
 </style>

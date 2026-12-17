@@ -191,14 +191,21 @@ export function monthlyChartSvg(stats: ProjectStats): string {
 export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
   const title = "各物種出沒時段";
   const sub = "各物種在一天中不同時段的獨立偵測次數；顏色越深，代表該物種越常在該時段出現";
-  const rows = stats.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)).slice(0, limit);
+  // Native animals first (the most detected `limit` of them), then every alien species as a group of its own.
+  const seen = stats.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0));
+  const natives = seen.filter((s) => s.alien !== true).slice(0, limit);
+  const aliens = seen.filter((s) => s.alien === true);
+  const rows = [...natives, ...aliens];
   if (!rows.length) return empty("hourly", title, sub, "尚無偵測資料");
+  const grouped = natives.length > 0 && aliens.length > 0;
+  const HEAD = 22; // a group heading
+  const GAP = 10; // space before the alien group
   const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5);
   const right = 96;
   const top = 96;
   const rowH = 30;
   const cw = (W - left - right) / 24;
-  const plotBottom = top + rows.length * rowH;
+  const plotBottom = top + rows.length * rowH + (grouped ? HEAD + GAP : 0);
   const h = plotBottom + 40 + 30 + 28;
   let body = "";
   // Labels sit on the cell EDGES (the clock time the hour starts), with a tick: "03" is the line between 02:59 and 03:00,
@@ -209,11 +216,18 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
       `<line x1="${x}" x2="${x}" y1="${top - 5}" y2="${top}" stroke="${AXIS}"/>` +
       `<text x="${x}" y="${top - 9}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
   }
+  const ALIEN_INK = "#a3306f";
+  const heading = (y: number, text: string, color: string) =>
+    `<text x="24" y="${y + 14}" font-size="12" font-weight="700" fill="${color}">${escapeXml(text)}</text>` +
+    `<line x1="24" x2="${W - 24}" y1="${y + 19}" y2="${y + 19}" stroke="${color}" stroke-opacity="0.35"/>`;
   rows.forEach((r, ri) => {
-    const y = top + ri * rowH;
+    const isAlien = r.alien === true;
+    // only the alien species get a heading: a gap and the label above the first alien row
+    const y = top + ri * rowH + (grouped && isAlien ? HEAD + GAP : 0);
+    if (grouped && ri === natives.length) body += heading(y - HEAD, "外來種", ALIEN_INK);
     const max = Math.max(...r.hourly);
     const total = r.hourly.reduce((a, b) => a + b, 0);
-    body += `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>`;
+    body += `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${isAlien ? ALIEN_INK : INK}">${escapeXml(r.name.slice(0, 10))}</text>`;
     r.hourly.forEach((v, i) => {
       const x = left + cw * i;
       // Per-species scale: the pattern of a rare species stays readable next to a common one.

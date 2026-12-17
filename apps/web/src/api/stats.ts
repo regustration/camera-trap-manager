@@ -12,6 +12,8 @@ export interface SpeciesStat {
   speciesId: string | null;
   name: string;
   scientificName: string | null;
+  /** Alien (non-native) species. */
+  alien?: boolean;
   events: number;
   detections: number;
   individuals: number;

@@ -1,6 +1,6 @@
 // The species reference list (TaiCOL + GBIF key). Read-only here: it is filled by `pnpm cli import-taxa`.
 // Any logged-in user may search it; it holds no project data.
-import { normalizeSearch, rankTaxa } from "@ctm/core";
+import { isAlienSpecies, normalizeSearch, rankTaxa } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -37,6 +37,7 @@ export function registerTaxaRoutes(app: FastifyInstance, prisma: PrismaClient) {
       familyName: r.familyName,
       isEndemic: r.isEndemic,
       protectedLevel: r.protectedLevel,
+      isAlien: isAlienSpecies({ scientificName: r.scientificName }),
       iucn: r.iucn,
       matchedOn: r.matchedOn,
     }));

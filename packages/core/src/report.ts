@@ -76,6 +76,13 @@ export function buildReportText(stats: ProjectStats, projectName: string, metric
       );
     }
   }
+  const alien = stats.species.filter((x) => x.speciesId !== null && x.alien === true);
+  if (alien.length) {
+    lines.push("");
+    lines.push(
+      `本次調查記錄到 ${alien.length} 種外來種動物：${alien.map((x) => `${x.name}（${x.detections} 次獨立偵測，出現於 ${x.deployments} 個點位）`).join("、")}。`,
+    );
+  }
   if (s.humanEvents || s.vehicleEvents) {
     lines.push("");
     lines.push(`人為活動紀錄：人 ${s.humanEvents} 筆、車輛 ${s.vehicleEvents} 筆。`);
@@ -130,6 +137,8 @@ export interface SpeciesTableRow {
   /** The abundance index in the chosen metric (RAI or OI). */
   rai: number | null;
   deployments: number;
+  /** Alien (non-native) species: the table says so next to the name. */
+  alien?: boolean;
 }
 
 /** Species of the stats as table rows (named species only, most detected first). */
@@ -137,7 +146,7 @@ export function speciesTableRows(stats: ProjectStats, limit = 15, metric: Abunda
   return stats.species
     .filter((s) => s.speciesId !== null)
     .slice(0, limit)
-    .map((s) => ({ name: s.name, detections: s.detections, rai: abundance(metric, s.detections, stats.summary.cameraDays), deployments: s.deployments }));
+    .map((s) => ({ name: s.name, detections: s.detections, rai: abundance(metric, s.detections, stats.summary.cameraDays), deployments: s.deployments, alien: s.alien === true }));
 }
 
 export interface ReportPageInput {
@@ -180,7 +189,7 @@ export function buildNotionBlocks(input: ReportPageInput): NotionBlock[] {
         has_row_header: false,
         children: [
           row(["排名", "物種", "獨立偵測（次）", `${METRIC_LABEL[input.metric ?? "RAI"].short}（${METRIC_LABEL[input.metric ?? "RAI"].unit}）`, "出現點位（個）"], true),
-          ...input.speciesTable.map((s, i) => row([String(i + 1), s.name, String(s.detections), fmt(s.rai), String(s.deployments)])),
+          ...input.speciesTable.map((s, i) => row([String(i + 1), s.alien ? `${s.name}（外來種）` : s.name, String(s.detections), fmt(s.rai), String(s.deployments)])),
         ],
       }),
     );

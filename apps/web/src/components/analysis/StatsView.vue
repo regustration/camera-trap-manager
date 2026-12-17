@@ -155,6 +155,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
             )
               td
                 | {{ s.name }} 
+                span.alien-tag(v-if="s.alien" title="外來種") 外來種
                 .sci(v-if="s.scientificName") {{ s.scientificName }}
               td.num {{ s.detections }}
               td.num {{ num(idx(s.detections, stats.summary.cameraDays)) }}
@@ -329,6 +330,15 @@ th {
 }
 .small {
   font-size: 0.85rem;
+}
+.alien-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f6e3ef;
+  color: #a3306f;
+  font-size: 0.7rem;
+  font-weight: 600;
 }
 .sci {
   font-style: italic;

@@ -158,3 +158,19 @@ describe("taxonIdUrl / parseGbifKey", () => {
     expect(parseGbifKey("")).toBeNull();
   });
 });
+
+describe("isAlienSpecies", () => {
+  it("marks the domestic cat, dog and white-rumped shama by scientific name", async () => {
+    const { isAlienSpecies } = await import("../src/taxa.ts");
+    expect(isAlienSpecies({ scientificName: "Felis catus" })).toBe(true);
+    expect(isAlienSpecies({ scientificName: "Canis lupus familiaris" })).toBe(true);
+    expect(isAlienSpecies({ scientificName: "Copsychus malabaricus" })).toBe(true);
+    expect(isAlienSpecies({ scientificName: "Prionailurus bengalensis euptilurus", commonName: "貓" })).toBe(false); // the scientific name wins
+  });
+  it("falls back to the plain Chinese name when there is no scientific name", async () => {
+    const { isAlienSpecies } = await import("../src/taxa.ts");
+    expect(isAlienSpecies({ commonName: "貓" })).toBe(true);
+    expect(isAlienSpecies({ commonName: "白腰鵲鴝", scientificName: "" })).toBe(true);
+    expect(isAlienSpecies({ commonName: "山羌" })).toBe(false);
+  });
+});

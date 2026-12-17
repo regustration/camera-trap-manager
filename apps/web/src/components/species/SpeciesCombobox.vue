@@ -165,6 +165,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         strong {{ selected.commonName }}
         i.muted(v-if="selected.scientificName") {{ selected.scientificName }}
         span.tag(v-if="selected.taicolId" title="來自物種名錄") 名錄
+        span.tag.alien(v-if="selected.alien" title="外來種") 外來種
       span(v-else)
         strong 手動新增
         | #{' '}
@@ -210,6 +211,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
           template(v-if="o.kind === 'project'")
             span.name {{ o.species.commonName }}
             i.sci(v-if="o.species.scientificName") {{ o.species.scientificName }}
+            span.tag.alien(v-if="o.species.alien" title="外來種") 外來種
             span.meta
               | 專案物種
               template(v-if="o.species.usageCount") · 已標 {{ o.species.usageCount }}
@@ -218,6 +220,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
             i.sci {{ o.taxon.scientificName }}
             span.tag(v-if="RANK_LABEL[o.taxon.rank]") {{ RANK_LABEL[o.taxon.rank] }}
             span.tag(v-if="o.taxon.isEndemic") 特有
+            span.tag.alien(v-if="o.taxon.isAlien" title="外來種") 外來種
             span.tag.warn(v-if="o.taxon.protectedLevel" :title="`保育類第 ${o.taxon.protectedLevel} 級`") 保育 {{ o.taxon.protectedLevel }}
             span.meta(v-if="matchedAlias(o.taxon, query)") 別名：{{ matchedAlias(o.taxon, query) }}
             span.meta.add {{ busy ? "加入中…" : "名錄 · 加入專案並選取" }}
@@ -375,6 +378,10 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 .tag.warn {
   background: var(--suspect-bg);
   color: var(--suspect);
+}
+.tag.alien {
+  background: #f6e3ef;
+  color: #a3306f;
 }
 .note {
   padding: 6px 10px;

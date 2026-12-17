@@ -35,6 +35,13 @@ describe("hour heatmap", () => {
     expect(rows[1]!.cells[23]!.t).toBe(1); // a rare species still reaches full colour
     expect(rows[1]!.key).toBe("__none__");
   });
+  it("puts the alien species after the native animals", () => {
+    const rows = heatmapRows([
+      { speciesId: "cat", name: "貓", alien: true, hourly: h({ 20: 9 }) },
+      { speciesId: "deer", name: "山羌", hourly: h({ 3: 2 }) },
+    ]);
+    expect(rows.map((r) => [r.name, r.alien])).toEqual([["山羌", false], ["貓", true]]);
+  });
   it("skips species never seen or with a broken series, and honours the limit", () => {
     const sp = (name: string, hourly: number[]) => ({ speciesId: name, name, hourly });
     const rows = heatmapRows([sp("none", h({})), sp("short", [1, 2]), sp("x", h({ 1: 1 })), sp("y", h({ 2: 1 })), sp("z", h({ 3: 1 }))], 2);

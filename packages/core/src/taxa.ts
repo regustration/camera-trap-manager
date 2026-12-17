@@ -115,6 +115,24 @@ export function toCatalogEntry(t: TaicolTaxon): CatalogEntry {
   };
 }
 
+// ---------------------------------------------------------------- alien species
+
+/**
+ * The alien (non-native) animals camera traps record most often in Taiwan: domestic cat, domestic dog and the
+ * white-rumped shama. They get an "外來種" mark like the protection level, and the report lists them apart from the native
+ * animals. TaiCOL's own alien flag is not in the catalog, so this short list is the rule; a person can still tick or
+ * clear the mark on any species of the project.
+ */
+const ALIEN_SCIENTIFIC = ["felis catus", "canis familiaris", "canis lupus familiaris", "canis lupus", "copsychus malabaricus"];
+const ALIEN_COMMON = ["貓", "家貓", "犬", "家犬", "狗", "家狗", "白腰鵲鴝"];
+
+export function isAlienSpecies(s: { scientificName?: string | null; commonName?: string | null }): boolean {
+  const sci = (s.scientificName ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (sci && ALIEN_SCIENTIFIC.some((a) => sci === a || sci.startsWith(`${a} `))) return true;
+  // Without a scientific name (added by hand) the plain Chinese name decides.
+  return !sci && ALIEN_COMMON.includes((s.commonName ?? "").trim());
+}
+
 // ---------------------------------------------------------------- GBIF
 
 /** The fields of a GBIF `species/match` answer that the decision uses. */

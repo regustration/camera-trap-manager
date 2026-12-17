@@ -90,7 +90,7 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
   });
   const species = await prisma.species.findMany({
     where: { projectId },
-    select: { id: true, commonName: true, scientificName: true },
+    select: { id: true, commonName: true, scientificName: true, alien: true },
   });
 
   const statsDeployments: StatsDeployment[] = deps.map((d) => ({
@@ -115,7 +115,7 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
       endAt: e.endAt,
       observations: e.observations.map((o) => ({ type: o.observationType, speciesId: o.speciesId, count: o.count })),
     })),
-    species: new Map(species.map((s) => [s.id, { name: s.commonName, scientificName: s.scientificName }])),
+    species: new Map(species.map((s) => [s.id, { name: s.commonName, scientificName: s.scientificName, alien: s.alien }])),
     from: q.from,
     to: q.to,
     independenceMin: q.gap,

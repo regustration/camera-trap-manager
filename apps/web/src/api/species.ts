@@ -6,6 +6,8 @@ export interface Species {
   scientificName: string | null;
   /** Hint only: tagging it suggests keeping a backup of the video. */
   rare: boolean;
+  /** Alien (non-native) species: marked like a protection level, listed apart from the natives in the statistics. */
+  alien?: boolean;
   /** Set when it was added from the reference list: its TaiCOL id and the GBIF key it will be exported with. */
   taicolId?: string | null;
   gbifKey?: number | null;
@@ -27,6 +29,8 @@ export interface TaxonHit {
   familyName: string | null;
   isEndemic: boolean;
   protectedLevel: string | null;
+  /** One of the alien species cameras record most (cat, dog, white-rumped shama). */
+  isAlien?: boolean;
   iucn: string | null;
   matchedOn: "common" | "alias" | "scientific";
 }
@@ -42,8 +46,8 @@ export interface GbifCandidate {
 
 export const speciesApi = {
   species: (projectId: string) => request<Species[]>(`/api/projects/${projectId}/species`),
-  addSpecies: (projectId: string, commonName: string, scientificName?: string | null, rare = false) =>
-    request<Species>(`/api/projects/${projectId}/species`, json("POST", { commonName, scientificName: scientificName || null, rare })),
+  addSpecies: (projectId: string, commonName: string, scientificName?: string | null, rare = false, alien?: boolean) =>
+    request<Species>(`/api/projects/${projectId}/species`, json("POST", { commonName, scientificName: scientificName || null, rare, ...(alien === undefined ? {} : { alien }) })),
   taxaSearch: (q: string, limit = 10, signal?: AbortSignal) =>
     request<{ items: TaxonHit[] }>(`/api/taxa/search?q=${encodeURIComponent(q)}&limit=${limit}`, { signal }),
   taxaInfo: () => request<{ count: number; sourceVersion: string | null; importedAt: string | null }>("/api/taxa/info"),
@@ -64,7 +68,7 @@ export const speciesApi = {
       `/api/species/${id}/gbif-key`,
       json("PUT", { gbifKey }),
     ),
-  updateSpecies: (id: string, commonName: string, scientificName?: string | null, rare?: boolean) =>
-    request<{ ok: true }>(`/api/species/${id}`, json("PATCH", { commonName, scientificName: scientificName || null, ...(rare === undefined ? {} : { rare }) })),
+  updateSpecies: (id: string, commonName: string, scientificName?: string | null, rare?: boolean, alien?: boolean) =>
+    request<{ ok: true }>(`/api/species/${id}`, json("PATCH", { commonName, scientificName: scientificName || null, ...(rare === undefined ? {} : { rare }), ...(alien === undefined ? {} : { alien }) })),
   deleteSpecies: (id: string) => request<{ ok: true }>(`/api/species/${id}`, json("DELETE")),
 };

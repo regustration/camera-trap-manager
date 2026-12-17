@@ -11,13 +11,18 @@ const props = defineProps<{ species: ProjectStats["species"]; limit?: number }>(
 const DEFAULT_COUNT = props.limit ?? 8;
 const keyOf = (s: { speciesId: string | null }) => s.speciesId ?? "__none__";
 // Species that were seen at all, most detected first: the ones the person can choose from.
-const options = computed(() => props.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)));
+// Native animals first, then the alien species as their own group (the same order the rows are drawn in).
+const seen = computed(() => props.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)));
+const options = computed(() => [...seen.value.filter((s) => s.alien !== true), ...seen.value.filter((s) => s.alien === true)]);
 // null = nothing chosen yet, so the most detected few are shown. Once the person chooses, their choice stays
 // (minus species that a new filter made disappear).
 const chosenKeys = ref<string[] | null>(null);
 const selected = computed(() => {
   const all = options.value.map(keyOf);
-  if (chosenKeys.value === null) return new Set(all.slice(0, DEFAULT_COUNT));
+  // Default: the most detected native animals plus every alien species (those are what a survey wants to see).
+  if (chosenKeys.value === null) {
+    return new Set([...options.value.filter((s) => s.alien !== true).slice(0, DEFAULT_COUNT), ...options.value.filter((s) => s.alien === true)].map(keyOf));
+  }
   return new Set(chosenKeys.value.filter((k) => all.includes(k)));
 });
 const rows = computed(() => heatmapRows(options.value.filter((s) => selected.value.has(keyOf(s))), Number.POSITIVE_INFINITY));
@@ -64,13 +69,14 @@ const tipStyle = computed(() => {
       .picker(role="group" aria-label="選擇要顯示的物種")
         .picker__bar
           span.small 顯示的物種（{{ selected.size }} ／ {{ options.length }}）
-          button.link(type="button" @click="selectTop") 前 {{ DEFAULT_COUNT }} 名
+          button.link(type="button" @click="selectTop") 預設（原生前 {{ DEFAULT_COUNT }} 名＋外來種）
           button.link(type="button" @click="selectAll") 全選
           button.link(type="button" @click="selectNone") 全不選
         .picker__chips
-          label.chip(v-for="s in options" :key="keyOf(s)" :class="{ on: selected.has(keyOf(s)) }")
+          label.chip(v-for="s in options" :key="keyOf(s)" :class="{ on: selected.has(keyOf(s)), alien: s.alien }")
             input(type="checkbox" :checked="selected.has(keyOf(s))" @change="toggle(keyOf(s))")
             | {{ s.name }}
+            span.alien-tag(v-if="s.alien") 外來種
     p.none.muted(v-if="options.length && !rows.length") 請至少選一個物種。
     .scroll(v-else-if="rows.length")
       .heatmap__grid(@pointerleave="hover = null")
@@ -80,7 +86,9 @@ const tipStyle = computed(() => {
           span.tick(v-if="(h - 1) % 3 === 0") {{ hourLabel(h - 1) }}
           span.tick.end(v-if="h === 24") 24
         .totalh 總次數
-        template(v-for="r in rows" :key="r.key")
+        template(v-for="(r, ri) in rows" :key="r.key")
+          //- the alien species are a group of their own below the natives
+          .heat-group.alien(v-if="r.alien && (ri === 0 || !rows[ri - 1]!.alien)") 外來種
           .name(:title="r.name" :class="{ on: hover?.row === r }") {{ r.name }}
           .cell(
             v-for="c in r.cells"
@@ -152,6 +160,30 @@ figcaption {
 }
 .chip input {
   margin: 0;
+}
+.chip.alien.on {
+  color: #5a1a3d;
+  background: #f6e3ef;
+  border-color: #a3306f;
+}
+.alien-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #a3306f;
+}
+.heat-group {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding-left: 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.heat-group.alien {
+  margin-top: 14px;
+  color: #a3306f;
+  border-bottom-color: #a3306f66;
 }
 .heatmap__grid {
   display: grid;
