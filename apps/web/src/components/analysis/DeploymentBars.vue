@@ -102,4 +102,14 @@ li {
   font-size: 0.8rem;
   white-space: nowrap;
 }
+@media (max-width: 600px) {
+  /* a phone: name, bar and value share a row; the small print goes underneath */
+  li {
+    grid-template-columns: minmax(4.5rem, 7rem) minmax(0, 1fr) 3rem;
+  }
+  .sub {
+    grid-column: 1 / -1;
+    text-align: right;
+  }
+}
 </style>

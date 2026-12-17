@@ -188,4 +188,12 @@ label.wide {
 .err {
   color: var(--danger);
 }
+@media (max-width: 600px) {
+  /* a phone scrolls the table itself, not the page */
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
 </style>

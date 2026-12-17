@@ -167,6 +167,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
               td.num {{ s.deployments }}
               td.small.nw {{ when(s.firstSeen) }} ～ {{ when(s.lastSeen) }}
       p.muted(v-else) 這個條件下還沒有已標記的動物紀錄。
+      p.muted.pick-note(v-if="stats.species.length" role="status") {{ chosen ? `已選「${chosen.name}」：只有下方的「活動時段」改成這個物種；上方表格、物種與布設長條圖、摘要數字仍是全部物種。再點一次該列取消。` : "點物種表的一列，可以只看那個物種的活動時段（只影響「活動時段」圖，其他數字不變）。" }}
       .charts.wide
         SpeciesBars(:species="stats.species" :camera-days="stats.summary.cameraDays" :metric="metric")
         DeploymentBars(:deployments="stats.deployments" :metric="metric")
@@ -371,9 +372,12 @@ th {
 }
 .charts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 14px;
   margin-top: 18px;
+}
+.charts > * {
+  min-width: 0;
 }
 .charts.wide {
   grid-template-columns: 1fr;

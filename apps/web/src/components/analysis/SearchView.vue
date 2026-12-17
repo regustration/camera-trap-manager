@@ -6,6 +6,7 @@ import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[] }>();
+const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
 const emit = defineEmits<{ play: [item: SearchItem] }>();
 
 const PAGE = 48;
@@ -109,7 +110,9 @@ const chips = (i: SearchItem) =>
 
 <template lang="pug">
   div
-    form.filters(aria-label="搜尋條件" @submit.prevent="load(false)")
+    //- narrow screens: the 12 conditions fold away so the results are not pushed off the screen
+    button.filters-toggle(type="button" :aria-expanded="showFilters" aria-controls="search-filters" @click="showFilters = !showFilters") {{ showFilters ? "收起搜尋條件" : "展開搜尋條件" }}{{ active ? `（已套用 ${active} 項）` : "" }}
+    form#search-filters.filters(:class="{ folded: !showFilters }" aria-label="搜尋條件" @submit.prevent="load(false)")
       label
         | 檔名或備註 
         input(v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰")
@@ -171,8 +174,9 @@ const chips = (i: SearchItem) =>
     p.count(role="status")
       template(v-if="loading && !items.length") 搜尋中…
       template(v-else)
-        | 共 {{ total }} 個檔案
+        | 全專案 · {{ active ? "符合條件" : "共" }} {{ total }} 個檔案
         span(v-if="total > items.length") （已顯示 {{ items.length }}）
+        span.muted(v-if="active") · 已套用 {{ active }} 項條件
     ul.search__grid(v-if="items.length")
       li(v-for="i in items" :key="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
@@ -200,6 +204,20 @@ const chips = (i: SearchItem) =>
 </template>
 
 <style scoped>
+.filters-toggle {
+  display: none;
+  width: 100%;
+  margin-bottom: 8px;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .filters-toggle {
+    display: block;
+  }
+  .filters.folded {
+    display: none;
+  }
+}
 .filters {
   display: flex;
   flex-wrap: wrap;

@@ -258,6 +258,8 @@ h2 {
   max-width: 70ch;
 }
 table {
+  display: block; /* a phone scrolls the table itself, not the page */
+  overflow-x: auto;
   width: 100%;
   border-collapse: collapse;
   margin-bottom: 14px;

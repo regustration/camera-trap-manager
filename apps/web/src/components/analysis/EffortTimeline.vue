@@ -62,7 +62,7 @@ figcaption {
 }
 .row {
   display: grid;
-  grid-template-columns: 10rem 1fr;
+  grid-template-columns: minmax(5rem, 10rem) minmax(0, 1fr);
   gap: 8px;
   align-items: center;
   margin-bottom: 5px;
@@ -95,9 +95,18 @@ figcaption {
   overflow: hidden;
 }
 .scale {
+  min-width: 0;
+  gap: 4px;
+  overflow: hidden;
   display: flex;
   justify-content: space-between;
   font-size: 0.72rem;
   color: var(--muted);
+}
+@media (max-width: 600px) {
+  /* six dates do not fit a phone: show every other one */
+  .scale > span:nth-child(even) {
+    display: none;
+  }
 }
 </style>
