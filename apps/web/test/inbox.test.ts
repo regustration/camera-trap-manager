@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignHint, defaultDeploymentId, deploymentChoices, fitsDeployment, folderLabel, scannerStale } from "@/lib/upload/inbox";
+import { assignHint, defaultDeploymentId, deploymentChoices, fitsDeployment, folderLabel, inboxOverview, scannerStale } from "@/lib/upload/inbox";
 
 const dep = (id: string, cameraName: string, start: string | null, end: string | null, locationName: string | null = null) => ({
   id,
@@ -105,5 +105,19 @@ describe("assignHint", () => {
   it("has nothing to say before the files have dates, and no gap for a first card", () => {
     expect(assignHint({ mtimeFrom: null, mtimeTo: null }, taipei, undefined)).toBeNull();
     expect(assignHint(files, taipei, undefined)).toMatchObject({ previous: null, overlap: false, gapDays: null });
+  });
+});
+
+describe("inboxOverview keeps the three states apart", () => {
+  const now = Date.parse("2026-11-29T10:00:00Z");
+  const b = (status: "PENDING_ASSIGN" | "ASSIGNED" | "PROCESSING" | "REVIEW") => ({ status });
+  it("never scanned, stale and fresh", () => {
+    expect(inboxOverview(null, [], now).scan).toBe("never");
+    expect(inboxOverview({ scannedAt: "2026-11-29T09:00:00Z" }, [], now).scan).toBe("stale");
+    expect(inboxOverview({ scannedAt: "2026-11-29T09:59:30Z" }, [], now).scan).toBe("fresh");
+  });
+  it("counts waiting, working and warned separately", () => {
+    const o = inboxOverview(null, [b("PENDING_ASSIGN"), b("PENDING_ASSIGN"), b("ASSIGNED"), b("PROCESSING"), b("REVIEW")], now);
+    expect([o.waiting, o.working, o.warned]).toEqual([2, 2, 1]);
   });
 });

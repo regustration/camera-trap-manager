@@ -5,14 +5,16 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "@/api";
 import { ago } from "@/lib/project/calendar";
 import { formatBytes } from "@/lib/format";
-import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, scannerStale, syncNote, today } from "@/lib/upload/inbox";
+import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, inboxOverview, scannerStale, syncNote, today } from "@/lib/upload/inbox";
 
 const props = defineProps<{
   projectId: string;
   projectName: string;
   deployments: DeploymentSummary[];
+  /** Why the last "check suspect files" jump was refused (stale batch); the page stays here. */
+  reviewError?: string | null;
 }>();
-const emit = defineEmits<{ close: []; changed: []; review: [deploymentId: string] }>();
+const emit = defineEmits<{ close: []; changed: []; review: [deploymentId: string, batchId: string]; "dismiss-review-error": [] }>();
 
 const POLL_MS = 5000;
 const data = ref<InboxResponse | null>(null);
@@ -92,6 +94,7 @@ const place = (b: InboxBatch) => `${b.camera ?? "—"}${b.locationName ? ` · ${
 
 const sync = computed(() => syncNote(data.value?.sync, now.value));
 const stale = computed(() => scannerStale(data.value?.scan?.scannedAt, now.value));
+const overview = computed(() => inboxOverview(data.value?.scan, data.value?.batches ?? [], now.value));
 const pending = computed(() => data.value?.batches.filter((b) => b.status === "PENDING_ASSIGN") ?? []);
 const others = computed(() => data.value?.batches.filter((b) => b.status !== "PENDING_ASSIGN") ?? []);
 </script>
@@ -107,12 +110,29 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
       | 把 SD 卡的內容複製到收件匣資料夾的 
       code {{ projectName }}/任意資料夾/
       |  底下（一張卡一個資料夾）， 系統偵測到新檔案後會出現在這裡，選好布設就會開始匯入。檔案處理完會從收件匣移走。
+    p.err(v-if="reviewError" role="alert")
+      | {{ reviewError }}
+      button.link(@click="emit('dismiss-review-error')") 知道了，留在收件匣
     p.err(v-if="error" role="alert")
       | 無法載入：{{ error }} 
       button.link(@click="load") 重試
     p.muted(v-else-if="!data") 載入中…
     template(v-else)
-      p.note.warn(v-if="stale" role="status") 掃描器{{ data.scan ? `最後一次在 ${ago(data.scan.scannedAt, now)}執行` : "還沒有執行過" }}， worker 可能沒有在跑。新放進收件匣的檔案要等 worker 啟動後才會出現。
+      //- three different things, kept apart: not scanned yet / waiting for a person / warned when it was imported
+      ul.inbox-states(aria-label="收件匣狀態")
+        li(:class="{ warn: overview.scan !== 'fresh' }")
+          strong {{ overview.scan === "never" ? "尚未掃描" : overview.scan === "stale" ? "掃描太久沒更新" : "掃描正常" }}
+          span.muted.small {{ overview.scan === "fresh" ? "新放進來的檔案會陸續出現" : "新放進來的檔案可能還沒出現" }}
+        li(:class="{ warn: overview.waiting }")
+          strong 等待指派 {{ overview.waiting }}
+          span.muted.small {{ overview.waiting ? "要選布設後才會開始匯入" : "沒有等你指派的批次" }}
+        li(v-if="overview.working")
+          strong 匯入中 {{ overview.working }}
+          span.muted.small 背景程式處理中
+        li(:class="{ warn: overview.warned }")
+          strong 匯入時有時間警示 {{ overview.warned }}
+          span.muted.small {{ overview.warned ? "歷史紀錄，不代表現在還有可疑檔案" : "沒有" }}
+      p.note.warn(v-if="stale" role="status") 掃描器{{ data.scan ? `最後一次在 ${ago(data.scan.scannedAt, now)}執行` : "還沒有執行過" }}，worker 可能沒有在跑；新放進收件匣的檔案要等 worker 啟動後才會出現。
       p.note(v-if="sync" :class="{ warn: sync.warn }" role="status") {{ sync.text }}
       ul.note.warnings(v-if="data.scan?.warnings.length" aria-label="掃描警告")
         li(v-for="w in data.scan.warnings" :key="w") {{ w }}
@@ -163,7 +183,7 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
           template(v-if="b.copying") · 還有 {{ b.copying }} 個複製中
         p.small(v-if="b.status === 'REVIEW' && b.deploymentId")
           | 有檔案的時間可疑，請檢查。 
-          button.link(@click="emit('review', b.deploymentId)") 到檔案頁看可疑的檔案
+          button.link(@click="emit('review', b.deploymentId, b.id)") 到檔案頁看可疑的檔案
 </template>
 
 <style scoped>
@@ -260,5 +280,25 @@ select {
 }
 .empty {
   margin: 16px 0 4px;
+}
+.inbox-states {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 8px;
+}
+.inbox-states li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+.inbox-states li.warn {
+  border-color: var(--suspect);
 }
 </style>

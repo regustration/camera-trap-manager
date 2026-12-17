@@ -119,7 +119,32 @@ export const INBOX_STATUS_LABEL: Record<InboxBatch["status"], string> = {
   PENDING_ASSIGN: "待指派",
   ASSIGNED: "排隊中",
   PROCESSING: "處理中",
-  REVIEW: "待檢查",
+  REVIEW: "匯入時有時間警示",
 };
 
 export const folderLabel = (folder: string | null) => folder ?? "（散檔）";
+
+export interface InboxOverview {
+  /** The scanner has never run, or not lately: files put in the inbox may simply not be listed yet. */
+  scan: "never" | "stale" | "fresh";
+  /** Batches found and waiting for a person to pick their deployment. */
+  waiting: number;
+  /** Batches queued or being imported by the worker. */
+  working: number;
+  /** Finished imports that ended with a time warning. History: it says nothing about how many files are suspect now. */
+  warned: number;
+}
+
+/** The three things the inbox page must keep apart: not scanned yet, waiting for assignment, warned at import. */
+export function inboxOverview(
+  scan: { scannedAt: string } | null | undefined,
+  batches: ReadonlyArray<Pick<InboxBatch, "status">>,
+  now = Date.now(),
+): InboxOverview {
+  return {
+    scan: !scan ? "never" : scannerStale(scan.scannedAt, now) ? "stale" : "fresh",
+    waiting: batches.filter((b) => b.status === "PENDING_ASSIGN").length,
+    working: batches.filter((b) => b.status === "ASSIGNED" || b.status === "PROCESSING").length,
+    warned: batches.filter((b) => b.status === "REVIEW").length,
+  };
+}

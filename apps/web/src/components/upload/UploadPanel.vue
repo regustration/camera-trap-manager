@@ -173,11 +173,24 @@ const STATE_LABEL: Record<State, string> = {
         | 匯入影片 
         span.muted · {{ deploymentLabel }}
       button.link(:disabled="phase === 'uploading'" @click="emit('close')") 關閉
-    p.muted.intro 從 SD 卡或電腦選取 MP4、MOV、AVI、JPG 檔案，會匯入到上面這個布設。檔名與檔案修改時間都會保留（時間檢查要用）， 重複的檔案會自動略過。上傳時請不要關閉這個分頁。
-    label.when(v-if="phase === 'pick'")
-      | 這張卡的回收日 
-      input(v-model="retrievedOn" type="date" required)
-      span.muted.small 用來替這個批次命名；通常就是今天。
+    //- where it goes, which collection day names the batch, and how much is picked: one block, before anything is sent
+    dl.upload-panel__target(aria-label="匯入目標")
+      div
+        dt 目標布設
+        dd {{ deploymentLabel }}
+      div
+        dt 回收日
+        dd
+          label(v-if="phase === 'pick'")
+            input(v-model="retrievedOn" type="date" required aria-label="這張卡的回收日")
+          template(v-else) {{ retrievedOn || "—" }}
+      div
+        dt 檔案
+        dd {{ rows.length ? `${rows.length} 個` : "尚未選擇" }}
+      div
+        dt 容量
+        dd {{ rows.length ? formatBytes(totalBytes) : "—" }}
+    p.muted.intro 依回收日建立一個新批次，不會附加到側欄目前選的工作批次（回收日用來替批次命名，通常就是今天）。可選 MP4、MOV、AVI、JPG。檔名與檔案修改時間都會保留（時間檢查要用），重複的檔案會自動略過。上傳時請不要關閉這個分頁。
     .drop(
       v-if="phase !== 'uploading'"
       :class="{ over: dragging }"
@@ -251,6 +264,28 @@ const STATE_LABEL: Record<State, string> = {
 </template>
 
 <style scoped>
+.upload-panel__target {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 8px 16px;
+  margin: 10px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.upload-panel__target > div {
+  min-width: 0;
+}
+.upload-panel__target dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.upload-panel__target dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 .panel {
   background: var(--surface);
   border: 1px solid var(--accent);
