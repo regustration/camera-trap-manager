@@ -25,8 +25,8 @@ const props = defineProps<{
   canEdit: boolean;
   /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
   dismissed: ReadonlySet<string>;
-  /** Saves a hand-corrected temperature / pressure; resolves to an error message, or null when it worked. */
-  saveOverlay?: (row: MediaRow, patch: { temperatureC: number | null; pressureInHg: number | null }) => Promise<string | null>;
+  /** The file whose temperature / pressure popover is open. */
+  activeOverlayId?: string | null;
   /** The name registered on the camera: what a misread name can be corrected to (editors only). */
   registeredName?: string | null;
   /** The observations (species tags) of the event each file belongs to, by media id. */
@@ -47,35 +47,10 @@ const emit = defineEmits<{
   correct: [row: MediaRow, button: HTMLElement];
   dismiss: [row: MediaRow];
   "correct-name": [row: MediaRow];
+  "edit-overlay": [row: MediaRow, button: HTMLElement];
   restore: [row: MediaRow];
   "empty-action": [];
 }>();
-
-// Hand-correcting the temperature / pressure the strip reader got wrong (or could not read).
-const editing = ref<string | null>(null);
-const draftT = ref("");
-const draftP = ref("");
-const editErr = ref<string | null>(null);
-const saving = ref(false);
-function startEdit(r: MediaRow) {
-  editing.value = r.id;
-  draftT.value = r.overlay.temperatureC === null ? "" : String(r.overlay.temperatureC);
-  draftP.value = r.overlay.pressureInHg === null ? "" : r.overlay.pressureInHg.toFixed(2);
-  editErr.value = null;
-}
-async function saveEdit(r: MediaRow) {
-  if (!props.saveOverlay || saving.value) return;
-  const num = (s: string) => (s.trim() === "" ? null : Number(s));
-  const patch = { temperatureC: num(draftT.value), pressureInHg: num(draftP.value) };
-  if ((patch.temperatureC !== null && Number.isNaN(patch.temperatureC)) || (patch.pressureInHg !== null && Number.isNaN(patch.pressureInHg))) {
-    editErr.value = "請輸入數字";
-    return;
-  }
-  saving.value = true;
-  editErr.value = await props.saveOverlay(r, patch);
-  saving.value = false;
-  if (!editErr.value) editing.value = null;
-}
 
 const lockedRow = (r: MediaRow) => !!(r.batchId && props.lockedBatchIds?.has(r.batchId));
 /** Clicking the time opens the correction form: only for editors, and not on an archived batch. */
@@ -243,19 +218,13 @@ onBeforeUnmount(() => {
                   | 已確認為辨識錯誤
                   button.link(@click="$emit('restore', r)") 還原
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
-            template(v-if="saveOverlay && r.overlay.read && canCorrect(r)")
-              form.ov-edit(v-if="editing === r.id" @submit.prevent="saveEdit(r)" @click.stop)
-                label
-                  | 溫度 °C
-                  input(v-model="draftT" type="number" inputmode="decimal" step="0.1" min="-40" max="60")
-                label
-                  | 氣壓 inHg
-                  input(v-model="draftP" type="number" inputmode="decimal" step="0.01" min="24" max="32")
-                p.err(v-if="editErr" role="alert") {{ editErr }}
-                .ov-edit__actions
-                  button(type="submit" :disabled="saving") {{ saving ? "儲存中…" : "儲存" }}
-                  button.link(type="button" @click="editing = null") 取消
-              button.link.small(v-else type="button" @click="startEdit(r)") 修正溫度、氣壓
+            button.link.small(
+              v-if="r.overlay.read && canCorrect(r)"
+              type="button"
+              aria-haspopup="dialog"
+              :aria-expanded="activeOverlayId === r.id"
+              @click.stop="emit('edit-overlay', r, $event.currentTarget as HTMLElement)"
+            ) 修正溫度、氣壓
         tr(v-if="rows.length === 0")
           td.empty(:colspan="batchNames ? 9 : 8")
             .empty__msg(role="status")
@@ -464,24 +433,6 @@ td.sp {
 .chip.unclassified {
   background: var(--corrected-bg);
   color: var(--corrected);
-}
-.ov-edit {
-  display: grid;
-  gap: 4px;
-  margin-top: 4px;
-  font-size: 0.8rem;
-}
-.ov-edit label {
-  display: grid;
-  gap: 2px;
-}
-.ov-edit input {
-  width: 7rem;
-}
-.ov-edit__actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
 }
 .mismatch {
   color: var(--warn);

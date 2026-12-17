@@ -21,6 +21,7 @@ import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
 import CorrectionPanel from "@/components/tagging/CorrectionPanel.vue";
+import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
@@ -160,18 +161,6 @@ async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraNa
     await loadDeployment();
     if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
   });
-}
-/** Save a hand-corrected temperature / pressure; returns an error message for the form, or null. */
-async function saveOverlayValues(row: { id: string }, patch: { temperatureC: number | null; pressureInHg: number | null }): Promise<string | null> {
-  try {
-    await api.correctOverlayValues(row.id, patch);
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return null; // handled by the unauthorized handler
-    return (e as Error).message;
-  }
-  toast("已修正這個檔案的溫度與氣壓");
-  await loadDeployment();
-  return null;
 }
 function restoreNameMismatch(id: string) {
   const next = new Set(dismissedMismatch.value);
@@ -838,7 +827,28 @@ function bindFilesSticky(el: unknown) {
 onBeforeUnmount(() => stickyObserver?.disconnect());
 
 const correctionAnchorEl = ref<HTMLElement | null>(null);
+// The temperature / pressure popover (like the time correction one it opens next to its button).
+const editingOverlay = ref<MediaRow | null>(null);
+const overlayAnchorEl = ref<HTMLElement | null>(null);
+function startOverlayEdit(row: MediaRow, button: HTMLElement) {
+  if (editingOverlay.value?.id === row.id) {
+    editingOverlay.value = null; // the same button again closes the popover
+    return;
+  }
+  panel.value = null;
+  correcting.value = null;
+  overlayAnchorEl.value = button;
+  editingOverlay.value = row;
+}
+async function overlayValuesSaved() {
+  editingOverlay.value = null;
+  toast("已修正這個檔案的溫度與氣壓");
+  await run(loadDeployment);
+}
+// What it was opened for is gone when the page, deployment, batch or a panel changes.
+watch([view, deploymentId, batchId, panel], () => (editingOverlay.value = null));
 async function startCorrection(row: MediaRow, button: HTMLElement) {
+  editingOverlay.value = null;
   if (correcting.value?.id === row.id) {
     correcting.value = null; // the same button again closes the popover
     return;
@@ -1254,6 +1264,14 @@ function openDeployment(id: string) {
                 @open="openDeployment"
               )
               template(v-else-if="view === 'files'")
+                OverlayValuesPanel(
+                  v-if="editingOverlay && canEdit"
+                  :key="editingOverlay.id"
+                  :row="editingOverlay"
+                  :anchor-el="overlayAnchorEl"
+                  @close="editingOverlay = null"
+                  @saved="overlayValuesSaved"
+                )
                 CorrectionPanel(
                   v-if="correcting && canEdit"
                   :key="correcting.id"
@@ -1305,7 +1323,7 @@ function openDeployment(id: string) {
                   :can-edit="canEdit && !currentLocked"
                   :active-anchor-id="correcting?.id ?? null"
                   :dismissed="dismissedMismatch"
-                  :save-overlay="saveOverlayValues"
+                  :active-overlay-id="editingOverlay?.id ?? null"
                   :registered-name="current.cameraOverlayName ?? null"
                   @dismiss="dismissNameMismatch([$event.id])"
                   @correct-name="correctNameMismatch([$event])"
@@ -1316,6 +1334,7 @@ function openDeployment(id: string) {
                   :empty-action-label="emptyFiles?.action"
                   @empty-action="clearFileFilters"
                   @correct="startCorrection"
+                  @edit-overlay="startOverlayEdit"
                 )
                 CorrectionList(:rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert")
               .split(v-else ref="splitEl")

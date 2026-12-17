@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type CorrectionInput, type CorrectionRow, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
+import { usePopover } from "@/lib/popover";
 import { STATUS_LABEL, formatInstant, formatOffset, formatWall, parseIssues, wallFromInput } from "@/lib/format";
 
 const props = defineProps<{
@@ -19,53 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; applied: [] }>();
 
 // ---- popover placement: fixed next to the button, flipped above it when there is more room there
-const panelEl = ref<HTMLElement | null>(null);
-const pos = ref<Record<string, string>>({});
-function place() {
-  const a = props.anchorEl;
-  if (!a || !a.isConnected) return;
-  const r = a.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const gap = 6;
-  const margin = 12;
-  const width = Math.min(640, vw - 2 * margin);
-  const below = vh - r.bottom - gap - margin;
-  const above = r.top - gap - margin;
-  const s: Record<string, string> = {
-    width: `${width}px`,
-    left: `${Math.min(Math.max(r.right - width, margin), vw - width - margin)}px`,
-  };
-  if (below >= 360 || below >= above) {
-    s.top = `${r.bottom + gap}px`;
-    s.maxHeight = `${Math.max(below, 160)}px`;
-  } else {
-    s.bottom = `${vh - r.top + gap}px`;
-    s.maxHeight = `${Math.max(above, 160)}px`;
-  }
-  pos.value = s;
-}
-function onPointerDown(e: PointerEvent) {
-  const t = e.target as Node;
-  if (panelEl.value?.contains(t) || props.anchorEl?.contains(t)) return;
-  emit("close");
-}
-function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape") emit("close");
-}
-onMounted(() => {
-  place();
-  window.addEventListener("resize", place);
-  window.addEventListener("scroll", place, true); // capture: the table scrolls inside its own box
-  document.addEventListener("pointerdown", onPointerDown);
-  document.addEventListener("keydown", onKey);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener("resize", place);
-  window.removeEventListener("scroll", place, true);
-  document.removeEventListener("pointerdown", onPointerDown);
-  document.removeEventListener("keydown", onKey);
-});
+const { panelEl, pos } = usePopover({ anchorEl: () => props.anchorEl, maxWidth: 640, roomBelow: 360, close: () => emit("close") });
 
 // ---- why the time is flagged: shown first, so a person knows what they are fixing (or what was fixed, and why)
 const issues = computed(() => parseIssues(props.anchor.timeNote));
