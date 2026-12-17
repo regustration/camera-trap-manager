@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import { api, type Member, type Role } from "@/api";
-import { ROLE_LABEL } from "@/lib/format";
+import { ROLE_ABILITY, ROLE_LABEL } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; projectName: string; currentUserId: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -71,7 +71,11 @@ watch(() => props.projectId, () => act(async () => {}));
         | 成員管理 
         span.muted · {{ projectName }}
       button.link(@click="emit('close')") 關閉
-    p.muted.intro 檢視者：瀏覽與播放。編輯者：另可校正時間。管理員：另可管理成員。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
+    p.muted.intro 以下角色只適用於「{{ projectName }}」這個專案。系統管理員（可管理所有使用者）是另一回事，在「使用者」頁設定。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
+    dl.members-panel__roles(aria-label="各角色可以做的事")
+      div(v-for="r in ROLES" :key="r")
+        dt {{ ROLE_LABEL[r] }}
+        dd {{ ROLE_ABILITY[r]!.join("；") }}
     table
       thead
         tr
@@ -192,5 +196,32 @@ label.check {
 }
 .ok {
   color: var(--ok);
+}
+@media (max-width: 600px) {
+  /* a phone scrolls the table itself, not the page */
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+.members-panel__roles {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 14px;
+  font-size: 0.85rem;
+}
+.members-panel__roles div {
+  display: flex;
+  gap: 10px;
+}
+.members-panel__roles dt {
+  flex: none;
+  min-width: 4em;
+  font-weight: 600;
+}
+.members-panel__roles dd {
+  margin: 0;
+  color: var(--muted);
 }
 </style>

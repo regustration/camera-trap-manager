@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { api, type MeResponse } from "@/api";
 
 defineProps<{ me: MeResponse }>();
@@ -11,12 +11,19 @@ const again = ref("");
 const error = ref<string | null>(null);
 const done = ref(false);
 const busy = ref(false);
+const againEl = ref<HTMLInputElement | null>(null);
+const currentEl = ref<HTMLInputElement | null>(null);
+/** Which field the error belongs to: it is shown beside it and the cursor goes there. */
+const errorField = ref<"current" | "again" | null>(null);
 
 async function submit() {
   error.value = null;
+  errorField.value = null;
   done.value = false;
   if (next.value !== again.value) {
     error.value = "兩次輸入的新密碼不一致";
+    errorField.value = "again";
+    void nextTick(() => againEl.value?.focus());
     return;
   }
   busy.value = true;
@@ -26,6 +33,11 @@ async function submit() {
     done.value = true;
   } catch (e) {
     error.value = (e as Error).message;
+    // a wrong current password is the one error the server can tell apart by status; other errors stay at the bottom
+    if ((e as { status?: number }).status === 401 || (e as { status?: number }).status === 403) {
+      errorField.value = "current";
+      void nextTick(() => currentEl.value?.focus());
+    }
   } finally {
     busy.value = false;
   }
@@ -42,14 +54,33 @@ async function submit() {
       h3.m-0(class="text-[0.95rem]") 修改密碼
       label.flex.flex-col.gap-1(class="text-[0.9rem]")
         | 目前的密碼 
-        input(v-model="current" type="password" autocomplete="current-password" required)
+        input(
+          ref="currentEl"
+          v-model="current"
+          type="password"
+          autocomplete="current-password"
+          required
+          :aria-invalid="errorField === 'current'"
+          :aria-describedby="errorField === 'current' ? 'account-error' : undefined"
+        )
+        span.text-danger(v-if="errorField === 'current'" id="account-error" class="text-[0.85rem]") {{ error }}
       label.flex.flex-col.gap-1(class="text-[0.9rem]")
         | 新密碼（至少 10 個字元） 
         input(v-model="next" type="password" autocomplete="new-password" required minlength="10")
       label.flex.flex-col.gap-1(class="text-[0.9rem]")
         | 再輸入一次新密碼 
-        input(v-model="again" type="password" autocomplete="new-password" required minlength="10")
-      p.text-danger(class="my-1.5" v-if="error" role="alert") {{ error }}
+        input(
+          ref="againEl"
+          v-model="again"
+          type="password"
+          autocomplete="new-password"
+          required
+          minlength="10"
+          :aria-invalid="errorField === 'again'"
+          :aria-describedby="errorField === 'again' ? 'account-error' : undefined"
+        )
+        span.text-danger(v-if="errorField === 'again'" id="account-error" class="text-[0.85rem]") {{ error }}
+      p.text-danger(class="my-1.5" v-if="error && !errorField" role="alert") {{ error }}
       p.text-ok(class="my-1.5" v-if="done" role="status") 密碼已更新，其他裝置上的登入已被登出。
       button.primary(type="submit" :disabled="busy") 更新密碼
 </template>

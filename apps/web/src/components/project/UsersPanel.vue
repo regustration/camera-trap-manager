@@ -123,6 +123,14 @@ const doCreate = () =>
     create.email = create.name = create.password = "";
   }, "已建立帳號。請私下把初始密碼告訴對方，並到專案的「成員」把他加進專案");
 
+/** Active accounts first; disabled ones are kept apart so they do not look like part of the working list. */
+const groups = computed(() =>
+  [
+    { label: "使用中", list: users.value.filter((u) => !u.disabled) },
+    { label: "已停用", list: users.value.filter((u) => u.disabled) },
+  ].filter((g) => g.list.length),
+);
+
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW", { hour12: false }) : "從未登入");
 </script>
 
@@ -143,56 +151,59 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
             th 最近登入
             th
         tbody
-          template(v-for="u in users" :key="u.id")
-            tr(:class="{ off: u.disabled }")
-              td
-                | {{ u.email }}
-                span.muted(v-if="u.id === props.currentUserId") （你）
-                .muted.small(v-if="u.name") {{ u.name }}
-              td
-                span.badge.off(v-if="u.disabled") 已停用
-                span.badge.warn(v-else-if="!u.hasPassword") 尚未設定密碼
-                span.badge.on(v-else) 使用中
-                span.badge.sys(v-if="u.isSuperuser") 系統管理員
-              td.small
-                template(v-if="u.projects.length")
-                  div(v-for="p in u.projects" :key="p.id")
-                    | {{ p.name }} 
-                    span.muted · {{ ROLE_LABEL[p.role] }}
-                span.muted(v-else) 沒有加入任何專案
-              td.small.nw {{ when(u.lastLoginAt) }}
-              td.end
-                template(v-if="confirmDisable === u.id")
-                  button.danger(:disabled="busy" @click="setDisabled(u, true)") 確定停用
-                  button.link(@click="confirmDisable = null") 取消
-                button.kebab(
-                  v-else
-                  type="button"
-                  aria-haspopup="menu"
-                  :aria-expanded="menuFor === u.id"
-                  :aria-label="`${u.email} 的操作`"
-                  title="更多操作"
-                  @click="toggleMenu(u, $event)"
-                )
-                  svg(viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true")
-                    circle(cx="12" cy="5" r="2")
-                    circle(cx="12" cy="12" r="2")
-                    circle(cx="12" cy="19" r="2")
-            tr.users-panel__reset-row(v-if="resetting === u.id")
-              td(colspan="5")
-                form.row(@submit.prevent="doReset(u)")
-                  label
-                    | {{ u.email }} 的新密碼（至少 {{ MIN_PASSWORD }} 個字元） 
-                    input(
-                      v-model="resetPassword"
-                      type="password"
-                      :minlength="MIN_PASSWORD"
-                      maxlength="500"
-                      required
-                      autocomplete="new-password"
-                    )
-                  button.primary(type="submit" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
-                  button(type="button" @click="resetting = null") 取消
+          template(v-for="g in groups" :key="g.label")
+            tr.users-panel__group
+              th(colspan="5" scope="colgroup") {{ g.label }}（{{ g.list.length }}）
+            template(v-for="u in g.list" :key="u.id")
+              tr(:class="{ off: u.disabled }")
+                td
+                  | {{ u.email }}
+                  span.muted(v-if="u.id === props.currentUserId") （你）
+                  .muted.small(v-if="u.name") {{ u.name }}
+                td
+                  span.badge.off(v-if="u.disabled") 已停用
+                  span.badge.warn(v-else-if="!u.hasPassword") 尚未設定密碼
+                  span.badge.on(v-else) 使用中
+                  span.badge.sys(v-if="u.isSuperuser") 系統管理員
+                td.small
+                  template(v-if="u.projects.length")
+                    div(v-for="p in u.projects" :key="p.id")
+                      | {{ p.name }}&#32;
+                      span.muted · {{ ROLE_LABEL[p.role] }}
+                  span.muted(v-else) 沒有加入任何專案
+                td.small.nw {{ when(u.lastLoginAt) }}
+                td.end
+                  template(v-if="confirmDisable === u.id")
+                    button.danger(:disabled="busy" @click="setDisabled(u, true)") 確定停用
+                    button.link(@click="confirmDisable = null") 取消
+                  button.kebab(
+                    v-else
+                    type="button"
+                    aria-haspopup="menu"
+                    :aria-expanded="menuFor === u.id"
+                    :aria-label="`${u.email} 的操作`"
+                    title="更多操作"
+                    @click="toggleMenu(u, $event)"
+                  )
+                    svg(viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true")
+                      circle(cx="12" cy="5" r="2")
+                      circle(cx="12" cy="12" r="2")
+                      circle(cx="12" cy="19" r="2")
+              tr.users-panel__reset-row(v-if="resetting === u.id")
+                td(colspan="5")
+                  form.row(@submit.prevent="doReset(u)")
+                    label
+                      | {{ u.email }} 的新密碼（至少 {{ MIN_PASSWORD }} 個字元）&#32;
+                      input(
+                        v-model="resetPassword"
+                        type="password"
+                        :minlength="MIN_PASSWORD"
+                        maxlength="500"
+                        required
+                        autocomplete="new-password"
+                      )
+                    button.primary(type="submit" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
+                    button(type="button" @click="resetting = null") 取消
     ul.kmenu(
       v-if="menuUser"
       role="menu"
@@ -219,8 +230,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
       li(role="none")
         button(v-if="menuUser.isSuperuser" type="button" role="menuitem" :disabled="busy" @click="setSuper(menuUser, false)") 取消系統管理員
         button(v-else type="button" role="menuitem" :disabled="busy || menuUser.disabled" @click="setSuper(menuUser, true)") 設為系統管理員
-    form.create(@submit.prevent="doCreate")
-      h3 建立帳號
+    form.create(@submit.prevent="doCreate" aria-labelledby="create-user-title")
+      h3#create-user-title 建立新帳號
       .row
         label
           | Email 
@@ -381,5 +392,13 @@ label {
 }
 .ok {
   color: var(--ok);
+}
+.users-panel__group th {
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  padding: 6px 10px;
 }
 </style>

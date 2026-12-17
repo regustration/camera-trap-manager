@@ -183,6 +183,13 @@ export const isProcessing = (status: string) => status === "PENDING" || status =
 
 export const ROLE_LABEL: Record<string, string> = { ADMIN: "管理員", EDITOR: "編輯者", VIEWER: "檢視者" };
 
+/** What each project role can do here, as the pages enforce it (see canEditRole / isAdminRole / canUseImport). */
+export const ROLE_ABILITY: Record<string, string[]> = {
+  VIEWER: ["瀏覽、播放、搜尋、統計與地圖"],
+  EDITOR: ["檢視者能做的一切", "標記事件、校正時間、批次整理、編輯相機與布設、製作報告"],
+  ADMIN: ["編輯者能做的一切", "匯入與收件匣、管理成員與專案設定"],
+};
+
 export const canEditRole = (role: string | undefined) => role === "EDITOR" || role === "ADMIN";
 export const isAdminRole = (role: string | undefined) => role === "ADMIN";
 /** Importing (inbox and web upload) is for project administrators only. Mirrors IMPORT_MIN_ROLE in the API (apps/api/src/auth/authz.ts). */

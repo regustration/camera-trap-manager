@@ -61,7 +61,7 @@ const remove = (id: string) =>
 <template lang="pug">
   section.panel(aria-label="專案")
     header
-      h2 專案
+      h2 專案管理
       button.link(@click="emit('close')") 關閉
     p.muted.intro 專案是一組相機、布設、物種清單與成員的集合，權限以專案為單位。建立專案的人自動成為該專案的管理員，之後可在「成員」加入其他人。
     table(v-if="props.projects.length")
@@ -174,5 +174,18 @@ label.wide {
 }
 .ok {
   color: var(--ok);
+}
+@media (max-width: 600px) {
+  /* a phone scrolls the table itself, not the page */
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+/* edit / members / delete sit a little apart, so a slip does not hit 刪除 */
+td.end button + button,
+td.end button + template + button {
+  margin-left: 14px;
 }
 </style>
