@@ -138,7 +138,6 @@ function confirmBlank() {
         :batch-count="batches.length"
         :can-edit="canEdit"
         :busy="batchBusy"
-        :tz="tz"
         @act="emit('batch-action', $event)"
       )
       nav.filters(aria-label="事件篩選")

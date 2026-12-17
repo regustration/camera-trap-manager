@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// The strip above the event list: which batch (one SD card) is open, how far along its tagging is, and what can be done
-// with it next (mark it completed, archive it, reopen it). The batch itself is chosen in the sidebar, so there is only
-// one place that decides the scope.
+// The strip above the event list: how far along the open batch's tagging is, and what can be done with it next (mark it
+// completed, archive it, reopen it). The batch itself is chosen in the sidebar and named in the page header, so its
+// state, dates and size are not repeated here.
 import { computed, ref, watch } from "vue";
 import type { EventRow, ProjectBatch } from "@/api";
-import { CURATION_LABEL, progressOf, rangeLabel } from "@/lib/batches";
+import { progressOf } from "@/lib/batches";
 
 export type BatchAction = "complete" | "archive" | "reopen";
 
@@ -19,13 +19,10 @@ const props = defineProps<{
   canEdit?: boolean;
   /** A change is being saved. */
   busy?: boolean;
-  /** The deployment's timezone, shown beside the file count. */
-  tz: string;
 }>();
 const emit = defineEmits<{ act: [action: BatchAction] }>();
 
 const progress = computed(() => progressOf(props.events));
-const fileCount = computed(() => props.events.reduce((n, e) => n + e.media.length, 0));
 const percent = computed(() => (progress.value.total ? Math.round((progress.value.tagged / progress.value.total) * 100) : 0));
 const allDone = computed(() => props.batch?.curation === "IN_PROGRESS" && progress.value.total > 0 && progress.value.untagged === 0);
 
@@ -49,16 +46,11 @@ function confirm() {
 
 <template lang="pug">
   section.bar(:class="{ locked: batch?.curation === 'ARCHIVED' }" aria-label="批次")
-    //- the batch name and camera are already in the page header: this strip says state, dates, size
-    .top
-      template(v-if="batch")
-        span.state(:class="batch.curation") {{ CURATION_LABEL[batch.curation] }}
-        span.muted.small.dates(v-if="rangeLabel(batch)") {{ rangeLabel(batch) }}
-      strong.name(v-else)
+    //- the batch name, camera and dates are in the page header and the sidebar: this strip says progress and what to do next
+    .top(v-if="!batch")
+      strong.name
         | 全部批次 
         span.muted.small {{ batchCount }} 張 SD 卡
-    .muted.small(v-if="batch?.retrievedOn") {{ batch.retrievedOn }} 回收
-    .muted.small {{ fileCount }} 個檔案 · 時區 {{ tz }}
     .prog
       .track(
         role="progressbar"
@@ -112,19 +104,6 @@ function confirm() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.state {
-  flex: none;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  background: var(--ok-bg);
-  color: var(--accent);
-}
-.state.ARCHIVED {
-  background: var(--bg);
-  color: var(--muted);
 }
 .small {
   font-size: 0.8rem;
