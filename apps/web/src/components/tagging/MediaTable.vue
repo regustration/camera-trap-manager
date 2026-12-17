@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
           v-for="r in rows"
           :key="r.id"
           :data-id="r.id"
-          :class="{ active: r.id === activeAnchorId, selected: r.id === highlightId }"
+          :class="{ active: r.id === activeAnchorId || r.id === activeOverlayId, selected: r.id === highlightId }"
         )
           td.thumbcol(@click="$emit('play', r)")
             button.thumb(:aria-label="`播放 ${r.originalFilename}`")
