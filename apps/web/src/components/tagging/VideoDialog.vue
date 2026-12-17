@@ -120,6 +120,8 @@ const downloadId = computed(() => current.value?.id ?? props.media.id);
 <style scoped>
 dialog {
   width: min(960px, 94vw);
+  max-height: 96dvh; /* never taller than the screen: the dialog scrolls, the close button stays reachable */
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -130,17 +132,27 @@ dialog::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
 header {
+  position: sticky;
+  top: -16px; /* cancels the dialog padding so the title and 關閉 stay in view while scrolling */
+  z-index: 1;
+  background: var(--surface);
+  padding: 16px 0 8px;
+  margin: -16px 0 4px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 12px;
 }
 video {
   width: 100%;
-  max-height: 70vh;
+  /* leave room for the title, the quality / download row and the note, so none of them is pushed off a short screen */
+  max-height: max(12rem, calc(100dvh - 12rem));
   background: #000;
   border-radius: 6px;
+}
+/* the tagging player is 16:9 by width: on a short screen cap the picture so its control bar and the buttons below stay in view */
+dialog :deep(.stage) {
+  max-height: max(10rem, calc(100dvh - 15rem));
 }
 .err {
   margin: 8px 0 0;
@@ -182,5 +194,17 @@ a {
 .note {
   margin: 10px 0 0;
   font-size: 0.9rem;
+}
+@media (max-width: 600px) {
+  dialog {
+    width: 100vw;
+    max-width: 100vw;
+    padding: 12px;
+  }
+  header {
+    top: -12px;
+    padding-top: 12px;
+    margin-top: -12px;
+  }
 }
 </style>

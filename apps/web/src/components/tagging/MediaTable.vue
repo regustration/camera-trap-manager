@@ -31,12 +31,19 @@ const props = defineProps<{
   highlightId?: string | null;
   /** The video dialog is open: the selected row is kept in view as the dialog steps through the list. */
   playing?: boolean;
+  /** Said when no row is left, with the reason (nothing in this batch, or the filters hid everything). */
+  emptyMessage?: string;
+  /** A way out of the empty list (show everything of this batch / clear the filters). */
+  emptyActionLabel?: string;
+  /** A narrow window: only the thumbnail and the time are columns; the rest sits under 詳細資料 in the time cell. */
+  compact?: boolean;
 }>();
 const emit = defineEmits<{
   play: [row: MediaRow];
   correct: [row: MediaRow, button: HTMLElement];
   dismiss: [row: MediaRow];
   restore: [row: MediaRow];
+  "empty-action": [];
 }>();
 
 const lockedRow = (r: MediaRow) => !!(r.batchId && props.lockedBatchIds?.has(r.batchId));
@@ -59,6 +66,10 @@ const issueText = (r: MediaRow) =>
 const wrapEl = ref<HTMLElement | null>(null);
 // Stepping through the files in the dialog moves the selection: keep that row on screen (under the pinned header).
 watch(
+  () => props.rows.length,
+  () => schedulePin(),
+);
+watch(
   () => props.highlightId,
   (id) => {
     if (!id || !props.playing) return;
@@ -77,6 +88,11 @@ function pinHead() {
   const stickyH = parseFloat(getComputedStyle(wrap).getPropertyValue("--files-sticky-h")) || 0;
   const rect = wrap.getBoundingClientRect();
   const headH = thead.getBoundingClientRect().height;
+  // No rows: the header stays put, or it would slide over the message below it.
+  if (!props.rows.length) {
+    wrap.style.setProperty("--head-y", "0px");
+    return;
+  }
   const y = Math.min(Math.max(stickyH - rect.top, 0), Math.max(rect.height - headH, 0));
   wrap.style.setProperty("--head-y", `${y}px`);
 }
@@ -97,18 +113,18 @@ onBeforeUnmount(() => {
 
 <template lang="pug">
   .wrap(ref="wrapEl")
-    table
+    table(:class="{ compact }")
       thead
         tr
           th.thumbcol 縮圖／檔名
           th(v-if="batchNames") 批次
           th(:title="`校正後的真實時間，以 ${tz} 顯示`") 紀錄時間（{{ tz }}）
-          th 物種
-          th 星等
-          th 長度
-          th 大小
-          th 解析度
-          th(title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取") 畫面資訊
+          th(:class="{ detail: compact }") 物種
+          th.detail 星等
+          th.detail 長度
+          th.detail 大小
+          th.detail 解析度
+          th.detail(title="相機燒錄在畫面底部資訊條上的內容，由背景程式讀取") 畫面資訊
       tbody
         tr(
           v-for="r in rows"
@@ -141,26 +157,50 @@ onBeforeUnmount(() => {
             :tabindex="canCorrect(r) ? 0 : undefined"
             @click="correct(r, $event)"
             @keydown.enter.self="correct(r, $event)"
+            @keydown.space.prevent.self="correct(r, $event)"
           )
             WhenStamp.-mt-3(:at="r.takenAt" :tz="tz")
               span.badge.absolute(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
               span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
-          td.sp
+            //- the time is a button (click, Enter or Space): say so where it is
+            .fix(v-if="canCorrect(r)" :class="{ on: r.timeStatus === 'SUSPECT' }" aria-hidden="true") 校正時間 ›
+            details.more(v-if="compact" @click.stop)
+              summary 詳細資料
+              dl
+                div
+                  dt 物種
+                  dd {{ observationsByMedia.get(r.id)?.length ? summarizeObservations(observationsByMedia.get(r.id) ?? []).map((c) => c.label).join("、") : "—" }}
+                div
+                  dt 星等
+                  dd {{ r.rating ? "★".repeat(r.rating) : "—" }}
+                div
+                  dt 長度
+                  dd {{ formatDuration(r.durationSec) }}
+                div
+                  dt 大小
+                  dd {{ formatBytes(r.sizeBytes) }}
+                div
+                  dt 解析度
+                  dd {{ r.width }}×{{ r.height }}{{ r.fps ? ` @${Math.round(r.fps)}` : "" }}
+                div(v-if="describeOverlay(r.overlay).state === 'ok'")
+                  dt 畫面資訊
+                  dd {{ describeOverlay(r.overlay).parts.join("　") }}
+          td.sp(:class="{ detail: compact }")
             span.chips(v-if="observationsByMedia.get(r.id)?.length")
               span.chip(v-for="c in summarizeObservations(observationsByMedia.get(r.id) ?? [])" :key="c.key" :class="c.type") {{ c.label }}
             span.muted.small(v-else :title="r.eventId ? '這個事件還沒有標記' : '尚未歸入事件'") —
-          td.nw
+          td.nw.detail
             //- read-only: stars are set in the video dialog (click the thumbnail)
             StarRating(v-if="r.rating" :model-value="r.rating" readonly)
             span.muted.small(v-else) —
-          td.nw {{ formatDuration(r.durationSec) }}
-          td.nw
+          td.nw.detail {{ formatDuration(r.durationSec) }}
+          td.nw.detail
             | {{ formatBytes(r.sizeBytes) }}
             .muted.small(v-if="r.proxySizeBytes") 瀏覽版 {{ formatBytes(r.proxySizeBytes) }}
-          td.mono.nw
+          td.mono.detail.nw
             | {{ r.width }}×{{ r.height }}
             span(v-if="r.fps") @{{ Math.round(r.fps) }}
-          td.ov
+          td.ov.detail
             template(v-if="describeOverlay(r.overlay).state === 'ok'")
               .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
               template(v-if="r.overlay.nameMatches === false")
@@ -172,7 +212,10 @@ onBeforeUnmount(() => {
                   button.link(@click="$emit('restore', r)") 還原
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
         tr(v-if="rows.length === 0")
-          td.empty.muted(:colspan="batchNames ? 9 : 8") 沒有符合的檔案
+          td.empty(:colspan="batchNames ? 9 : 8")
+            .empty__msg(role="status")
+              p.muted {{ emptyMessage ?? "沒有符合的檔案" }}
+              button.link(v-if="emptyActionLabel" type="button" @click="emit('empty-action')") {{ emptyActionLabel }}
 </template>
 
 <style scoped>
@@ -382,8 +425,75 @@ td.sp {
   font-size: 0.8rem;
   margin-top: 2px;
 }
+/* narrow window: thumbnail + time only, the table fits the screen */
+table.compact {
+  min-width: 0;
+  table-layout: fixed;
+}
+table.compact th,
+table.compact td {
+  padding: 8px;
+}
+table.compact th.thumbcol,
+table.compact td.thumbcol {
+  width: 128px;
+}
+table.compact .detail {
+  display: none;
+}
+.fix {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--accent);
+  opacity: 0;
+}
+.fix.on,
+td.when:hover .fix,
+td.when:focus-visible .fix {
+  opacity: 1;
+}
+@media (hover: none) {
+  .fix {
+    opacity: 1;
+  }
+}
+.more {
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
+.more summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: 6px 0;
+}
+.more dl {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+.more dl div {
+  display: flex;
+  gap: 8px;
+}
+.more dt {
+  color: var(--muted);
+  min-width: 4.5em;
+}
+.more dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .empty {
-  text-align: center;
-  padding: 28px;
+  padding: 28px 12px;
+}
+/* the table is wider than a phone: keep the message at the left edge of the visible part, not centred off-screen */
+.empty__msg {
+  position: sticky;
+  left: 12px;
+  width: max-content;
+  max-width: calc(100vw - 64px);
+}
+.empty__msg p {
+  margin: 0 0 6px;
 }
 </style>

@@ -77,7 +77,7 @@ function confirm() {
         | 此批次已歸檔，標記與時間校正已鎖定
         template(v-if="canEdit") ，需解鎖才能修改
         | 。
-      p.note(v-else-if="allDone" role="status") 這批已全部標完，要標記為完成嗎？
+      p.note(v-else-if="allDone" role="status") {{ canEdit ? "這批已全部標完，要標記為完成嗎？" : "這批事件都已標完，等有編輯權限的人標記完成。" }}
       p.note(v-else-if="batch.curation === 'COMPLETED'" role="status") 這批已標記完成，可以歸檔；歸檔前仍可修改標記。
       .actions(v-if="canEdit")
         template(v-if="confirming")

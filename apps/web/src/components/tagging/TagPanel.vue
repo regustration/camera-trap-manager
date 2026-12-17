@@ -36,6 +36,25 @@ const emit = defineEmits<{
 }>();
 
 const player = ref<InstanceType<typeof EventPlayer> | null>(null);
+const panelEl = ref<HTMLElement | null>(null);
+const formAnchor = ref<HTMLElement | null>(null);
+const quickAnchor = ref<HTMLElement | null>(null);
+
+/**
+ * One column (a narrow panel): scroll to the one tag form / the quick buttons, below the player that stays pinned at the
+ * top, and put the cursor in the form. There is no second copy of either: it is the same form the wide layout shows.
+ */
+function jumpTo(target: "form" | "quick") {
+  const el = target === "form" ? formAnchor.value : quickAnchor.value;
+  if (!el) return;
+  const pinned = panelEl.value?.querySelector<HTMLElement>(".pin")?.offsetHeight ?? 0;
+  el.style.scrollMarginTop = `${pinned + 8}px`;
+  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  if (target === "form") {
+    // wait for the scroll to start, so the focus itself does not jump the page under the pinned player
+    el.querySelector<HTMLElement>("input[type=text]:not([disabled])")?.focus({ preventScroll: true }); // the species box
+  }
+}
 const form = ref<InstanceType<typeof TagForm> | null>(null);
 
 const clip = ref(0);
@@ -253,7 +272,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     header
       .nav
         button(type="button" @click="emit('go', 'prev')") ← 上一個
-        button(type="button" title="略過這個，到下一個還沒標記的事件" @click="emit('go', 'next')") 下一個未標記 →
+        button(
+          type="button"
+          :title="nextEvent ? '略過這個，到下一個還沒標記的事件' : '這一批沒有其他還沒標記的事件'"
+          :aria-describedby="nextEvent ? undefined : 'no-next-hint'"
+          @click="emit('go', 'next')"
+        ) 下一個未標記 →
+        span.hint.muted#no-next-hint(v-if="!nextEvent" role="status") 這一批沒有其他未標記的事件
         label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
           input(v-model="autoAdvance" type="checkbox")
           |  標完自動跳下一個
@@ -261,7 +286,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     p.muted.when
       | {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案
       template(v-if="totalSec") （{{ formatDuration(totalSec) }}）
-  section.panel(aria-label="標記事件")
+    //- one column only (see the container query): jump to the single tag form / quick buttons further down
+    .jump(v-if="!readonly")
+      button(type="button" @click="jumpTo('form')") ↓ 標記表單
+      button(type="button" @click="jumpTo('quick')") ↓ 快速標記
+  section.panel(ref="panelEl" aria-label="標記事件")
     .head-wide
       +head()
     .layout
@@ -297,19 +326,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
       //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
       .tagging
-        TagForm(
-          v-if="!readonly"
-          ref="form"
-          :species="species"
-          :project-id="projectId"
-          :busy="busy"
-          :error="error"
-          :editing="!!editing"
-          @submit="save"
-          @cancel="startAdd"
-          @changed="emit('changed')"
-        )
-        QuickTags(v-if="!readonly" :busy="busy" :tagged="tagged" @tag="quickTag" @undo="undo")
+        div(v-if="!readonly" ref="formAnchor")
+          TagForm(
+            ref="form"
+            :species="species"
+            :project-id="projectId"
+            :busy="busy"
+            :error="error"
+            :editing="!!editing"
+            @submit="save"
+            @cancel="startAdd"
+            @changed="emit('changed')"
+          )
+        div(v-if="!readonly" ref="quickAnchor")
+          QuickTags(:busy="busy" :tagged="tagged" @tag="quickTag" @undo="undo")
         KeyHelp
 </template>
 
@@ -349,6 +379,12 @@ header {
 .head-narrow {
   display: none;
 }
+.jump {
+  display: none;
+}
+.hint {
+  font-size: 0.8rem;
+}
 @container (max-width: 760px) {
   .watch {
     position: static;
@@ -368,6 +404,23 @@ header {
   .rest,
   .tagging {
     margin-top: 16px;
+  }
+  /* one column: the tag form and quick buttons come right after the player and thumbnails, and the (growing) list of
+     tags already made goes below them, so it can never push the species input down */
+  .tagging {
+    order: 2;
+  }
+  .rest {
+    order: 3;
+  }
+  .head-narrow .jump {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .jump button {
+    font-size: 0.8rem;
+    padding: 2px 10px;
   }
   .evp {
     display: contents; /* .pin sticks within the whole single column; the thumbnail strip stays out of it */
