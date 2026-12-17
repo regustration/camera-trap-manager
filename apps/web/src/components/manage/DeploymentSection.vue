@@ -358,6 +358,9 @@ tr.current td:first-child {
   font-family: inherit;
   font-size: 0.8rem;
 }
+.end button + button {
+  margin-left: 14px;
+}
 .end {
   white-space: nowrap;
   text-align: right;

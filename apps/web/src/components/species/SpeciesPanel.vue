@@ -103,14 +103,16 @@ const remove = (s: Species) =>
         | 物種清單 
         span.muted · {{ projectName }}
       button.link(@click="emit('close')") 關閉
-    p.muted.intro
-      | 這個專案可以標記的物種。
-      strong 學名
-      | 會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。已被標記使用的物種不能刪除。
-      strong 稀有
-      | 只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
-      strong 外來種
-      | 貓、犬、白腰鵲鴝會自動標上；統計與報告會把外來種和原生動物分開顯示，報告文字也會註明有記錄到外來種。
+    p.muted.intro 這個專案可以標記的物種。已被標記使用的物種不能刪除。
+    details.species-panel__help
+      summary 學名、稀有、外來種是什麼意思？
+      dl
+        dt 學名
+        dd 會寫進 Camtrap DP 匯出（沒有學名的動物匯出時會被提醒）。
+        dt 稀有
+        dd 只是提示：標記到稀有物種時，事件上會建議你備份影片，不會自動備份。
+        dt 外來種
+        dd 貓、犬、白腰鵲鴝會自動標上；統計與報告會把外來種和原生動物分開顯示，報告文字也會註明有記錄到外來種。
     .tidy(v-if="canEdit && species.length && (unlinked || noGbif)" role="status")
       span
         template(v-if="unlinked") {{ unlinked }} 個物種還沒對應名錄
@@ -378,5 +380,25 @@ h3.full {
 .pill.alien {
   background: #f6e3ef;
   color: #a3306f;
+}
+.species-panel__help {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+.species-panel__help summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.species-panel__help dt {
+  font-weight: 600;
+  margin-top: 6px;
+}
+.species-panel__help dd {
+  margin: 0;
+  color: var(--muted);
+  max-width: 74ch;
+}
+td.end button + button {
+  margin-left: 14px; /* keep 編輯 and 刪除 apart so a slip does not hit 刪除 */
 }
 </style>

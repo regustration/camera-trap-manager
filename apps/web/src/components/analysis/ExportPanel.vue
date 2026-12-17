@@ -192,6 +192,7 @@ async function download() {
         p.ok(v-if="check.ok && !warnings.length") 資料完整，沒有發現問題。
     p.err(v-if="failure" role="alert") {{ failure }}
     p.ok(v-if="downloadNote" role="status") {{ downloadNote }}
+    p.muted.small(v-if="!canDownload && !downloading && !checking && check && !check.ok" role="status") 還有 {{ errors.length }} 項「必須先處理」的問題，處理完才能下載。
     button.primary(:disabled="!canDownload || downloading" @click="download") {{ downloading ? "產生中…" : "下載 ZIP" }}
 </template>
 
