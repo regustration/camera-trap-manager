@@ -21,6 +21,7 @@ import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
 import CorrectionPanel from "@/components/tagging/CorrectionPanel.vue";
+import NameMismatchPanel from "@/components/tagging/NameMismatchPanel.vue";
 import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
@@ -158,9 +159,12 @@ async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraNa
   await run(async () => {
     const r = await api.correctOverlayName(deploymentId.value, rows.map((m) => m.id));
     toast(`已把 ${r.updated} 個檔案的相機名稱改成 ${r.name}`);
-    await loadDeployment();
-    if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
+    await afterNameCorrected();
   });
+}
+async function afterNameCorrected() {
+  await loadDeployment();
+  if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
 }
 function restoreNameMismatch(id: string) {
   const next = new Set(dismissedMismatch.value);
@@ -829,6 +833,25 @@ onBeforeUnmount(() => stickyObserver?.disconnect());
 const correctionAnchorEl = ref<HTMLElement | null>(null);
 // The temperature / pressure popover (like the time correction one it opens next to its button).
 const editingOverlay = ref<MediaRow | null>(null);
+// The camera-name popover (a mismatch between the strip and the registered name), opened the same way.
+const nameRow = ref<MediaRow | null>(null);
+const nameAnchorEl = ref<HTMLElement | null>(null);
+function startNameMismatch(row: MediaRow, button: HTMLElement) {
+  if (nameRow.value?.id === row.id) {
+    nameRow.value = null;
+    return;
+  }
+  panel.value = null;
+  correcting.value = null;
+  editingOverlay.value = null;
+  nameAnchorEl.value = button;
+  nameRow.value = row;
+}
+async function nameFixed(name: string) {
+  nameRow.value = null;
+  toast(`已把相機名稱改成 ${name}`);
+  await run(afterNameCorrected);
+}
 const overlayAnchorEl = ref<HTMLElement | null>(null);
 function startOverlayEdit(row: MediaRow, button: HTMLElement) {
   if (editingOverlay.value?.id === row.id) {
@@ -837,6 +860,7 @@ function startOverlayEdit(row: MediaRow, button: HTMLElement) {
   }
   panel.value = null;
   correcting.value = null;
+  nameRow.value = null;
   overlayAnchorEl.value = button;
   editingOverlay.value = row;
 }
@@ -846,9 +870,13 @@ async function overlayValuesSaved() {
   await run(loadDeployment);
 }
 // What it was opened for is gone when the page, deployment, batch or a panel changes.
-watch([view, deploymentId, batchId, panel], () => (editingOverlay.value = null));
+watch([view, deploymentId, batchId, panel], () => {
+  editingOverlay.value = null;
+  nameRow.value = null;
+});
 async function startCorrection(row: MediaRow, button: HTMLElement) {
   editingOverlay.value = null;
+  nameRow.value = null;
   if (correcting.value?.id === row.id) {
     correcting.value = null; // the same button again closes the popover
     return;
@@ -1264,6 +1292,20 @@ function openDeployment(id: string) {
                 @open="openDeployment"
               )
               template(v-else-if="view === 'files'")
+                NameMismatchPanel(
+                  v-if="nameRow && current?.cameraOverlayName"
+                  :key="nameRow.id"
+                  :row="nameRow"
+                  :deployment-id="deploymentId"
+                  :registered-name="current.cameraOverlayName"
+                  :dismissed="dismissedMismatch.has(nameRow.id)"
+                  :can-fix="canEdit && !currentLocked"
+                  :anchor-el="nameAnchorEl"
+                  @close="nameRow = null"
+                  @saved="nameFixed"
+                  @dismiss="dismissNameMismatch([nameRow.id]); nameRow = null"
+                  @restore="restoreNameMismatch(nameRow.id); nameRow = null"
+                )
                 OverlayValuesPanel(
                   v-if="editingOverlay && canEdit"
                   :key="editingOverlay.id"
@@ -1324,10 +1366,9 @@ function openDeployment(id: string) {
                   :active-anchor-id="correcting?.id ?? null"
                   :dismissed="dismissedMismatch"
                   :active-overlay-id="editingOverlay?.id ?? null"
+                  :active-name-id="nameRow?.id ?? null"
                   :registered-name="current.cameraOverlayName ?? null"
-                  @dismiss="dismissNameMismatch([$event.id])"
-                  @correct-name="correctNameMismatch([$event])"
-                  @restore="restoreNameMismatch($event.id)"
+                  @name-mismatch="startNameMismatch"
                   @play="playing = $event"
                   :compact="narrow && !fullTable"
                   :empty-message="emptyFiles?.message"

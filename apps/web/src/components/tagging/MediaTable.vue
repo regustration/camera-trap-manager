@@ -27,6 +27,8 @@ const props = defineProps<{
   dismissed: ReadonlySet<string>;
   /** The file whose temperature / pressure popover is open. */
   activeOverlayId?: string | null;
+  /** The file whose camera-name popover is open. */
+  activeNameId?: string | null;
   /** The name registered on the camera: what a misread name can be corrected to (editors only). */
   registeredName?: string | null;
   /** The observations (species tags) of the event each file belongs to, by media id. */
@@ -45,10 +47,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   play: [row: MediaRow];
   correct: [row: MediaRow, button: HTMLElement];
-  dismiss: [row: MediaRow];
-  "correct-name": [row: MediaRow];
+  "name-mismatch": [row: MediaRow, button: HTMLElement];
   "edit-overlay": [row: MediaRow, button: HTMLElement];
-  restore: [row: MediaRow];
   "empty-action": [];
 }>();
 
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
           v-for="r in rows"
           :key="r.id"
           :data-id="r.id"
-          :class="{ active: r.id === activeAnchorId || r.id === activeOverlayId, selected: r.id === highlightId }"
+          :class="{ active: r.id === activeAnchorId || r.id === activeOverlayId || r.id === activeNameId, selected: r.id === highlightId }"
         )
           td.thumbcol(@click="$emit('play', r)")
             button.thumb(:aria-label="`播放 ${r.originalFilename}`")
@@ -209,14 +209,14 @@ onBeforeUnmount(() => {
           td.ov.detail
             template(v-if="describeOverlay(r.overlay).state === 'ok'")
               .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
-              template(v-if="r.overlay.nameMatches === false")
-                .mismatch(v-if="!dismissed.has(r.id)")
-                  | 與這台相機登錄的名稱不符
-                  button.link(v-if="canCorrect(r) && registeredName" @click="$emit('correct-name', r)") 改成 {{ registeredName }}
-                  button.link(@click="$emit('dismiss', r)") 是辨識錯誤
-                .muted.small(v-else)
-                  | 已確認為辨識錯誤
-                  button.link(@click="$emit('restore', r)") 還原
+              .mismatch(v-if="r.overlay.nameMatches === false && registeredName")
+                button.link(
+                  type="button"
+                  :class="{ confirmed: dismissed.has(r.id) }"
+                  aria-haspopup="dialog"
+                  :aria-expanded="activeNameId === r.id"
+                  @click.stop="emit('name-mismatch', r, $event.currentTarget as HTMLElement)"
+                ) {{ dismissed.has(r.id) ? "相機名稱不符（已確認為辨識錯誤）" : "相機名稱不符" }}
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
             button.link.small(
               v-if="r.overlay.read && canCorrect(r)"
@@ -433,6 +433,9 @@ td.sp {
 .chip.unclassified {
   background: var(--corrected-bg);
   color: var(--corrected);
+}
+.mismatch .confirmed {
+  color: var(--muted);
 }
 .mismatch {
   color: var(--warn);
