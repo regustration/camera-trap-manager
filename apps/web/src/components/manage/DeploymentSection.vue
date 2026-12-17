@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
 import { formatCoords, numOrNull, parseCoordinatePair, toInputValue } from "@/lib/format";
 
@@ -9,8 +9,10 @@ const props = defineProps<{
   deployments: DeploymentSummary[];
   canEdit: boolean;
   selectedId: string;
+  /** Open this deployment for editing at once (sent from the map / export about its missing coordinates). */
+  fixId?: string;
 }>();
-const emit = defineEmits<{ changed: [selectId?: string]; needCamera: [] }>();
+const emit = defineEmits<{ changed: [selectId?: string]; needCamera: []; fixed: [] }>();
 
 const DEFAULT_TZ = "Asia/Taipei";
 const zones: string[] = (() => {
@@ -74,6 +76,32 @@ watch(
     }
   },
 );
+
+// Sent here to fix one deployment: open its form and put the cursor in the coordinate box.
+const pasteEl = ref<HTMLInputElement | null>(null);
+let handledFix = "";
+watch(
+  () => [props.fixId, props.deployments] as const,
+  async ([id]) => {
+    await nextTick(); // the setup-time reset() below has run by now
+    const d = id ? props.deployments.find((x) => x.id === id) : undefined;
+    if (!d || handledFix === d.id || !props.canEdit) return; // once per visit: after saving, the form must stay closed
+    handledFix = d.id;
+    startEdit(d);
+    wantFocus = true;
+    focusPaste();
+  },
+  { immediate: true },
+);
+// the form is drawn only once the cameras are loaded: focus when the box appears
+let wantFocus = false;
+function focusPaste() {
+  if (!wantFocus || !pasteEl.value) return;
+  wantFocus = false;
+  pasteEl.value.scrollIntoView({ block: "center" });
+  pasteEl.value.focus();
+}
+watch(pasteEl, () => nextTick(focusPaste));
 
 function reset() {
   editing.value = null;
@@ -142,8 +170,10 @@ const save = () =>
     if (editing.value) {
       const r = await api.updateDeployment(editing.value.id, body());
       notice.value = r.recomputed > 0 ? `已儲存，並重新計算了 ${r.recomputed} 個檔案的時間。` : "已儲存。";
+      const wasFix = editing.value.id === props.fixId;
       reset();
       emit("changed");
+      if (wasFix) emit("fixed");
     } else {
       const r = await api.addDeployment(props.projectId, body());
       notice.value = "已建立布設，並切換到這個布設。";
@@ -250,6 +280,7 @@ reset();
           label.paste
             | 貼上座標（緯度, 經度） 
             input(
+              ref="pasteEl"
               v-model="form.paste"
               type="text"
               placeholder="24.12345, 121.54321"
@@ -397,5 +428,13 @@ label.wide {
 }
 .ok {
   color: var(--ok);
+}
+@media (max-width: 600px) {
+  /* a phone scrolls the table itself, not the page */
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
 }
 </style>

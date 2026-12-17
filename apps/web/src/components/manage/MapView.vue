@@ -4,16 +4,23 @@
 // camera coordinates themselves, which are drawn locally). Set VITE_MAP_TILES to another tile URL, or to "none".
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { remember, restore } from "@/lib/viewMemory";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentStat, type ProjectStats } from "@/api";
 
-const props = defineProps<{ projectId: string }>();
-const emit = defineEmits<{ open: [deploymentId: string] }>();
+const props = defineProps<{ projectId: string; canEdit?: boolean }>();
+const emit = defineEmits<{ open: [deploymentId: string]; "fix-coordinates": [deploymentId: string] }>();
+const canFix = computed(() => props.canEdit);
 
 const TILES = (import.meta.env.VITE_MAP_TILES as string | undefined) ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const tilesAvailable = TILES !== "none" && TILES !== "";
 
-const f = reactive({ from: "", to: "" });
+// Coming back from fixing a coordinate: the date range is as it was left (see lib/viewMemory).
+const f = reactive({ from: "", to: "", ...restore<{ from: string; to: string }>("map:" + props.projectId) });
+function fixCoordinates(id: string) {
+  remember("map:" + props.projectId, { from: f.from, to: f.to });
+  emit("fix-coordinates", id);
+}
 const stats = ref<ProjectStats | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -154,7 +161,13 @@ watch(basemap, applyBasemap);
     p.err(v-if="error" role="alert") {{ error }}
     .map(ref="el" role="region" aria-label="布設地圖")
     p.muted.empty(v-if="stats && !located.length") 還沒有可以顯示的布設：座標要先填，到「相機與布設」編輯布設，貼上「緯度, 經度」即可。
-    p.muted.small(v-if="missing.length") {{ missing.length }} 個布設沒有座標，沒有畫在地圖上：{{ missing.map(name).join("、") }}。
+    .map-missing(v-if="missing.length" role="status")
+      p.muted.small.map-missing__lead {{ missing.length }} 個布設沒有座標，沒有畫在地圖上（這和「沒有偵測」不同：有座標但沒有偵測的布設以空心圓顯示）。
+      ul.map-missing__list
+        li(v-for="d in missing" :key="d.id")
+          | {{ name(d) }}&#32;
+          button.link(v-if="canFix" type="button" @click="fixCoordinates(d.id)") 補座標
+          span.muted.small(v-else) 需要編輯權限才能補座標
     p.muted.small(v-if="basemap && tilesAvailable")
       | 底圖來自公開的 OpenStreetMap 圖磚伺服器，它會知道你正在看哪個地區，但不會收到相機的座標（座標只在你的瀏覽器裡畫）。 如果不想送出，取消「顯示底圖」；也可以用環境變數 
       code VITE_MAP_TILES
@@ -210,5 +223,13 @@ code {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 1px 5px;
+}
+.map-missing__lead {
+  margin: 8px 0 4px;
+}
+.map-missing__list {
+  margin: 0 0 8px;
+  padding-left: 1.2em;
+  font-size: 0.9rem;
 }
 </style>

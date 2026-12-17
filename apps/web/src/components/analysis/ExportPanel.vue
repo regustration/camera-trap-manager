@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "@/api";
+import { lacksCoordinates, remember, restore } from "@/lib/viewMemory";
 import { CONTRIBUTOR_ROLE_LABEL, SAMPLING_LABEL } from "@/lib/format";
 
 const props = defineProps<{
@@ -8,12 +9,21 @@ const props = defineProps<{
   projectName: string;
   deployments: DeploymentSummary[];
   defaultContributor: string;
+  canEdit?: boolean;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; "fix-coordinates": [deploymentId: string] }>();
 
 const LICENSES = ["CC0-1.0", "CC-BY-4.0", "CC-BY-NC-4.0", "CC-BY-SA-4.0"];
 
-const selected = ref<string[]>(props.deployments.map((d) => d.id));
+// Coming back from fixing a coordinate: the picked deployments are as they were left.
+const kept = restore<string[]>("export:" + props.projectId);
+const selected = ref<string[]>(kept ? kept.filter((id) => props.deployments.some((d) => d.id === id)) : props.deployments.map((d) => d.id));
+/** Picked deployments that have no coordinates: the export is blocked by them, and they can be fixed from here. */
+const noCoords = computed(() => props.deployments.filter((d) => selected.value.includes(d.id) && lacksCoordinates(d)));
+function fixCoordinates(id: string) {
+  remember("export:" + props.projectId, [...selected.value]);
+  emit("fix-coordinates", id);
+}
 const title = ref(props.projectName);
 const description = ref("");
 const contributor = ref(props.defaultContributor);
@@ -168,6 +178,13 @@ async function download() {
             li(v-for="(i, k) in errors" :key="k")
               | {{ i.message }} 
               span.muted · {{ where(i) }}
+        .issues.err(v-if="noCoords.length")
+          strong 缺座標的布設（{{ noCoords.length }}）：修好後會自動重新檢查
+          ul
+            li(v-for="d in noCoords" :key="d.id")
+              | {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}&#32;
+              button.link(v-if="canEdit" type="button" @click="fixCoordinates(d.id)") 補座標
+              span.muted.small(v-else) 需要編輯權限才能補座標
         .issues.warn(v-if="warnings.length")
           strong 提醒（{{ warnings.length }}）
           ul

@@ -12,8 +12,11 @@ const props = defineProps<{
   selectedDeploymentId: string;
   /** Open on this tab (the empty state sends people to cameras first). */
   startTab?: "cameras" | "deployments";
+  /** Sent here to fix this deployment's coordinates; "back" says where 返回 leads. */
+  fixId?: string;
+  backLabel?: string;
 }>();
-const emit = defineEmits<{ close: []; changed: [selectId?: string] }>();
+const emit = defineEmits<{ close: []; changed: [selectId?: string]; back: [] }>();
 
 const projectId = ref(props.initialProjectId || props.projects[0]?.id || "");
 const tab = ref<"cameras" | "deployments">(props.startTab ?? "deployments");
@@ -40,6 +43,12 @@ async function changed(selectId?: string) {
   await loadCameras();
   emit("changed", selectId);
 }
+
+/** A coordinate fix was saved: let the page reload its lists first, then go back to where the person came from. */
+async function afterFixed() {
+  await changed();
+  emit("back");
+}
 </script>
 
 <template lang="pug">
@@ -47,6 +56,9 @@ async function changed(selectId?: string) {
     header
       h2 相機與布設
       button.link(@click="emit('close')") 關閉
+    p.fix-banner(v-if="fixId && backLabel" role="status")
+      | 正在補這個布設的座標，儲存後會回到「{{ backLabel }}」，查詢條件保留。&#32;
+      button.link(type="button" @click="emit('back')") 不補了，返回{{ backLabel }}
     p.muted.intro
       strong 相機
       | 是你的設備；
@@ -86,6 +98,8 @@ async function changed(selectId?: string) {
       :deployments="deployments"
       :can-edit="canEdit"
       :selected-id="selectedDeploymentId"
+      :fix-id="fixId"
+      @fixed="afterFixed"
       @changed="changed"
       @need-camera="tab = 'cameras'"
     )
@@ -145,5 +159,12 @@ h2 {
 }
 .err {
   color: var(--danger);
+}
+.fix-banner {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--corrected-bg);
+  color: var(--corrected);
 }
 </style>
