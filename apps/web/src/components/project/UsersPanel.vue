@@ -365,7 +365,7 @@ tr.users-panel__reset-row td {
 }
 .badge.off {
   background: var(--line);
-  color: var(--muted);
+  color: var(--text);
 }
 .badge.warn {
   background: var(--suspect-bg);
