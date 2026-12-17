@@ -1,17 +1,20 @@
 <script setup lang="ts">
 // The project's home: what needs doing, how work is going, and when people last did something.
 import { computed, ref, watch } from "vue";
-import { api, type DayCounts, type ProjectDashboard } from "@/api";
+import { api, type DayCounts, type ProjectBatch, type ProjectDashboard } from "@/api";
+import { batchTitle } from "@/lib/batches";
 import { ago, progressPct } from "@/lib/project/calendar";
 import { formatInstant } from "@/lib/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
-/** Go to a page, optionally on a particular deployment. */
-const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string] }>();
+/** Go to a page, optionally on a particular deployment, batch ("" = all of the deployment's batches) and files filter. */
+const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string, batchId?: string, filter?: string] }>();
 
 const data = ref<ProjectDashboard | null>(null);
+// Per-batch state (events still to tag, curation) is the reliable source for the batch to-dos; null = could not be read.
+const batches = ref<ProjectBatch[] | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(true);
 
@@ -19,7 +22,9 @@ async function load() {
   loading.value = true;
   error.value = null;
   try {
-    data.value = await api.projectDashboard(props.projectId);
+    const [d, b] = await Promise.all([api.projectDashboard(props.projectId), api.batches(props.projectId).catch(() => null)]);
+    data.value = d;
+    batches.value = b?.batches ?? null;
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -38,25 +43,86 @@ const mode = ref<Mode>("tagged");
 const modeInfo = computed(() => MODES.find((m) => m.key === mode.value)!);
 const counts = computed<DayCounts>(() => data.value?.activity[mode.value] ?? {});
 
-const STATUS: Record<string, string> = { UPLOADING: "上傳中", PROCESSING: "處理中", REVIEW: "待檢查", DONE: "完成" };
+const STATUS: Record<string, string> = { UPLOADING: "上傳中", PROCESSING: "處理中", REVIEW: "匯入時有時間警示", DONE: "完成" };
 
+interface TodoTarget {
+  key: string;
+  label: string;
+  n: number;
+  deploymentId: string;
+  batchId: string;
+  filter?: string;
+}
 interface Todo {
   key: string;
+  /** Text after the number. */
   label: string;
   n: number;
   page: PageKey;
   tone: "warn" | "info";
+  /** Where it applies. One target opens it straight away, several are listed first; none = the page itself. */
+  targets: TodoTarget[];
 }
+const nameOf = (b: ProjectBatch) => `${b.cameraName}${b.locationName ? ` · ${b.locationName}` : ""} · 批次 ${batchTitle(b)}`;
+
+/** Batches whose events are all tagged but that are still "整理中": waiting for a person to mark them completed. */
+const toConfirm = computed(() => (batches.value ?? []).filter((b) => b.curation === "IN_PROGRESS" && b.eventCount > 0 && b.untaggedEventCount === 0));
+/** Import records that ended with a time warning. History: it does not say how many files are suspect now. */
+const importWarnings = computed(() => data.value?.recentBatches.filter((b) => b.status === "REVIEW") ?? []);
+
 const todos = computed<Todo[]>(() => {
   const d = data.value;
   if (!d) return [];
-  return [
-    { key: "untagged", label: "個事件還沒標記", n: d.untaggedEventCount, page: "events" as PageKey, tone: "warn" as const },
-    { key: "suspect", label: "個檔案時間可疑", n: d.suspectCount, page: "files" as PageKey, tone: "warn" as const },
-    { key: "failed", label: "個檔案轉檔失敗", n: d.failedCount, page: "files" as PageKey, tone: "warn" as const },
-    { key: "backup", label: "個檔案等待備份", n: d.pendingBackupCount, page: "events" as PageKey, tone: "info" as const },
-  ].filter((t) => t.n > 0);
+  const list: Todo[] = [];
+  // events still to tag: by batch when the batch list is there, else by deployment
+  const untaggedTargets: TodoTarget[] = batches.value
+    ? batches.value
+        .filter((b) => b.untaggedEventCount > 0)
+        .map((b) => ({ key: b.id, label: nameOf(b), n: b.untaggedEventCount, deploymentId: b.deploymentId, batchId: b.id }))
+    : d.deployments
+        .filter((x) => x.untaggedEventCount > 0)
+        .map((x) => ({ key: x.id, label: place(x), n: x.untaggedEventCount, deploymentId: x.id, batchId: "" }));
+  if (d.untaggedEventCount > 0)
+    list.push({ key: "untagged", label: "個事件還沒標記", n: d.untaggedEventCount, page: "events", tone: "warn", targets: untaggedTargets });
+  // suspect times right now: counted per deployment (all its batches)
+  const suspectTargets = d.deployments
+    .filter((x) => x.suspectCount > 0)
+    .map((x) => ({ key: x.id, label: `${place(x)}（全部批次）`, n: x.suspectCount, deploymentId: x.id, batchId: "", filter: "SUSPECT" }));
+  if (d.suspectCount > 0)
+    list.push({ key: "suspect", label: "個檔案目前時間可疑", n: d.suspectCount, page: "files", tone: "warn", targets: suspectTargets });
+  if (d.failedCount > 0) list.push({ key: "failed", label: "個檔案轉檔失敗", n: d.failedCount, page: "files", tone: "warn", targets: [] });
+  if (toConfirm.value.length)
+    list.push({
+      key: "confirm",
+      label: "個批次待確認（事件已標完，還沒按「標記完成」）",
+      n: toConfirm.value.length,
+      page: "batches",
+      tone: "info",
+      targets: [],
+    });
+  if (d.pendingBackupCount > 0) list.push({ key: "backup", label: "個檔案等待備份", n: d.pendingBackupCount, page: "events", tone: "info", targets: [] });
+  return list;
 });
+
+/** The one-line state under the page: each fact on its own, so "all tagged" never reads as "nothing left to do". */
+const statusLine = computed(() => {
+  const d = data.value;
+  if (!d || !d.mediaCount) return "";
+  const parts: string[] = [];
+  parts.push(d.untaggedEventCount ? `${d.eventCount - d.untaggedEventCount} / ${d.eventCount} 個事件已標記` : `事件已全數標記（${d.eventCount} 個）`);
+  if (!d.suspectCount) parts.push("目前沒有時間可疑的檔案");
+  return parts.join("，") + "。";
+});
+
+/** Pick a to-do: one target opens at once, several are listed to choose from. */
+const openTodo = ref("");
+function pickTodo(t: Todo) {
+  if (t.targets.length === 1) {
+    const x = t.targets[0]!;
+    emit("go", t.page, x.deploymentId, x.batchId, x.filter);
+  } else if (t.targets.length > 1) openTodo.value = openTodo.value === t.key ? "" : t.key;
+  else emit("go", t.page);
+}
 
 const place = (x: { cameraName?: string; camera?: string | null; locationName: string | null }) =>
   `${x.cameraName ?? x.camera ?? "—"}${x.locationName ? ` · ${x.locationName}` : ""}`;
@@ -71,19 +137,25 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
     template(v-else-if="data")
       //- ============================================ what needs doing
       section.todo(aria-label="待辦")
-        template(v-if="todos.length")
-          button.todo-item(
-            v-for="t in todos"
-            :key="t.key"
-            type="button"
-            :class="t.tone"
-            @click="emit('go', t.page)"
-          )
-            strong {{ t.n }}
-            |  {{ t.label }} 
-            span(aria-hidden="true") →
-        p.all-good(v-else-if="data.mediaCount") 目前沒有待辦：事件都標記完了，時間也沒有問題。
-        p.muted(v-else)
+        p.status-line(v-if="statusLine") {{ statusLine }}
+        .todo-row(v-if="todos.length")
+          .todo-one(v-for="t in todos" :key="t.key")
+            button.todo-item(
+              type="button"
+              :class="t.tone"
+              :aria-expanded="t.targets.length > 1 ? openTodo === t.key : undefined"
+              @click="pickTodo(t)"
+            )
+              strong {{ t.n }}
+              |  {{ t.label }}
+              span.todo-arrow(aria-hidden="true") {{ t.targets.length > 1 ? (openTodo === t.key ? "▴" : "▾") : "→" }}
+        ul.todo-targets(v-for="t in todos.filter((x) => x.targets.length > 1 && openTodo === x.key)" :key="t.key" :aria-label="t.label")
+          li(v-for="x in t.targets" :key="x.key")
+            button.link(type="button" @click="emit('go', t.page, x.deploymentId, x.batchId, x.filter)") {{ x.label }}
+            span.muted.small  · {{ x.n }} 個
+        p.warn-note(v-if="importWarnings.length")
+          | {{ importWarnings.length }} 筆最近匯入在匯入時出現過時間警示。這是歷史紀錄，不代表現在還有可疑檔案；目前的數量看上面的「時間可疑」。
+        p.muted(v-if="!data.mediaCount")
           | 這個專案還沒有資料。 
           button.link(v-if="canUpload && data.deploymentCount" @click="emit('go', 'upload')") 匯入第一批檔案
           button.link(v-else-if="!data.deploymentCount" @click="emit('go', 'manage')") 先建立相機與布設
@@ -91,13 +163,13 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
       section.tiles(aria-label="概況")
         .tile
           span.v {{ data.mediaCount.toLocaleString() }}
-          span.k 檔案
+          span.k 檔案（全專案）
         .tile
           span.v {{ data.eventCount.toLocaleString() }}
-          span.k 事件
+          span.k 事件（{{ data.untaggedEventCount.toLocaleString() }} 個未標記）
         .tile
           span.v {{ progressPct(data.eventCount, data.untaggedEventCount) }}%
-          span.k 標記完成度
+          span.k 事件標記完成度
         .tile
           span.v {{ data.deploymentCount }}
           span.k 布設 · {{ data.cameraCount }} 台相機
@@ -128,28 +200,29 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
       section.card(aria-label="各布設進度")
         header
           h2 各布設進度
-        table(v-if="data.deployments.length")
-          thead
-            tr
-              th 相機 · 樣區
-              th.num 檔案
-              th 標記進度
-              th.num 時間可疑
-              th 最後一個檔案
-              th
-          tbody
-            tr(v-for="d in data.deployments" :key="d.id")
-              td {{ place(d) }}
-              td.num {{ d.mediaCount }}
-              td
-                .bar(:title="`${d.eventCount - d.untaggedEventCount} / ${d.eventCount} 個事件已標記`")
-                  span(:style="{ width: progressPct(d.eventCount, d.untaggedEventCount) + '%' }")
-                span.muted.small {{ d.untaggedEventCount ? `還有 ${d.untaggedEventCount} 個未標記` : d.eventCount ? "全部標記完" : "沒有事件" }}
-              td.num(:class="{ warn: d.suspectCount }") {{ d.suspectCount || "—" }}
-              td.muted {{ d.lastMediaAt ? formatInstant(d.lastMediaAt, d.timezone).slice(0, 10) : "—" }}
-              td.end
-                button.primary(v-if="d.untaggedEventCount" type="button" @click="emit('go', 'events', d.id)") 標記
-                button.link(v-else type="button" @click="emit('go', 'files', d.id)") 檔案
+        .scroll(v-if="data.deployments.length")
+          table
+            thead
+              tr
+                th 相機 · 樣區
+                th.num 檔案
+                th 標記進度
+                th.num 時間可疑
+                th 最後一個檔案
+                th
+            tbody
+              tr(v-for="d in data.deployments" :key="d.id")
+                td {{ place(d) }}
+                td.num {{ d.mediaCount }}
+                td
+                  .bar(:title="`${d.eventCount - d.untaggedEventCount} / ${d.eventCount} 個事件已標記`")
+                    span(:style="{ width: progressPct(d.eventCount, d.untaggedEventCount) + '%' }")
+                  span.muted.small {{ d.untaggedEventCount ? `還有 ${d.untaggedEventCount} 個未標記` : d.eventCount ? "事件已全數標記" : "沒有事件" }}
+                td.num(:class="{ warn: d.suspectCount }") {{ d.suspectCount || "—" }}
+                td.muted {{ d.lastMediaAt ? formatInstant(d.lastMediaAt, d.timezone).slice(0, 10) : "—" }}
+                td.end
+                  button.primary(v-if="d.untaggedEventCount" type="button" @click="emit('go', 'events', d.id)") 標記
+                  button.link(v-else type="button" @click="emit('go', 'files', d.id)") 檔案
         p.muted(v-else) 還沒有布設。
       .two
         section.card(aria-label="最近匯入")
@@ -160,7 +233,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
               div
                 strong {{ b.name ?? `${b.fileCount} 個檔案` }}
                 span.muted · {{ b.name ? `${b.fileCount} 個檔案 · ` : "" }}{{ place(b) }}
-                .muted.small(v-if="b.eventCount") {{ b.untaggedEventCount ? `還有 ${b.untaggedEventCount} 個事件待標記` : "事件都標記完了" }}（共 {{ b.eventCount }} 個）
+                .muted.small(v-if="b.eventCount") {{ b.untaggedEventCount ? `還有 ${b.untaggedEventCount} 個事件待標記` : "事件已全數標記" }}（共 {{ b.eventCount }} 個）
                 .muted.small {{ b.uploadedBy }} · {{ ago(b.createdAt) }}
               span.status(:class="b.status") {{ STATUS[b.status] ?? b.status }}
           p.muted(v-else) 還沒有匯入紀錄。
@@ -181,11 +254,41 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
   display: flex;
   flex-direction: column;
   gap: 16px;
+  container-type: inline-size; /* the layout follows the room the page has (sidebar open or not), not the window */
 }
 .todo {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.status-line {
+  margin: 0;
+  color: var(--ok);
+  font-weight: 600;
+}
+.todo-row {
+  display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.todo-targets {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.todo-targets li {
+  padding: 3px 0;
+}
+.warn-note {
+  margin: 0;
+  color: var(--suspect);
+  font-size: 0.85rem;
+}
+.todo-arrow {
+  margin-left: 0.35em;
 }
 .todo-item {
   padding: 8px 14px;
@@ -206,10 +309,21 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
   color: var(--ok);
   font-weight: 600;
 }
+/* 2 columns on a narrow page, 3 in the middle, 6 when it is wide: never a 5 + 1 row */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+@container (min-width: 560px) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 980px) {
+  .tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .tile {
   display: flex;
@@ -225,9 +339,13 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.tile .v {
+  line-height: 1.35;
+}
 .tile .v.small {
   font-size: 1.15rem;
-  padding: 6px 0 4px;
+  line-height: 1.35;
+  padding: 0.3rem 0; /* same box height as the big numbers, so the labels line up across the row */
 }
 .tile .k {
   color: var(--muted);
@@ -264,9 +382,19 @@ h2 {
   border-color: var(--accent);
   color: var(--accent-text);
 }
+/* only the table scrolls sideways on a phone; the camera name stays visible */
+.scroll {
+  overflow-x: auto;
+}
 table {
   width: 100%;
+  min-width: 560px;
   border-collapse: collapse;
+}
+tbody td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
 }
 th,
 td {
@@ -313,7 +441,7 @@ td.warn {
 }
 .two {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 .list {
@@ -347,6 +475,10 @@ td.warn {
 .status.REVIEW {
   background: var(--suspect-bg);
   color: var(--suspect);
+  text-align: center;
+}
+.list li > div {
+  min-width: 0;
 }
 .err {
   color: var(--danger);

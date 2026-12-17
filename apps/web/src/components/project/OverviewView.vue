@@ -51,7 +51,7 @@ const max = (weekly: number[]) => Math.max(1, ...weekly);
               template(v-if="p.untaggedEventCount")
                 strong.warn {{ p.untaggedEventCount }}
                 |  個事件待標記
-              template(v-else-if="p.eventCount") 全部標記完
+              template(v-else-if="p.eventCount") 事件已全數標記
               template(v-else) 還沒有事件
           dl.facts
             div

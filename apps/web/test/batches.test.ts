@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Curation, EventRow, ProjectBatch } from "@/api";
-import { ALL_BATCHES, batchesOf, defaultBatchId, lockedBatchIds, progressOf, rangeLabel, retrievalGroups, validBatchId } from "@/lib/batches";
+import { ALL_BATCHES, batchesOf, defaultBatchId, lockedBatchIds, progressOf, rangeLabel, resolveReviewTarget, retrievalGroups, validBatchId } from "@/lib/batches";
 import { nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 const b = (id: string, deploymentId: string, retrievedOn: string | null, curation: Curation = "IN_PROGRESS", camera = "cam"): ProjectBatch => ({
@@ -91,5 +91,25 @@ describe("next untagged stays inside the batch", () => {
   });
   it("looks at everything when nothing is open", () => {
     expect(nextUntaggedInBatch(list, null)?.id).toBe("a2");
+  });
+});
+
+describe("resolveReviewTarget (inbox → suspect files)", () => {
+  const list = [
+    { id: "b1", deploymentId: "d1" },
+    { id: "b2", deploymentId: "d1" },
+    { id: "b3", deploymentId: "d2" },
+  ];
+  it("accepts a batch of the named deployment, same or other deployment of the project", () => {
+    expect(resolveReviewTarget(list, ["d1", "d2"], "d1", "b2")).toEqual({ ok: true, deploymentId: "d1", batchId: "b2" });
+    expect(resolveReviewTarget(list, ["d1", "d2"], "d2", "b3")).toEqual({ ok: true, deploymentId: "d2", batchId: "b3" });
+  });
+  it("refuses a missing batch instead of falling back to another one", () => {
+    const r = resolveReviewTarget(list, ["d1", "d2"], "d1", "gone");
+    expect(r.ok).toBe(false);
+  });
+  it("refuses a batch that moved to another deployment, and a deployment outside the project", () => {
+    expect(resolveReviewTarget(list, ["d1", "d2"], "d1", "b3").ok).toBe(false);
+    expect(resolveReviewTarget(list, ["d1"], "d2", "b3").ok).toBe(false);
   });
 });

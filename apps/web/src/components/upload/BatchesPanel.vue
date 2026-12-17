@@ -102,7 +102,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
       h3
         | {{ dayLabel(g.retrievedOn) }}
         template(v-if="g.retrievedOn") 回收
-        span.muted.small · {{ g.cameras }} 台相機，{{ g.done }} 張已完成
+        span.muted.small · {{ g.cameras }} 台相機，{{ g.done }} / {{ g.batches.length }} 個批次已完成
       ul.rows
         li.row(v-for="b in g.batches" :key="b.id" :class="{ archived: b.curation === 'ARCHIVED' }")
           .main
@@ -145,7 +145,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
               button.primary(type="button" :disabled="busy" @click="act(b, 'archive')") 確定
               button(type="button" @click="asking.id = asking.action = null") 取消
           .actions
-            button(type="button" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : "開始標記" }}
+            button(type="button" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : b.eventCount && !b.untaggedEventCount ? "檢視標記" : "開始標記" }}
             template(v-if="canEdit")
               button(
                 v-if="b.curation === 'IN_PROGRESS'"

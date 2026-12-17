@@ -84,3 +84,25 @@ export function rangeLabel(b: Pick<ProjectBatch, "firstAt" | "lastAt" | "timezon
   const z = day(b.lastAt);
   return a === z ? a : `${a}–${z}`;
 }
+
+export type ReviewTarget = { ok: true; deploymentId: string; batchId: string } | { ok: false; reason: string };
+
+/**
+ * Where the inbox's "check the suspect files" link goes. The batch must exist in the project's fresh batch list and
+ * belong to the deployment the link names, and that deployment must belong to the active project. Anything else is
+ * refused with a reason: the files page must never quietly show some other batch instead (ids, not names, are compared).
+ */
+export function resolveReviewTarget(
+  batches: readonly Pick<ProjectBatch, "id" | "deploymentId">[],
+  projectDeploymentIds: readonly string[],
+  deploymentId: string,
+  batchId: string,
+): ReviewTarget {
+  if (!projectDeploymentIds.includes(deploymentId)) {
+    return { ok: false, reason: "找不到這個批次所屬的布設，它可能已被刪除，或不在目前專案裡。" };
+  }
+  const batch = batches.find((b) => b.id === batchId);
+  if (!batch) return { ok: false, reason: "找不到這個批次，它可能已被刪除。沒有切換到其他批次。" };
+  if (batch.deploymentId !== deploymentId) return { ok: false, reason: "這個批次已不屬於原來的布設，沒有切換到其他批次。" };
+  return { ok: true, deploymentId, batchId };
+}
