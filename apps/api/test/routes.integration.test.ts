@@ -113,6 +113,26 @@ describe.skipIf(!(up && paths.every(existsSync)))("data routes with real samples
     expect((await post(`/api/deployments/${depId}/overlay-name`, { mediaIds: [b!.id] })).statusCode).toBe(409);
   });
 
+  it("lets an editor correct temperature and pressure of a file whose strip was read", async () => {
+    const [a, b] = await prisma.media.findMany({ where: { deploymentId: depId }, orderBy: { takenAt: "asc" } });
+    const patch = (id: string, payload: object) => app.inject({ method: "PATCH", url: `/api/media/${id}/overlay`, payload, headers: { cookie } });
+    await prisma.media.update({ where: { id: a!.id }, data: { overlayReadAt: new Date(), temperatureC: 207, pressureInHg: null } });
+
+    expect((await patch(b!.id, { temperatureC: 20 })).statusCode).toBe(409); // not read yet
+    expect((await patch(a!.id, { temperatureC: 200 })).statusCode).toBe(400);
+    expect((await patch(a!.id, { pressureInHg: 5 })).statusCode).toBe(400);
+
+    const ok = await patch(a!.id, { temperatureC: 20.04, pressureInHg: 29.4 });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ temperatureC: 20, pressureInHg: 29.4 });
+    // a field left out stays, null clears
+    expect((await patch(a!.id, { pressureInHg: null })).json()).toEqual({ temperatureC: 20, pressureInHg: null });
+    expect(await prisma.auditLog.count({ where: { action: "media.overlay_values", entityId: a!.id } })).toBe(2);
+
+    await prisma.importBatch.updateMany({ where: { id: a!.batchId! }, data: { curation: "ARCHIVED" } });
+    expect((await patch(a!.id, { temperatureC: 21 })).statusCode).toBe(409);
+  });
+
   it("404 for an unknown deployment", async () => {
     expect((await get("/api/deployments/00000000-0000-0000-0000-000000000000/media")).statusCode).toBe(404);
   });

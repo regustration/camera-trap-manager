@@ -60,6 +60,9 @@ export const mediaApi = {
   /** The OCR misread the camera name on these files: store the name registered on the camera instead (raw OCR text is kept). */
   correctOverlayName: (deploymentId: string, mediaIds: string[]) =>
     request<{ updated: number; name: string }>(`/api/deployments/${deploymentId}/overlay-name`, json("POST", { mediaIds })),
+  /** Hand-correct the temperature / pressure read off the burned-in strip (null clears a value). */
+  correctOverlayValues: (mediaId: string, patch: { temperatureC?: number | null; pressureInHg?: number | null }) =>
+    request<{ temperatureC: number | null; pressureInHg: number | null }>(`/api/media/${mediaId}/overlay`, json("PATCH", patch)),
   /** The untouched original (large, may use codecs browsers dislike). */
   streamUrl: (mediaId: string) => `/api/media/${mediaId}/stream`,
   /** 720p H.264/AAC browsing copy. */

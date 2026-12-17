@@ -326,6 +326,42 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
   });
 
   /**
+   * Temperature / pressure read off the burned-in strip, corrected by hand. Same ranges the reader accepts; null
+   * clears a value, a field left out stays. Only for a file the strip was already read on: an unread file would
+   * have the value overwritten when the worker gets to it.
+   */
+  app.patch<{ Params: { id: string } }>("/api/media/:id/overlay", async (req, reply) => {
+    const m = await prisma.media.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, deletedAt: true, batchId: true, overlayReadAt: true, deployment: { select: { projectId: true } } },
+    });
+    const who = await authorize(prisma, req, reply, m && !m.deletedAt ? m.deployment.projectId : undefined, "EDITOR");
+    if (!who) return reply;
+    const parsed = z
+      .object({
+        temperatureC: z.number().min(-40).max(60).nullable().optional(),
+        pressureInHg: z.number().min(24).max(32).nullable().optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "溫度需在 -40 到 60 °C，氣壓需在 24 到 32 inHg" });
+    if (!m!.overlayReadAt) return reply.code(409).send({ error: "not_read", message: "背景程式還沒讀這個檔案的資訊條，讀完後再修正" });
+    if (await lockedBatch(prisma, reply, [m!.batchId])) return reply;
+    const { temperatureC, pressureInHg } = parsed.data;
+    const updated = await prisma.media.update({
+      where: { id: m!.id },
+      data: {
+        ...(temperatureC === undefined ? {} : { temperatureC: temperatureC === null ? null : Math.round(temperatureC * 10) / 10 }),
+        ...(pressureInHg === undefined ? {} : { pressureInHg: pressureInHg === null ? null : Math.round(pressureInHg * 100) / 100 }),
+      },
+      select: { temperatureC: true, pressureInHg: true },
+    });
+    await prisma.auditLog.create({
+      data: { userId: who.userId, action: "media.overlay_values", entity: "Media", entityId: m!.id, detail: { temperatureC, pressureInHg } },
+    });
+    return updated;
+  });
+
+  /**
    * "These files are this camera; the OCR misread the name." Sets the stored strip name of the given files to the
    * name registered on the deployment's camera. The raw OCR text (overlayText) is left as it was, and a name is
    * only ever set to the registered one, so this cannot be used to type in an arbitrary value.

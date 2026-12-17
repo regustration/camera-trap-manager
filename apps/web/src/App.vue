@@ -161,6 +161,18 @@ async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraNa
     if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
   });
 }
+/** Save a hand-corrected temperature / pressure; returns an error message for the form, or null. */
+async function saveOverlayValues(row: { id: string }, patch: { temperatureC: number | null; pressureInHg: number | null }): Promise<string | null> {
+  try {
+    await api.correctOverlayValues(row.id, patch);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return null; // handled by the unauthorized handler
+    return (e as Error).message;
+  }
+  toast("已修正這個檔案的溫度與氣壓");
+  await loadDeployment();
+  return null;
+}
 function restoreNameMismatch(id: string) {
   const next = new Set(dismissedMismatch.value);
   next.delete(id);
@@ -1293,6 +1305,7 @@ function openDeployment(id: string) {
                   :can-edit="canEdit && !currentLocked"
                   :active-anchor-id="correcting?.id ?? null"
                   :dismissed="dismissedMismatch"
+                  :save-overlay="saveOverlayValues"
                   :registered-name="current.cameraOverlayName ?? null"
                   @dismiss="dismissNameMismatch([$event.id])"
                   @correct-name="correctNameMismatch([$event])"
