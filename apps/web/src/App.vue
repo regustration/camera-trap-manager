@@ -1045,7 +1045,7 @@ function openDeployment(id: string) {
           h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
       main
-        AppearancePanel(v-if="panel === 'settings'")
+        AppearancePanel(v-if="panel === 'settings'" @close="panel = null")
         AccountPanel(v-if="showAccount" :me="me" @close="showAccount = false")
         UsersPanel(
           v-if="panel === 'users' && me.user.isSuperuser"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
 import { formatCoords, numOrNull, parseCoordinatePair, toInputValue } from "@/lib/format";
@@ -319,8 +320,8 @@ reset();
             | 備註 
             input(v-model="form.note" type="text" maxlength="1000")
         p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
-        p.err(v-if="error" role="alert") {{ error }}
-        p.ok(v-if="notice" role="status") {{ notice }}
+        p.err(v-reveal v-if="error" role="alert") {{ error }}
+        p.ok(v-reveal v-if="notice" role="status") {{ notice }}
         .actions
           button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
           button(v-if="editing" type="button" @click="reset") 取消編輯

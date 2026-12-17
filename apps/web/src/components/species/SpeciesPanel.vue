@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { computed, onMounted, ref, watch } from "vue";
 import { api, type Species, type TaxonHit } from "@/api";
 import { alreadyInProject, matchedAlias } from "@/lib/species/speciesPick";
@@ -235,7 +236,7 @@ const remove = (s: Species) =>
         input(v-model="newAlien" type="checkbox")
         |  外來種（貓、犬、白腰鵲鴝不用勾，會自動標記）
       button.primary(type="submit" :disabled="busy || !newCommon.trim()") 新增物種
-    p.err(v-if="error" role="alert") {{ error }}
+    p.err(v-reveal v-if="error" role="alert") {{ error }}
 </template>
 
 <style scoped>

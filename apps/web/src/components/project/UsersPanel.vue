@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api, type UserRow } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
@@ -250,8 +251,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
             autocomplete="new-password"
           )
         button.primary(type="submit" :disabled="busy || !create.email || create.password.length < MIN_PASSWORD") 建立
-    p.err(v-if="error" role="alert") {{ error }}
-    p.ok(v-if="notice" role="status") {{ notice }}
+    p.err(v-reveal v-if="error" role="alert") {{ error }}
+    p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
 
 <style scoped>

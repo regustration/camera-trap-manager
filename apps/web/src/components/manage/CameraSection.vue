@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { reactive, ref, watch } from "vue";
 import { api, type Camera } from "@/api";
 
@@ -127,7 +128,7 @@ const remove = (c: Camera) =>
         label.wide
           | 備註 
           input(v-model="form.note" type="text" maxlength="1000")
-      p.err(v-if="error" role="alert") {{ error }}
+      p.err(v-reveal v-if="error" role="alert") {{ error }}
       .actions
         button.primary(type="submit" :disabled="busy || !form.name.trim() || !form.brand.trim()") {{ editingId ? "儲存變更" : "新增相機" }}
         button(v-if="editingId" type="button" @click="reset") 取消編輯

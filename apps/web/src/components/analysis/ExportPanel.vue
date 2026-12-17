@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "@/api";
 import { lacksCoordinates, remember, restore } from "@/lib/viewMemory";
@@ -190,8 +191,8 @@ async function download() {
           ul
             li(v-for="(i, k) in warnings" :key="k") {{ i.message }}
         p.ok(v-if="check.ok && !warnings.length") 資料完整，沒有發現問題。
-    p.err(v-if="failure" role="alert") {{ failure }}
-    p.ok(v-if="downloadNote" role="status") {{ downloadNote }}
+    p.err(v-reveal v-if="failure" role="alert") {{ failure }}
+    p.ok(v-reveal v-if="downloadNote" role="status") {{ downloadNote }}
     p.muted.small(v-if="!canDownload && !downloading && !checking && check && !check.ok" role="status") 還有 {{ errors.length }} 項「必須先處理」的問題，處理完才能下載。
     button.primary(:disabled="!canDownload || downloading" @click="download") {{ downloading ? "產生中…" : "下載 ZIP" }}
 </template>

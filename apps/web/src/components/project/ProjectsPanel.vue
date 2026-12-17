@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { reactive, ref } from "vue";
 import { api, type MeResponse } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
@@ -98,8 +99,8 @@ const remove = (id: string) =>
       .actions
         button.primary(type="submit" :disabled="busy || !form.name.trim()") {{ editingId ? "儲存變更" : "建立專案" }}
         button(v-if="editingId" type="button" @click="reset") 取消編輯
-    p.err(v-if="error" role="alert") {{ error }}
-    p.ok(v-if="notice" role="status") {{ notice }}
+    p.err(v-reveal v-if="error" role="alert") {{ error }}
+    p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
 
 <style scoped>

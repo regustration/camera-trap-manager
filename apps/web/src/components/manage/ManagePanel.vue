@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { computed, onMounted, ref, watch } from "vue";
 import { api, type Camera, type DeploymentSummary, type MeResponse } from "@/api";
 import { ROLE_LABEL, canEditRole } from "@/lib/format";
@@ -83,7 +84,7 @@ async function afterFixed() {
       )
         | 相機 
         span.n {{ cameras.length }}
-    p.err(v-if="error" role="alert") {{ error }}
+    p.err(v-reveal v-if="error" role="alert") {{ error }}
     CameraSection(
       v-if="tab === 'cameras'"
       :project-id="projectId"

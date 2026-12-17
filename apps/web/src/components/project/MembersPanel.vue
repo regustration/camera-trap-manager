@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vReveal } from "@/lib/reveal";
 import { onMounted, ref, watch } from "vue";
 import { api, type Member, type Role } from "@/api";
 import { ROLE_ABILITY, ROLE_LABEL } from "@/lib/format";
@@ -128,8 +129,8 @@ watch(() => props.projectId, () => act(async () => {}));
             autocomplete="new-password"
           )
       button.primary(type="submit" :disabled="busy || !newEmail || (createAccount && newPassword.length < 10)") {{ createAccount ? "建立並加入" : "加入" }}
-    p.err(v-if="error" role="alert") {{ error }}
-    p.ok(v-if="notice" role="status") {{ notice }}
+    p.err(v-reveal v-if="error" role="alert") {{ error }}
+    p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
 
 <style scoped>
