@@ -27,6 +27,7 @@ const emit = defineEmits<{ select: [event: EventRow]; blank: [eventIds: string[]
 
 const isLocked = (e: EventRow) => !!e.batchId && props.lockedBatchIds.has(e.batchId);
 
+// Two toggles: 未標記 / 已標記. Neither pressed ("ALL") shows every event; pressing the pressed one again goes back to that.
 type Filter = "ALL" | "UNTAGGED" | "TAGGED";
 const filter = ref<Filter>("ALL");
 
@@ -38,8 +39,7 @@ const counts = computed(() => ({
 const shown = computed(() =>
   filter.value === "ALL" ? props.events : props.events.filter((e) => (filter.value === "TAGGED") === isTagged(e)),
 );
-const FILTERS: Array<{ key: Filter; label: string }> = [
-  { key: "ALL", label: "全部" },
+const FILTERS: Array<{ key: "UNTAGGED" | "TAGGED"; label: string }> = [
   { key: "UNTAGGED", label: "未標記" },
   { key: "TAGGED", label: "已標記" },
 ];
@@ -146,7 +146,8 @@ function confirmBlank() {
           :key="f.key"
           :class="{ on: filter === f.key }"
           :aria-pressed="filter === f.key"
-          @click="filter = f.key"
+          :title="filter === f.key ? '再按一次顯示全部事件' : undefined"
+          @click="filter = filter === f.key ? 'ALL' : f.key"
         )
           | {{ f.label }} 
           span.n {{ counts[f.key] }}
