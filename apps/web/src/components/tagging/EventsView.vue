@@ -235,6 +235,7 @@ function confirmBlank() {
 }
 .filters {
   display: flex;
+  flex-wrap: wrap; /* the narrow list column cannot hold all three on one row, and must not scroll sideways */
   gap: 6px;
 }
 .filters button {
@@ -450,6 +451,7 @@ function confirmBlank() {
 @media (max-width: 900px) {
   .head {
     position: static;
+    margin-inline: 0; /* the list column has no side padding here: the -3px would stick out */
   }
   /* as many columns as fit at 150px minimum; the cards stretch to fill the row */
   .events {
