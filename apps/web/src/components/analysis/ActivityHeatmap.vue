@@ -169,7 +169,7 @@ figcaption {
 .alien-tag {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #a3306f;
+  color: color-mix(in srgb, #a3306f 55%, var(--text));
 }
 .heat-group {
   grid-column: 1 / -1;
@@ -182,7 +182,7 @@ figcaption {
 }
 .heat-group.alien {
   margin-top: 14px;
-  color: #a3306f;
+  color: color-mix(in srgb, #a3306f 55%, var(--text));
   border-bottom-color: #a3306f66;
 }
 .heatmap__grid {
@@ -261,7 +261,7 @@ figcaption {
 .totalv {
   font-size: 0.82rem;
   font-weight: 600;
-  color: #c9741a;
+  color: color-mix(in srgb, #c9741a 70%, var(--text));
   font-variant-numeric: tabular-nums;
 }
 </style>
