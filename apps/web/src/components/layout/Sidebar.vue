@@ -46,6 +46,8 @@ const props = defineProps<{
   collapsed: boolean;
   /** Mobile drawer state. */
   open: boolean;
+  /** A closed phone drawer takes no keyboard focus. */
+  inert?: boolean;
   hasDeployment: boolean;
   /** Inbox / web upload: project administrators on a server that runs them. */
   canInbox: boolean;
@@ -193,7 +195,7 @@ onBeforeUnmount(() => {
 
 <template lang="pug">
   .backdrop(v-if="open" @click="emit('close')")
-  aside.sidebar(:class="{ collapsed, open }" aria-label="主導覽")
+  aside.sidebar(:class="{ collapsed, open }" :inert="inert" aria-label="主導覽")
     .brand
       svg.logo(viewBox="0 0 24 24" aria-hidden="true")
         path(v-for="d in ICONS.camera" :key="d" :d="d")

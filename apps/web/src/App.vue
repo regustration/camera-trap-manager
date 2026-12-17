@@ -44,7 +44,8 @@ import UploadPanel from "@/components/upload/UploadPanel.vue";
 import UsersPanel from "@/components/project/UsersPanel.vue";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "@/lib/format";
-import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, validBatchId } from "@/lib/batches";
+import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
+import { toast } from "@/lib/toast";
 import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
@@ -151,6 +152,8 @@ const counts = computed(() => ({
 }));
 /** "" = any, "none" = not rated, "1".."3" = at least that many stars. */
 const ratingFilter = ref("");
+/** On a narrow window the files table shows thumbnail + time only; this opens the full wide table (scrolls sideways). */
+const fullTable = ref(false);
 const rows = computed(() => {
   let list =
     filter.value === "ALL"
@@ -162,6 +165,18 @@ const rows = computed(() => {
   else if (ratingFilter.value) list = list.filter((m) => (m.rating ?? 0) >= Number(ratingFilter.value));
   return list;
 });
+/** What the files list says when it has no rows: nothing in the batch, no suspect file left, or filters hid them all. */
+const emptyFiles = computed(() => {
+  if (rows.value.length) return null;
+  if (!media.value.length) return { message: currentBatch.value ? "這個批次還沒有檔案。" : "這個布設還沒有檔案。", action: "" };
+  if (filter.value === "SUSPECT" && !ratingFilter.value)
+    return { message: "這個批次目前沒有時間可疑的檔案。", action: "查看本批全部檔案" };
+  return { message: "沒有符合目前條件的檔案。", action: "清除篩選" };
+});
+function clearFileFilters() {
+  filter.value = "ALL";
+  ratingFilter.value = "";
+}
 /** The observations of the event each file belongs to, so the files list can show the species next to a file. */
 const observationsByMedia = computed(() => {
   const map = new Map<string, EventRow["observations"]>();
@@ -376,7 +391,7 @@ watch(deploymentId, (id) => {
   tagging.value = null;
   if (panel.value !== "manage") panel.value = null; // managing keeps its panel open while the selection moves
   filter.value = "ALL";
-  if (wantBatch) {
+  if (wantBatch !== null) {
     batchId.value = wantBatch; // kept by validBatchId while it belongs to the deployment
     pickDefaultBatch = false;
     wantBatch = null;
@@ -639,6 +654,8 @@ const PAGE_TITLE: Record<PageKey, string> = {
 };
 /** Everything under 設定: the settings tab strip shows above these pages. */
 const SETTINGS_PAGES: PageKey[] = ["settings", "account", "species", "manage", "members", "export", "projects", "users"];
+/** Pages whose own numbers cover the project (or their own filters), not the working batch the sidebar has picked. */
+const ANALYSIS_PAGES: PageKey[] = ["search", "stats", "map"];
 /** Pages that show one deployment's data: the header names the deployment next to the project. */
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 
@@ -701,6 +718,50 @@ watch(
 const eventsOverride = ref<boolean | null>(null); // expanded/collapsed by hand while on the tagging page
 const drawerOpen = ref(false);
 watch(page, () => (eventsOverride.value = null));
+
+// ---- the phone drawer: while closed it takes no keyboard focus (inert), opening moves focus into it, Esc / the backdrop
+// close it and focus goes back to the button that opened it, or to the new page's title when a page was picked.
+let drawerOpener: HTMLElement | null = null;
+let pageWhenOpened: PageKey = "overview";
+function openDrawer() {
+  drawerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  pageWhenOpened = page.value;
+  drawerOpen.value = true;
+}
+/** The page title of the screen now: the header's h1, or the panel's own heading where the header is hidden. */
+function pageTitleEl(): HTMLElement | null {
+  const h1 = document.querySelector<HTMLElement>(".page-head h1");
+  if (h1 && h1.offsetParent !== null) return h1;
+  return document.querySelector<HTMLElement>(".content main h1, .content main h2");
+}
+watch(drawerOpen, async (open) => {
+  if (!narrow.value) return;
+  await nextTick();
+  if (open) {
+    // the first control that is actually shown (the collapse toggle is hidden on a phone)
+    const first = [...document.querySelectorAll<HTMLElement>("aside.sidebar button, aside.sidebar select")].find((el) => el.offsetParent !== null);
+    first?.focus();
+    return;
+  }
+  const title = page.value !== pageWhenOpened ? pageTitleEl() : null;
+  if (title) {
+    title.tabIndex = -1;
+    title.focus();
+  } else if (drawerOpener?.isConnected) drawerOpener.focus();
+  else document.querySelector<HTMLElement>(".menu-btn")?.focus();
+});
+watch(narrow, (n) => {
+  if (!n) drawerOpen.value = false; // back on the desktop: the sidebar is a normal column again
+});
+function onDrawerKey(e: KeyboardEvent) {
+  if (e.key === "Escape" && drawerOpen.value && narrow.value) {
+    if (document.querySelector("aside.sidebar ul.menu")) return; // the project list closes first
+    e.preventDefault();
+    drawerOpen.value = false;
+  }
+}
+onMounted(() => document.addEventListener("keydown", onDrawerKey));
+onBeforeUnmount(() => document.removeEventListener("keydown", onDrawerKey));
 const autoRail = computed(() => page.value === "events");
 // The settings menu is always shown in full: no icon rail there.
 const sidebarCollapsed = computed(() => (narrow.value || inSettings.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
@@ -763,20 +824,85 @@ function openFromOverview(id: string, target: "dashboard" | "events") {
   go(target === "events" && deploymentFor(id) ? "events" : "dashboard");
 }
 
-/** From the project dashboard: a page, optionally on one deployment. */
-function goFromDashboard(key: PageKey, depId?: string) {
-  if (depId && depId !== deploymentId.value) deploymentId.value = depId;
-  go(key);
+/** From the project dashboard: a page, optionally on one deployment, batch and filter (a to-do keeps its scope). */
+async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?: string) {
+  if (!depId) return go(key);
+  if (bId === undefined) {
+    if (depId !== deploymentId.value) deploymentId.value = depId;
+    return go(key);
+  }
+  const why = await openTarget(depId, bId, key, flt);
+  if (why) toast(why, "error");
 }
 
-/** From the inbox: a finished batch has suspect times; show that deployment's files with the 可疑 filter on. */
-async function openReview(id: string) {
-  const changed = id !== deploymentId.value;
-  deploymentId.value = id;
-  view.value = "files";
-  panel.value = null;
-  if (changed) await nextTick(); // the deployment watcher resets the filter; set ours after it ran
-  filter.value = "SUSPECT";
+/** Resolves when no deployment load is running (the deployment watcher has started its load by the time this is called). */
+function loadSettled(): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = watch(
+      loadingCount,
+      (n) => {
+        if (n === 0) {
+          stop();
+          resolve();
+        }
+      },
+      { immediate: true },
+    );
+  });
+}
+
+/** Why the inbox link could not open its batch; shown on the inbox page, which stays open. */
+const reviewError = ref<string | null>(null);
+
+// Sent to 相機與布設 to fill in a missing coordinate: which deployment, and the page to come back to.
+const coordFix = ref<{ deploymentId: string; from: "map" | "export" } | null>(null);
+const FIX_BACK: Record<"map" | "export", string> = { map: "地圖", export: "匯出" };
+function startCoordinateFix(deploymentId: string, from: "map" | "export") {
+  coordFix.value = { deploymentId, from };
+  go("manage");
+}
+function endCoordinateFix() {
+  const back = coordFix.value?.from;
+  coordFix.value = null;
+  if (back) go(back);
+}
+
+/**
+ * Open one batch ("" = all batches of the deployment) of a deployment on a page, with an optional files filter.
+ * The batch is checked against a fresh batch list (ids, never names), and the filter is applied only once that batch's
+ * data is in. Returns why it could not, or null. A stale target never falls back to some other batch.
+ */
+async function openTarget(depId: string, bId: string, key: PageKey, flt?: string): Promise<string | null> {
+  let fresh: ProjectBatch[];
+  try {
+    fresh = (await api.batches(activeProjectId.value)).batches;
+  } catch (e) {
+    return `無法確認這個批次：${(e as Error).message}`;
+  }
+  const depIds = projectDeployments.value.map((d) => d.id);
+  const target = bId
+    ? resolveReviewTarget(fresh, depIds, depId, bId)
+    : depIds.includes(depId)
+      ? ({ ok: true, deploymentId: depId, batchId: "" } as const)
+      : ({ ok: false, reason: "找不到這個布設，它可能已被刪除，或不在目前專案裡。" } as const);
+  if (!target.ok) return target.reason;
+  batches.value = fresh;
+  if (target.deploymentId !== deploymentId.value) {
+    wantBatch = target.batchId;
+    deploymentId.value = target.deploymentId; // its watcher loads the deployment on that batch
+    await nextTick();
+    await loadSettled();
+  } else await selectBatch(target.batchId);
+  if (batchId.value !== target.batchId) return "目標批次載入失敗，沒有切換到其他批次。請稍後再試。";
+  go(key);
+  if (flt && FILTERS.some((f) => f.key === flt)) filter.value = flt as Filter;
+  return null;
+}
+
+/** From the inbox: a finished batch has suspect times. Show exactly that batch on the files page, 可疑 filter on. */
+async function openReview(depId: string, bId: string) {
+  reviewError.value = null;
+  reviewError.value = await openTarget(depId, bId, "files", "SUSPECT");
 }
 
 // ---- the address bar: every page has its own URL (see lib/routes.ts). The state above stays the source of truth while
@@ -885,6 +1011,7 @@ function openDeployment(id: string) {
       :page="page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
+      :inert="narrow && !drawerOpen"
       :has-deployment="!!current"
       :can-inbox="canInbox"
       :can-upload="canUpload"
@@ -900,10 +1027,10 @@ function openDeployment(id: string) {
       @logout="leaveReport(logout)"
       @exit-settings="exitSettings"
     )
-    .content
+    .content(:inert="narrow && drawerOpen")
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
       header.page-head(v-if="!(page === 'report' && current)" :class="{ 'settings-head': inSettings }")
-        button.menu-btn(type="button" aria-label="開啟選單" @click="drawerOpen = true") ☰
+        button.menu-btn(type="button" aria-label="開啟選單" :aria-expanded="drawerOpen" @click="openDrawer") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
             span.crumb-project(:title="'目前專案'") {{ activeProject?.name ?? "尚無專案" }}
@@ -911,11 +1038,11 @@ function openDeployment(id: string) {
               span.sep(aria-hidden="true") ›
               span {{ deploymentLabel }}
             span.sep(aria-hidden="true") ›
-          span.batch-chip(
-            v-if="currentBatch && DEPLOYMENT_PAGES.includes(page)"
-            :title="`${currentBatch.cameraName} 的這一張 SD 卡`"
-          ) 批次 {{ batchTitle(currentBatch) }}
-          h1(v-else) {{ pageTitle }}
+          //- the batch badge and the page name show together: which batch, and which page
+          template(v-if="currentBatch && DEPLOYMENT_PAGES.includes(page) && page !== 'upload'")
+            span.batch-chip(:title="`${currentBatch.cameraName} 的這一張 SD 卡`") 批次 {{ batchTitle(currentBatch) }}
+            span.sep(aria-hidden="true") ›
+          h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
       main
         AppearancePanel(v-if="panel === 'settings'")
@@ -949,7 +1076,10 @@ function openDeployment(id: string) {
           :deployments="deployments"
           :selected-deployment-id="deploymentId"
           :start-tab="deployments.length ? 'deployments' : 'cameras'"
-          @close="panel = null"
+          :fix-id="coordFix?.deploymentId"
+          :back-label="coordFix ? FIX_BACK[coordFix.from] : undefined"
+          @back="endCoordinateFix"
+          @close="coordFix = null; panel = null"
           @changed="afterManage"
         )
         //- Project-level pages: need the project, not a deployment.
@@ -969,6 +1099,8 @@ function openDeployment(id: string) {
           :project-name="activeProject.name"
           :deployments="projectDeployments"
           :default-contributor="me.user.name ?? ''"
+          :can-edit="canEdit"
+          @fix-coordinates="startCoordinateFix($event, 'export')"
           @close="panel = null"
         )
         InboxPanel(
@@ -978,8 +1110,10 @@ function openDeployment(id: string) {
           :project-name="activeProject.name"
           :deployments="projectDeployments"
           @close="panel = null"
+          :review-error="reviewError"
           @changed="afterChange"
           @review="openReview"
+          @dismiss-review-error="reviewError = null"
         )
         BatchesPanel(
           v-if="panel === 'batches' && activeProject"
@@ -1039,7 +1173,10 @@ function openDeployment(id: string) {
                 aria-label="摘要"
               )
                 template(v-if="page !== 'events'")
-                  span.muted(v-if="!currentBatch && deploymentBatches.length > 1") 全部批次
+                  //- search / stats / map answer for the whole project: say that this line is the working batch, used elsewhere
+                  span.muted(v-if="ANALYSIS_PAGES.includes(page)" title="側欄選的批次，供「檔案與時間」「標記事件」使用；本頁的數字以頁內條件為準")
+                    | 工作批次（檔案與時間、標記事件使用）：{{ currentBatch ? batchTitle(currentBatch) : "全部批次" }}
+                  span.muted(v-else-if="!currentBatch && deploymentBatches.length > 1") 全部批次
                   span.muted 時區 {{ tz }}
                   span 共 {{ counts.ALL }} 個檔案
                   span {{ events.length }} 個事件
@@ -1071,12 +1208,14 @@ function openDeployment(id: string) {
                 :project-name="activeProject?.name ?? ''"
                 :role-label="activeProject ? (ROLE_LABEL[activeProject.role] ?? '') : ''"
                 :is-admin="isAdmin"
-                @menu="drawerOpen = true"
+                @menu="openDrawer"
               )
               MapView(
                 v-else-if="view === 'map'"
                 :key="current.projectId"
                 :project-id="current.projectId"
+                :can-edit="canEdit"
+                @fix-coordinates="startCoordinateFix($event, 'map')"
                 @open="openDeployment"
               )
               template(v-else-if="view === 'files'")
@@ -1112,6 +1251,7 @@ function openDeployment(id: string) {
                     )
                       | {{ f.label }} 
                       span.n {{ counts[f.key] }}
+                    button.link(v-if="narrow" type="button" :aria-pressed="fullTable" @click="fullTable = !fullTable") {{ fullTable ? "改回精簡檢視" : "顯示完整表格" }}
                     label.rating-filter
                       | 星等
                       select(v-model="ratingFilter")
@@ -1132,6 +1272,10 @@ function openDeployment(id: string) {
                   @dismiss="dismissNameMismatch([$event.id])"
                   @restore="restoreNameMismatch($event.id)"
                   @play="playing = $event"
+                  :compact="narrow && !fullTable"
+                  :empty-message="emptyFiles?.message"
+                  :empty-action-label="emptyFiles?.action"
+                  @empty-action="clearFileFilters"
                   @correct="startCorrection"
                 )
                 CorrectionList(:rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert")
@@ -1364,6 +1508,14 @@ h1 {
   min-height: 320px;
   height: 100%;
   text-align: center;
+}
+/* Middle widths (a laptop, the sidebar a narrow rail): a slimmer event column keeps the player and the tag form side by
+   side (the panel switches to one column below 760px of its own width). Wide windows keep the full-width column. */
+@media (min-width: 901px) and (max-width: 1279px) {
+  .split {
+    grid-template-columns: minmax(196px, 220px) minmax(0, 1fr);
+    gap: 16px;
+  }
 }
 @media (max-width: 900px) {
   .split {
