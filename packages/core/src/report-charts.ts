@@ -36,6 +36,12 @@ function scale(max: number): { top: number; ticks: number[] } {
 
 const num = (n: number) => Math.round(n * 100) / 100;
 
+/** Left margin that just fits the widest row label (CJK ≈ 1 em, Latin ≈ 0.58 em) plus the card padding and a gap to the axis. */
+function labelMargin(labels: readonly string[], fontSize: number, min = 80): number {
+  const widest = Math.max(0, ...labels.map((s) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.58) * fontSize, 0)));
+  return Math.max(min, Math.ceil(widest) + 34);
+}
+
 /** Vertical gradients used by the bars; ids are per chart so several inline SVGs on one page do not clash. */
 const defs = (id: string) =>
   `<defs>` +
@@ -109,7 +115,7 @@ export function speciesChartSvg(stats: ProjectStats, limit = Number.POSITIVE_INF
   const rows = stats.species.slice(0, limit);
   const sub = `長條越長代表越常被拍到，數字後為 ${METRIC_LABEL[metric].short}（${METRIC_LABEL[metric].unit}）`;
   if (!rows.length) return empty("species", title, sub, "尚無已辨識的物種");
-  const left = 150;
+  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5);
   const right = 150; // room for "320  ·  RAI 51.2" after the longest bar
   const top = 80;
   const rowH = 30;
@@ -136,7 +142,7 @@ export function speciesChartSvg(stats: ProjectStats, limit = Number.POSITIVE_INF
       `<rect x="${left}" y="${y + 5}" width="${len}" height="20" rx="4" fill="url(#species-${hot ? "hith" : "barh"})"/>` +
       `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${r.detections} 次<tspan font-weight="400" fill="${MUTED}" font-size="12" dx="14">${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}</tspan></text>`;
   });
-  body += xTitle(left + plotW / 2, plotBottom + 42, "獨立偵測次數（次）") + yTitle(18, top + (rows.length * rowH) / 2, "物種");
+  body += xTitle(left + plotW / 2, plotBottom + 42, "獨立偵測次數（次）");
   return frame("species", h, title, sub, body, rule(stats));
 }
 
@@ -187,7 +193,7 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
   const sub = "各物種在一天中不同時段的獨立偵測次數；顏色越深，代表該物種越常在該時段出現";
   const rows = stats.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)).slice(0, limit);
   if (!rows.length) return empty("hourly", title, sub, "尚無偵測資料");
-  const left = 150;
+  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5);
   const right = 96;
   const top = 96;
   const rowH = 30;
@@ -219,7 +225,7 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
     body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${total}</tspan> 次</text>`;
   });
   body += `<line x1="${left}" x2="${left}" y1="${top}" y2="${plotBottom}" stroke="${AXIS}"/>`;
-  body += xTitle(left + (cw * 24) / 2, plotBottom + 24, "一天中的時刻（時，當地時間）") + yTitle(18, top + (rows.length * rowH) / 2, "物種");
+  body += xTitle(left + (cw * 24) / 2, plotBottom + 24, "一天中的時刻（時，當地時間）");
   return frame("hourly", h, title, sub, body, `${rule(stats)}；右側為各物種的獨立偵測總次數，顏色深淺以各物種自己的最大值為準`);
 }
 
@@ -237,7 +243,7 @@ export function deploymentChartSvg(stats: ProjectStats, metric: AbundanceMetric 
     .slice(0, limit);
   const sub = `各點位的 ${METRIC_LABEL[metric].short}（已除以各自的調查努力量，可直接比較）；右側為物種數與台日`;
   if (!rows.length) return empty("deployments", title, sub, "尚無相機點位");
-  const left = 170;
+  const left = labelMargin(rows.map(({ d }) => depLabel(d).slice(0, 14)), 13);
   const right = 130;
   const top = 80;
   const rowH = 30;
@@ -263,7 +269,7 @@ export function deploymentChartSvg(stats: ProjectStats, metric: AbundanceMetric 
       `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${v === null ? "—" : v}</text>` +
       `<text x="${W - right + 14}" y="${y + 20}" font-size="12" fill="${MUTED}">${d.speciesCount} 種 · ${d.cameraDays} 台日</text>`;
   });
-  body += xTitle(left + plotW / 2, plotBottom + 42, metricTitle(metric)) + yTitle(18, top + (rows.length * rowH) / 2, "相機點位");
+  body += xTitle(left + plotW / 2, plotBottom + 42, metricTitle(metric));
   return frame("deployments", h, title, sub, body, rule(stats));
 }
 
@@ -317,7 +323,7 @@ export function effortChartSvg(stats: ProjectStats, limit = 15): string {
     .sort((p, q) => p.a - q.a)
     .slice(0, limit);
   if (!rows.length) return empty("effort", title, sub, stats.deployments.some((d) => "effortFrom" in d) ? "尚無調查努力量" : "這份報告建立時沒有記錄這項資料，請重新製作");
-  const left = 170;
+  const left = labelMargin(rows.map(({ d }) => depLabel(d).slice(0, 14)), 13);
   const right = 40;
   const top = 80;
   const rowH = 26;
@@ -343,7 +349,6 @@ export function effortChartSvg(stats: ProjectStats, limit = 15): string {
       `<rect x="${num(x(a))}" y="${y + 4}" width="${num(w)}" height="16" rx="4" fill="url(#effort-barh)"/>`;
     if (w > 70) body += `<text x="${num(x(a) + 8)}" y="${y + 16}" font-size="11" fill="#ffffff">${d.cameraDays} 台日</text>`;
   });
-  body += xTitle(left + plotW / 2, plotBottom + 42, "日期") + yTitle(18, top + (rows.length * rowH) / 2, "相機點位");
   return frame("effort", h, title, sub, body, `共 ${stats.summary.cameraDays} 台日（各相機運作天數加總）`);
 }
 

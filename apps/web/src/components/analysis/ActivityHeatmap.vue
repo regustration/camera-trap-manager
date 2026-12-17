@@ -2,13 +2,34 @@
 // Heatmap: when each species is active (rows = species, columns = local hour). Colour is scaled per species so a
 // rare species' pattern stays readable next to a common one (the same chart the report has).
 // The cells carry no numbers: point at one to read its count (mouse, or a tap on a touch screen).
-import { computed, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import type { ProjectStats } from "@/api";
 import { type HeatmapCell, type HeatmapRow, heatmapRows, hourLabel, hourRange } from "@/lib/analysis/charts";
 
 const props = defineProps<{ species: ProjectStats["species"]; limit?: number }>();
 
-const rows = computed(() => heatmapRows(props.species, props.limit));
+const DEFAULT_COUNT = props.limit ?? 8;
+const keyOf = (s: { speciesId: string | null }) => s.speciesId ?? "__none__";
+// Species that were seen at all, most detected first: the ones the person can choose from.
+const options = computed(() => props.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)));
+// null = nothing chosen yet, so the most detected few are shown. Once the person chooses, their choice stays
+// (minus species that a new filter made disappear).
+const chosenKeys = ref<string[] | null>(null);
+const selected = computed(() => {
+  const all = options.value.map(keyOf);
+  if (chosenKeys.value === null) return new Set(all.slice(0, DEFAULT_COUNT));
+  return new Set(chosenKeys.value.filter((k) => all.includes(k)));
+});
+const rows = computed(() => heatmapRows(options.value.filter((s) => selected.value.has(keyOf(s))), Number.POSITIVE_INFINITY));
+function toggle(k: string) {
+  const next = new Set(selected.value);
+  if (next.has(k)) next.delete(k);
+  else next.add(k);
+  chosenKeys.value = options.value.map(keyOf).filter((x) => next.has(x));
+}
+const selectAll = () => (chosenKeys.value = options.value.map(keyOf));
+const selectNone = () => (chosenKeys.value = []);
+const selectTop = () => (chosenKeys.value = null);
 
 interface Hover {
   row: HeatmapRow;
@@ -38,10 +59,22 @@ const tipStyle = computed(() => {
     figcaption
       strong 各物種出沒時段
       span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）；把滑鼠移到格子上可看次數
-    p.none.muted(v-if="!rows.length") 這個條件下還沒有已標記的動物紀錄。
-    .scroll(v-else)
+    p.none.muted(v-if="!options.length") 這個條件下還沒有已標記的動物紀錄。
+    template(v-else)
+      .picker(role="group" aria-label="選擇要顯示的物種")
+        .picker__bar
+          span.small 顯示的物種（{{ selected.size }} ／ {{ options.length }}）
+          button.link(type="button" @click="selectTop") 前 {{ DEFAULT_COUNT }} 名
+          button.link(type="button" @click="selectAll") 全選
+          button.link(type="button" @click="selectNone") 全不選
+        .picker__chips
+          label.chip(v-for="s in options" :key="keyOf(s)" :class="{ on: selected.has(keyOf(s)) }")
+            input(type="checkbox" :checked="selected.has(keyOf(s))" @change="toggle(keyOf(s))")
+            | {{ s.name }}
+    p.none.muted(v-if="options.length && !rows.length") 請至少選一個物種。
+    .scroll(v-else-if="rows.length")
       .heatmap__grid(@pointerleave="hover = null")
-        .corner 物種＼時刻（當地時間，時）
+        .corner 時刻（當地時間，時）
         //- Labels sit on the cell edges: "03" is the moment 03:00 starts, so the cell right of it is 03:00-04:00.
         .hour(v-for="h in 24" :key="h")
           span.tick(v-if="(h - 1) % 3 === 0") {{ hourLabel(h - 1) }}
@@ -86,6 +119,39 @@ figcaption {
 .scroll {
   overflow-x: auto;
   padding-top: 4px;
+}
+.picker {
+  margin-bottom: 12px;
+}
+.picker__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-bottom: 6px;
+}
+.picker__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  user-select: none;
+}
+.chip.on {
+  background: var(--corrected-bg);
+  border-color: var(--chart);
+}
+.chip input {
+  margin: 0;
 }
 .heatmap__grid {
   display: grid;

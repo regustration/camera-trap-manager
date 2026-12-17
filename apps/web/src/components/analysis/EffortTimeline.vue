@@ -26,9 +26,6 @@ const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.
       span.muted.small 每個點位實際運作的期間；空白處代表沒有在拍，解讀每月偵測數時要一起看
     p.none.muted(v-if="!rows.length") 這個條件下沒有調查努力量。
     template(v-else)
-      .axis
-        span 相機點位
-        span 日期
       .row(v-for="r in rows" :key="r.d.id")
         span.name(:title="name(r.d)") {{ name(r.d) }}
         span.track

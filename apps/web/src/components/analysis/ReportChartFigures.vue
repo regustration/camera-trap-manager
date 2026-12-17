@@ -63,7 +63,7 @@ figure :deep(svg) {
 }
 .tablecard th { background: #f3f8f5; text-align: left; }
 .tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid #e6ebf0; }
-.tablecard .num { text-align: right; }
+.tablecard th.num, .tablecard td.num { text-align: right; font-variant-numeric: tabular-nums; }
 p { margin: 0; font-size: .85rem; }
 .on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid #dde3df; }
 </style>

@@ -23,7 +23,7 @@ const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.
     p.none.muted(v-if="!rows.length") 沒有相機點位。
     template(v-else)
       .axis
-        span 相機點位
+        span
         span {{ METRIC_TEXT[metric].short }}（{{ METRIC_TEXT[metric].unit }}）
       ul
         li(v-for="(r, i) in rows" :key="r.d.id")
