@@ -124,23 +124,11 @@ const canUpload = computed(() => !!me.value?.capabilities.upload && canUseImport
 const deploymentLabel = computed(() =>
   current.value ? `${current.value.cameraName}${current.value.locationName ? ` · ${current.value.locationName}` : ""}` : "",
 );
-// Camera-name mismatches the user confirmed are OCR misreads. Kept per browser, by media id.
-const DISMISS_KEY = "nameMismatchDismissed";
-const dismissedMismatch = ref<Set<string>>(
-  new Set<string>(JSON.parse(localStorage.getItem(DISMISS_KEY) ?? "[]") as string[]),
-);
-const nameMismatchRows = computed(() => overlayMismatches(media.value).filter((m) => !dismissedMismatch.value.has(m.id)));
+// Camera-name mismatches: every file the strip's name disagrees on. (An older version let each browser hide them; that
+// setting is no longer used and is removed.)
+localStorage.removeItem("nameMismatchDismissed");
+const nameMismatchRows = computed(() => overlayMismatches(media.value));
 const nameMismatchCount = computed(() => nameMismatchRows.value.length);
-function saveDismissed(next: Set<string>) {
-  dismissedMismatch.value = next;
-  localStorage.setItem(DISMISS_KEY, JSON.stringify([...next]));
-}
-function dismissNameMismatch(ids: string[] = nameMismatchRows.value.map((m) => m.id)) {
-  const next = new Set(dismissedMismatch.value);
-  for (const id of ids) next.add(id);
-  saveDismissed(next);
-  if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
-}
 /** Store the registered camera name on files whose name the OCR misread (after asking: it replaces what was read). */
 async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraName: string | null } }>) {
   const registered = current.value?.cameraOverlayName;
@@ -165,11 +153,6 @@ async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraNa
 async function afterNameCorrected() {
   await loadDeployment();
   if (filter.value === "NAME_MISMATCH" && !nameMismatchCount.value) filter.value = "ALL";
-}
-function restoreNameMismatch(id: string) {
-  const next = new Set(dismissedMismatch.value);
-  next.delete(id);
-  saveDismissed(next);
 }
 const counts = computed(() => ({
   ALL: media.value.length,
@@ -1298,13 +1281,10 @@ function openDeployment(id: string) {
                   :row="nameRow"
                   :deployment-id="deploymentId"
                   :registered-name="current.cameraOverlayName"
-                  :dismissed="dismissedMismatch.has(nameRow.id)"
                   :can-fix="canEdit && !currentLocked"
                   :anchor-el="nameAnchorEl"
                   @close="nameRow = null"
                   @saved="nameFixed"
-                  @dismiss="dismissNameMismatch([nameRow.id]); nameRow = null"
-                  @restore="restoreNameMismatch(nameRow.id); nameRow = null"
                 )
                 OverlayValuesPanel(
                   v-if="editingOverlay && canEdit"
@@ -1336,7 +1316,6 @@ function openDeployment(id: string) {
                     | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
                     button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
                     button.link(v-if="canEdit && !currentLocked && current.cameraOverlayName" @click="correctNameMismatch(nameMismatchRows)") 全部改成 {{ current.cameraOverlayName }}
-                    button.link(@click="dismissNameMismatch()") 全部都是辨識錯誤，不再提醒
                   nav.filters(aria-label="篩選")
                     button(
                       v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
@@ -1364,7 +1343,6 @@ function openDeployment(id: string) {
                   :tz="tz"
                   :can-edit="canEdit && !currentLocked"
                   :active-anchor-id="correcting?.id ?? null"
-                  :dismissed="dismissedMismatch"
                   :active-overlay-id="editingOverlay?.id ?? null"
                   :active-name-id="nameRow?.id ?? null"
                   :registered-name="current.cameraOverlayName ?? null"

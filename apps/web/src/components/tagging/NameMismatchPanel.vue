@@ -8,14 +8,12 @@ const props = defineProps<{
   deploymentId: string;
   /** The name registered on the deployment's camera. */
   registeredName: string;
-  /** The user already marked this file's mismatch as an OCR misread (kept in this browser). */
-  dismissed: boolean;
   /** An editor, on a batch that is not archived: the stored name can be corrected. */
   canFix: boolean;
   /** The button that opened the popover: it is placed next to it. */
   anchorEl: HTMLElement | null;
 }>();
-const emit = defineEmits<{ close: []; saved: [name: string]; dismiss: []; restore: [] }>();
+const emit = defineEmits<{ close: []; saved: [name: string] }>();
 
 const { panelEl, pos } = usePopover({ anchorEl: () => props.anchorEl, maxWidth: 380, roomBelow: 320, close: () => emit("close") });
 
@@ -49,16 +47,12 @@ async function fix() {
         dd.mono {{ row.overlay.cameraName ?? "—" }}
         dt 登錄的名稱
         dd.mono {{ registeredName }}
-      p.note(v-if="dismissed" role="status") 你已把這個檔案標為辨識錯誤，不再列入提醒（只記在這個瀏覽器）。
       p.err(v-if="error" role="alert") {{ error }}
       .actions
         template(v-if="canFix")
           button.primary(type="button" :disabled="saving" @click="fix") {{ saving ? "儲存中…" : `改成 ${registeredName}` }}
-          p.hint 確定是辨識錯誤時使用。會把這個檔案儲存的名稱改成登錄的名稱，原始辨識文字保留。
-        p.hint(v-else) 修改名稱需要編輯權限，且批次不能已歸檔。
-        button.link(v-if="!dismissed" type="button" @click="emit('dismiss')") 是辨識錯誤，不再提醒
-        button.link(v-else type="button" @click="emit('restore')") 還原提醒
-        p.hint 這只影響這個瀏覽器，不會改資料。
+          p.hint 確認是辨識錯誤時使用。會把這個檔案儲存的名稱改成登錄的名稱，原始辨識文字保留。如果是 SD 卡放錯布設，請不要改。
+        p.hint(v-else) 修改名稱需要編輯權限，且批次不能已歸檔，請通知有編輯權限的成員處理。
 </template>
 
 <style scoped>
@@ -97,10 +91,6 @@ dt {
 dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.note {
-  color: var(--muted);
-  margin: 0 0 10px;
 }
 .err {
   color: var(--danger);

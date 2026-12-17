@@ -23,8 +23,6 @@ const props = defineProps<{
   tz: string;
   activeAnchorId: string | null;
   canEdit: boolean;
-  /** Media ids whose camera-name mismatch the user confirmed as an OCR misread. */
-  dismissed: ReadonlySet<string>;
   /** The file whose temperature / pressure popover is open. */
   activeOverlayId?: string | null;
   /** The file whose camera-name popover is open. */
@@ -212,11 +210,10 @@ onBeforeUnmount(() => {
               .mismatch(v-if="r.overlay.nameMatches === false && registeredName")
                 button.link(
                   type="button"
-                  :class="{ confirmed: dismissed.has(r.id) }"
                   aria-haspopup="dialog"
                   :aria-expanded="activeNameId === r.id"
                   @click.stop="emit('name-mismatch', r, $event.currentTarget as HTMLElement)"
-                ) {{ dismissed.has(r.id) ? "相機名稱不符（已確認為辨識錯誤）" : "相機名稱不符" }}
+                ) 相機名稱不符
             span.muted.small(v-else :title="r.overlay.read ? '畫面資訊條讀不出文字' : '背景程式尚未讀取'") {{ r.overlay.read ? "—" : "讀取中…" }}
             button.link.small(
               v-if="r.overlay.read && canCorrect(r)"
@@ -433,9 +430,6 @@ td.sp {
 .chip.unclassified {
   background: var(--corrected-bg);
   color: var(--corrected);
-}
-.mismatch .confirmed {
-  color: var(--muted);
 }
 .mismatch {
   color: var(--warn);
