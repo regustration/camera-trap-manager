@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { ApiError, api } from "@/api";
 import { formatBytes } from "@/lib/format";
 import { today } from "@/lib/upload/inbox";
-import { type Picked, byShotOrder, formatEta, pickFiles } from "@/lib/upload/upload";
+import { type Picked, byShotOrder, formatEta, pickFiles, uploadOutcome } from "@/lib/upload/upload";
 
 const props = defineProps<{ deploymentId: string; deploymentLabel: string }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -42,6 +42,9 @@ const counts = computed(() => ({
   failed: rows.value.filter((r) => r.state === "failed").length,
   cancelled: rows.value.filter((r) => r.state === "cancelled").length,
 }));
+const outcome = computed(() => uploadOutcome(rows.value.map((r) => r.state)));
+/** Files kept from an earlier round of this card (not in the list any more): shown so the totals still add up. */
+const keptEarlier = ref(0);
 const eta = computed(() => {
   const secs = (now.value - startedAt.value) / 1000;
   if (secs < 3 || sentBytes.value === 0) return null;
@@ -69,7 +72,20 @@ function onDrop(e: DragEvent) {
   add(Array.from(e.dataTransfer?.files ?? []));
 }
 
+/** Send again only what did not arrive. Files already uploaded are dropped from the list and are not sent twice. */
+function retryMissing() {
+  const stored = rows.value.filter((r) => r.state === "imported" || r.state === "duplicate").length;
+  keptEarlier.value += stored;
+  rows.value = rows.value
+    .filter((r) => r.state === "failed" || r.state === "cancelled")
+    .map((r) => reactive({ ...r, state: "waiting" as State, sent: 0, message: "" }));
+  summary.value = null;
+  error.value = null;
+  phase.value = "pick";
+}
+
 function reset() {
+  keptEarlier.value = 0;
   rows.value = [];
   skipped.value = 0;
   summary.value = null;
@@ -244,14 +260,23 @@ const STATE_LABEL: Record<State, string> = {
       button.primary(v-if="phase === 'pick'" :disabled="!rows.length" @click="start") 開始匯入 {{ rows.length ? `（${rows.length} 個）` : "" }}
       button(v-if="phase === 'pick' && rows.length" @click="reset") 清空
       button(v-if="phase === 'uploading'" @click="cancel") 取消（已傳完的會保留）
-      button.primary(v-if="phase === 'done'" @click="reset") 再匯入一批
+      button.primary(v-if="phase === 'done' && outcome.missing" @click="retryMissing") 只重試沒傳成功的 {{ outcome.missing }} 個
+      button(:class="{ primary: phase === 'done' && !outcome.missing }" v-if="phase === 'done'" @click="reset") 再匯入一批
+    p.note(v-if="keptEarlier && phase !== 'done'" role="status") 這張卡先前已有 {{ keptEarlier }} 個檔案上傳成功並保留，不會重傳；下面只列還沒傳成功的。
     p.err(v-if="error" role="alert") {{ error }}
+    p.note.partial(v-if="phase === 'done' && outcome.missing && outcome.stored" role="status")
+      strong 已上傳 {{ outcome.stored }} 個，還有 {{ outcome.missing }} 個沒傳成功
+      | （{{ outcome.failed }} 個失敗、{{ outcome.cancelled }} 個未完成）。已上傳的已保留，列表中以「匯入」或「重複」標示；重試只會再送沒傳成功的，並另外建立一個批次。
+    p.note.partial(v-if="phase === 'done' && outcome.missing && !outcome.stored" role="status")
+      strong 沒有任何檔案上傳成功
+      | ，伺服器那邊沒有新資料。可以直接重試。
     .result(v-if="phase === 'done'" role="status")
       strong 匯入結束
       | ：{{ counts.imported }} 個成功
       span(v-if="counts.duplicate") 、{{ counts.duplicate }} 個重複略過
       span.err(v-if="counts.failed") 、{{ counts.failed }} 個失敗
       span(v-if="counts.cancelled") 、{{ counts.cancelled }} 個已取消
+      span.muted(v-if="keptEarlier") 、先前已上傳 {{ keptEarlier }} 個
       | 。 
       template(v-if="summary?.suspect")
         | 有 
@@ -421,5 +446,15 @@ code {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 1px 5px;
+}
+.note {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+.partial {
+  border-color: var(--suspect);
 }
 </style>

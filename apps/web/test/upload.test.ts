@@ -46,3 +46,13 @@ describe("formatEta", () => {
     expect(formatEta(-1)).toBe("—");
   });
 });
+
+import { uploadOutcome } from "@/lib/upload/upload";
+describe("uploadOutcome separates what is already uploaded from what is missing", () => {
+  it("counts imported and duplicate as stored, the rest as missing", () => {
+    expect(uploadOutcome(["imported", "imported", "duplicate", "failed", "cancelled", "waiting"])).toEqual({ stored: 3, missing: 3, failed: 1, cancelled: 2 });
+  });
+  it("nothing missing when every file arrived", () => {
+    expect(uploadOutcome(["imported", "duplicate"]).missing).toBe(0);
+  });
+});

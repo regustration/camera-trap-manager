@@ -47,3 +47,25 @@ export function formatEta(sec: number): string {
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
+
+export type UploadState = "waiting" | "uploading" | "imported" | "duplicate" | "failed" | "cancelled";
+
+export interface UploadOutcome {
+  /** Files the server has: imported now, or already there from an earlier import (duplicate). They are kept and never sent again. */
+  stored: number;
+  /** Files that did not arrive: failed or cancelled (or never started). Only these are worth sending again. */
+  missing: number;
+  failed: number;
+  cancelled: number;
+}
+
+/** What survived an import that stopped early or had failures, so the page can say which part is already uploaded. */
+export function uploadOutcome(states: readonly UploadState[]): UploadOutcome {
+  const n = (...s: UploadState[]) => states.filter((x) => s.includes(x)).length;
+  return {
+    stored: n("imported", "duplicate"),
+    missing: n("failed", "cancelled", "waiting", "uploading"),
+    failed: n("failed"),
+    cancelled: n("cancelled", "waiting", "uploading"),
+  };
+}
