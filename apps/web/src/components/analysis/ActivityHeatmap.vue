@@ -166,6 +166,10 @@ figcaption {
   background: #f6e3ef;
   border-color: #a3306f;
 }
+/* the selected alien chip has a fixed light pink fill in both themes, so its tag needs the fixed dark pink */
+.chip.alien.on .alien-tag {
+  color: #a3306f;
+}
 .alien-tag {
   font-size: 0.7rem;
   font-weight: 600;

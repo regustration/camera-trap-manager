@@ -87,7 +87,7 @@ figcaption {
   bottom: 0;
   background: var(--chart);
   border-radius: 4px;
-  color: #fff;
+  color: var(--accent-text); /* white on the dark light-theme green, near-black on the light dark-theme green */
   font-size: 0.72rem;
   line-height: 18px;
   padding-left: 6px;
