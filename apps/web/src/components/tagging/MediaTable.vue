@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
             template(v-if="describeOverlay(r.overlay).state === 'ok'")
               .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
               .mismatch(v-if="r.overlay.nameMatches === false && registeredName")
-                button.link(
+                button.badge.SUSPECT(
                   type="button"
                   aria-haspopup="dialog"
                   :aria-expanded="activeNameId === r.id"
@@ -432,9 +432,14 @@ td.sp {
   color: var(--corrected);
 }
 .mismatch {
-  color: var(--warn);
-  font-size: 0.8rem;
-  margin-top: 2px;
+  margin-top: 4px;
+}
+/* the same pill as the 可疑 time tag, as a button */
+.mismatch .badge {
+  border: 0;
+  font-size: 0.75rem;
+  line-height: inherit;
+  cursor: pointer;
 }
 /* narrow window: thumbnail + time only, the table fits the screen */
 table.compact {
