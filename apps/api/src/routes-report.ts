@@ -83,8 +83,12 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return false;
   };
 
-  /** Rated, undeleted media of the project, one candidate per (media, species), restricted to the period. */
-  async function candidatesOf(projectId: string, from?: string | null, to?: string | null): Promise<FeaturedCandidate[]> {
+  /**
+   * Rated, undeleted media of the project, one candidate per (media, species), restricted to the period.
+   * With `includeOther`, rated media that no animal is recorded on (people, vehicles, unknown, blank, not tagged yet)
+   * come too, as one candidate without a species: the category 其他. The first draft never picks those by itself.
+   */
+  async function candidatesOf(projectId: string, from?: string | null, to?: string | null, includeOther = false): Promise<FeaturedCandidate[]> {
     const rows = await prisma.media.findMany({
       where: { deletedAt: null, rating: { not: null }, deployment: { projectId } },
       select: {
@@ -106,9 +110,31 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       for (const sid of new Set(obs.map((o) => o.speciesId))) {
         out.push({ mediaId: m.id, speciesId: sid, rating: m.rating, takenAt: m.takenAt });
       }
+      if (!obs.length && includeOther) out.push({ mediaId: m.id, speciesId: null, rating: m.rating, takenAt: m.takenAt });
     }
     return out;
   }
+
+  /** Which of these media have no animal recorded (on the file or on its event): they belong to the category 其他. */
+  async function otherMediaIds(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await prisma.media.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        observations: { select: { observationType: true } },
+        event: { select: { observations: { select: { observationType: true } } } },
+      },
+    });
+    return new Set(
+      rows
+        .filter((m) => !(m.observations.length ? m.observations : (m.event?.observations ?? [])).some((o) => o.observationType === "animal"))
+        .map((m) => m.id),
+    );
+  }
+
+  const speciesLabel = (speciesId: string | null, nameOf: Map<string, string>, other: boolean) =>
+    speciesId ? (nameOf.get(speciesId) ?? "（已刪除的物種）") : other ? "其他" : "（未指定物種）";
 
   async function loadReport(id: string) {
     return prisma.report.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: "asc" } } } });
@@ -137,13 +163,14 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const byId = new Map(media.map((m) => [m.id, m]));
     const species = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true } });
     const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
+    const others = await otherMediaIds(report.items.map((i) => i.mediaId));
     return report.items.map((i) => {
       const m = byId.get(i.mediaId);
       return {
         id: i.id,
         mediaId: i.mediaId,
         speciesId: i.speciesId,
-        speciesName: i.speciesId ? (nameOf.get(i.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+        speciesName: speciesLabel(i.speciesId, nameOf, others.has(i.mediaId)),
         filename: m?.originalFilename ?? "",
         type: m?.type ?? "PHOTO",
         takenAt: m?.takenAt ?? null,
@@ -245,15 +272,26 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     };
   });
 
-  /** Rated files that are not featured yet (best first, at most 60): what "加入其他檔案" offers. */
-  app.get<{ Params: { id: string } }>("/api/reports/:id/candidates", async (req, reply) => {
+  /**
+   * Rated files of the project or period, best first, at most 200: what "加入影像" manages. The ones already in the report come
+   * too, with `featured: true`, so they can be taken out from the same list. `filters` lists every species (and 其他) that has
+   * files, whatever the cut, and `?species=` (a species id, "other" or "none") narrows the list to one.
+   */
+  app.get<{ Params: { id: string }; Querystring: { species?: string } }>("/api/reports/:id/candidates", async (req, reply) => {
     if (!local(req, reply)) return reply;
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     if (!(await authorize(prisma, req, reply, report?.projectId, "EDITOR"))) return reply;
-    const featured = new Set(report!.items.map((i) => i.mediaId));
-    const all = (await candidatesOf(report!.projectId, report!.periodFrom, report!.periodTo)).filter((c) => !featured.has(c.mediaId));
-    all.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.takenAt.getTime() - a.takenAt.getTime());
-    const top = all.slice(0, 60);
+    const featuredSpecies = new Map(report!.items.map((i) => [i.mediaId, i.speciesId]));
+    // A file already in the report shows once, under the species it was featured for.
+    const all = (await candidatesOf(report!.projectId, report!.periodFrom, report!.periodTo, true)).filter(
+      (c) => !featuredSpecies.has(c.mediaId) || featuredSpecies.get(c.mediaId) === c.speciesId,
+    );
+    const allOthers = await otherMediaIds([...new Set(all.map((c) => c.mediaId))]);
+    const keyOf = (c: FeaturedCandidate) => c.speciesId ?? (allOthers.has(c.mediaId) ? "other" : "none");
+    const wanted = req.query.species;
+    const pool = wanted ? all.filter((c) => keyOf(c) === wanted) : all;
+    pool.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.takenAt.getTime() - a.takenAt.getTime());
+    const top = pool.slice(0, 200);
     const media = await prisma.media.findMany({
       where: { id: { in: top.map((c) => c.mediaId) } },
       select: {
@@ -272,13 +310,20 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const byId = new Map(media.map((m) => [m.id, m]));
     const species = await prisma.species.findMany({ where: { projectId: report!.projectId }, select: { id: true, commonName: true } });
     const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
+    const others = await otherMediaIds(top.map((c) => c.mediaId));
+    const counts = new Map<string, number>();
+    for (const c of all) counts.set(keyOf(c), (counts.get(keyOf(c)) ?? 0) + 1);
     return {
+      filters: [...counts.entries()]
+        .map(([key, count]) => ({ key, count, name: key === "other" ? "其他" : key === "none" ? "（未指定物種）" : (nameOf.get(key) ?? "（已刪除的物種）") }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
       candidates: top.map((c) => {
         const m = byId.get(c.mediaId)!;
         return {
           mediaId: c.mediaId,
           speciesId: c.speciesId,
-          speciesName: c.speciesId ? (nameOf.get(c.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+          speciesName: speciesLabel(c.speciesId, nameOf, others.has(c.mediaId)),
+          featured: featuredSpecies.has(c.mediaId),
           rating: c.rating,
           takenAt: c.takenAt,
           filename: m.originalFilename,
@@ -503,6 +548,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       // 3. The page.
       const speciesRows = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true } });
       const nameOf = new Map(speciesRows.map((s) => [s.id, s.commonName]));
+      const others = await otherMediaIds(report.items.map((i) => i.mediaId));
       const blocks = buildNotionBlocks({
         title: report.title,
         bodyText: report.bodyText,
@@ -513,7 +559,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
           const m = mediaOf.get(i.mediaId)!;
           return {
             speciesId: i.speciesId,
-            speciesName: i.speciesId ? (nameOf.get(i.speciesId) ?? "（已刪除的物種）") : "（未指定物種）",
+            speciesName: speciesLabel(i.speciesId, nameOf, others.has(i.mediaId)),
             filename: m.originalFilename,
             type: m.type,
             takenAt: m.takenAt,

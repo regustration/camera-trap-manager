@@ -233,6 +233,44 @@ describe.skipIf(!up)("report", () => {
     expect(bad.statusCode).toBe(422);
   });
 
+  it("offers rated files with no animal as the category 其他, never picks them by itself, and accepts them", async () => {
+    const mk = async (name: string, type: string | null) => {
+      const at = new Date("2026-07-25T10:00:00Z");
+      const ev = await prisma.event.create({ data: { deploymentId: w.depA.id, startAt: at, endAt: new Date(at.getTime() + 60_000) } });
+      const m = await prisma.media.create({
+        data: { ...plainMedia(w.depA.id, { sha256: `sha-${name}`, pcloudPath: `originals/${name}.mov` }), originalFilename: `${name}.mov`, takenAt: at, cameraTimeRaw: at, eventId: ev.id, rating: 3 },
+      });
+      if (type) await prisma.observation.create({ data: { eventId: ev.id, observationType: type } });
+      return m.id;
+    };
+    const human = await mk("person", "human");
+    const bare = await mk("untagged", null);
+    const id = await draft();
+    // the first draft stays animals only
+    expect((await get(id)).json().items.map((i: { mediaId: string }) => i.mediaId)).not.toContain(human);
+
+    const cands = (await app.inject({ method: "GET", url: `/api/reports/${id}/candidates`, headers: { cookie: c.editor } })).json().candidates as Array<{ mediaId: string; speciesId: string | null; speciesName: string }>;
+    expect(cands.find((x) => x.mediaId === human)).toMatchObject({ speciesId: null, speciesName: "其他" });
+    expect(cands.find((x) => x.mediaId === bare)).toMatchObject({ speciesId: null, speciesName: "其他" });
+
+    // files already in the report come too, flagged, once each; the species filter counts them
+    expect(cands.find((x) => x.mediaId === media.d5)).toMatchObject({ featured: true, speciesName: "山羌" });
+    expect(cands.find((x) => x.mediaId === human)).toMatchObject({ featured: false });
+    expect(cands.filter((x) => x.mediaId === media.d5)).toHaveLength(1);
+    // the species filter lists every species with rated files, and narrows the list to one of them
+    const filtered = (await app.inject({ method: "GET", url: `/api/reports/${id}/candidates?species=other`, headers: { cookie: c.editor } })).json();
+    expect(filtered.candidates.map((x: { mediaId: string }) => x.mediaId).sort()).toEqual([bare, human].sort());
+    expect(filtered.filters).toEqual(expect.arrayContaining([{ key: "other", name: "其他", count: 2 }, { key: sp.deer, name: "山羌", count: 4 }, { key: sp.boar, name: "山豬", count: 1 }]));
+    const deerOnly = (await app.inject({ method: "GET", url: `/api/reports/${id}/candidates?species=${sp.deer}`, headers: { cookie: c.editor } })).json();
+    expect(deerOnly.candidates).toHaveLength(4);
+    expect(new Set(deerOnly.candidates.map((x: { speciesName: string }) => x.speciesName))).toEqual(new Set(["山羌"]));
+
+    const put = await app.inject({ method: "PUT", url: `/api/reports/${id}/items`, headers: { cookie: c.editor }, payload: { items: [{ mediaId: human, speciesId: null }, { mediaId: media.d2, speciesId: sp.deer }] } });
+    expect(put.statusCode).toBe(200);
+    const items = (await get(id)).json().items as Array<{ mediaId: string; speciesName: string }>;
+    expect(items.map((i) => [i.mediaId, i.speciesName])).toEqual([[human, "其他"], [media.d2, "山羌"]]);
+  });
+
   it("publishes: links the originals, uploads thumbnails and charts, creates the Notion page", async () => {
     const id = await draft();
     const res = await post(`/api/reports/${id}/publish`, c.admin);

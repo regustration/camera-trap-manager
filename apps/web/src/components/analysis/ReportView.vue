@@ -2,8 +2,9 @@
 // 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish to Notion.
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { ApiError, api, type ReportCandidate, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
+import { ApiError, api, type ReportCandidate, type ReportCandidateFilter, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
 import ReportChartCarousel from "./ReportChartCarousel.vue";
+import ReportCandidatesPanel from "./ReportCandidatesPanel.vue";
 import ReportChartFigures from "./ReportChartFigures.vue";
 import ReportList from "./ReportList.vue";
 import { canDelete, day, period, statusLabels } from "./reportDisplay";
@@ -54,6 +55,9 @@ const list = ref<ReportSummary[]>([]);
 const ready = reactive({ notion: false, share: false });
 const report = ref<ReportDetail | null>(null);
 const candidates = ref<ReportCandidate[]>([]);
+const candidateFilters = ref<ReportCandidateFilter[]>([]);
+/** What the dialog is narrowed to: a species id, "other", "none", or "" for all. */
+const candidateSpecies = ref("");
 const showCandidates = ref(false);
 const loadingCandidates = ref(false);
 const loading = ref(false);
@@ -100,12 +104,8 @@ const groups = computed(() => {
   }
   return [...m.values()];
 });
-const speciesNames = computed(() => Array.from(new Set([
-  ...groups.value.map((g) => g.name),
-  ...(showCandidates.value ? candidates.value.map((c) => c.speciesName) : []),
-])));
+const speciesNames = computed(() => groups.value.map((g) => g.name));
 const displayedGroups = computed(() => groups.value.filter((g) => preview.value || !filterSpecies.value || g.name === filterSpecies.value));
-const filteredCandidates = computed(() => candidates.value.filter((c) => !filterSpecies.value || c.speciesName === filterSpecies.value));
 const chartOptions = computed(() => {
   const r = report.value;
   if (!r) return [];
@@ -341,8 +341,7 @@ async function setItems(items: Array<{ mediaId: string; speciesId: string | null
     report.value.items = r.items;
     if (!groups.value.some((g) => g.name === filterSpecies.value)) filterSpecies.value = "";
     if (showCandidates.value) {
-      candidates.value = [];
-      candidates.value = (await api.reportCandidates(r.id)).candidates;
+      await loadCandidates(r.id); // swapped in one go: the open list does not blink empty
     }
   } catch (e) {
     fail(e);
@@ -354,15 +353,44 @@ const keep = () => (report.value?.items ?? []).map((i) => ({ mediaId: i.mediaId,
 const remove = (mediaId: string) => setItems(keep().filter((i) => i.mediaId !== mediaId));
 const add = (c: ReportCandidate) => setItems([...keep(), { mediaId: c.mediaId, speciesId: c.speciesId }]);
 
-async function toggleCandidates() {
-  showCandidates.value = !showCandidates.value;
-  if (!showCandidates.value && !speciesNames.value.includes(filterSpecies.value)) filterSpecies.value = "";
-  if (showCandidates.value && report.value) {
+async function loadCandidates(id: string) {
+  const got = await api.reportCandidates(id, candidateSpecies.value);
+  candidates.value = got.candidates;
+  candidateFilters.value = got.filters;
+  // the narrowed species ran out of files: back to all of them
+  if (candidateSpecies.value && !got.filters.some((x) => x.key === candidateSpecies.value)) {
+    candidateSpecies.value = "";
+    const all = await api.reportCandidates(id);
+    candidates.value = all.candidates;
+    candidateFilters.value = all.filters;
+  }
+}
+
+async function pickCandidateSpecies(key: string) {
+  if (!report.value) return;
+  candidateSpecies.value = key;
+  busy.value = true;
+  loadingCandidates.value = true;
+  try {
+    await loadCandidates(report.value.id);
+  } catch (e) {
+    fail(e);
+  } finally {
+    loadingCandidates.value = false;
+    busy.value = false;
+  }
+}
+
+async function openCandidates() {
+  showCandidates.value = true;
+  candidateSpecies.value = "";
+  if (report.value) {
     busy.value = true;
     loadingCandidates.value = true;
     candidates.value = [];
+    candidateFilters.value = [];
     try {
-      candidates.value = (await api.reportCandidates(report.value.id)).candidates;
+      await loadCandidates(report.value.id);
     } catch (e) {
       showCandidates.value = false;
       fail(e);
@@ -620,7 +648,7 @@ onMounted(async () => {
           template(v-else-if="tab === 'media'")
             .section-head
               h2 精選影像
-              button(v-if="editable" :disabled="busy" @click="toggleCandidates") {{ showCandidates ? "收起候選影像" : "＋ 加入影像" }}
+              button(v-if="editable" :disabled="busy" aria-haspopup="dialog" @click="openCandidates") ＋ 加入影像
             p.muted.small {{ report.items.length }} 個原始檔，共 {{ formatBytes(totalBytes) }}。發佈時會公開分享原始檔。
             label.check(v-if="speciesNames.length")
               | 篩選物種
@@ -628,25 +656,7 @@ onMounted(async () => {
                 option(value="") 全部物種
                 option(v-for="name in speciesNames" :key="name" :value="name") {{ name }}
             p.muted.small(v-if="editable") 變更會立即儲存。移出報告不會刪除原始檔。
-            p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入，或到「標記事件」評星。
-            h3(v-if="showCandidates") 可加入的影像
-            p.muted(v-if="loadingCandidates" role="status") 載入候選影像中…
-            .report__grid.cands(v-else-if="showCandidates")
-              p.muted(v-if="!filteredCandidates.length") 目前篩選下沒有其他已評星的檔案。
-              figure.item(v-for="c in filteredCandidates" :key="c.mediaId + (c.speciesId ?? '')")
-                component.open(
-                  :is="c.type === 'VIDEO' ? 'button' : 'a'"
-                  v-bind="c.type === 'VIDEO' ? { type: 'button', onClick: () => (playing = c) } : { href: api.streamUrl(c.mediaId), target: '_blank', rel: 'noopener noreferrer' }"
-                  :title="c.type === 'VIDEO' ? '播放影片' : '開啟原始照片'"
-                )
-                  img(v-if="c.hasThumb" :src="api.thumbUrl(c.mediaId)" :alt="c.filename" loading="lazy")
-                  .nothumb(v-else) {{ c.type === "VIDEO" ? "影片" : "照片" }}
-                  span.play(v-if="c.type === 'VIDEO'" aria-hidden="true") ▶
-                figcaption
-                  span.fn(:title="c.filename") {{ c.filename }}
-                  span.muted.small {{ c.speciesName }} · {{ day(c.takenAt) }} · {{ formatBytes(c.sizeBytes) }}
-                  StarRating(:model-value="c.rating" readonly)
-                  button.link(:disabled="busy" @click="add(c)") 加入
+            p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入（不是動物的影片會列在「其他」），或到「標記事件」評星。
           .section-head(v-else)
             h2 整份預覽
             span.small.muted Notion 排版可能略有差異
@@ -741,6 +751,11 @@ onMounted(async () => {
       .dialog-actions
         button(autofocus :disabled="busy" @click="confirming = false") 取消
         button.primary(:disabled="busy || !!publishBlock" @click="publish") {{ busy ? "發佈中…（檔案多時需要幾分鐘）" : "確定發佈" }}
+    ReportCandidatesPanel(
+      v-if="showCandidates && tab === 'media' && editable"
+      :candidates="candidates" :filters="candidateFilters" :species="candidateSpecies" :loading="loadingCandidates" :busy="busy"
+      @close="showCandidates = false" @pick-species="pickCandidateSpecies" @add="add" @remove="remove" @play="playing = $event"
+    )
     VideoDialog(
       v-if="playing"
       :media="{ id: playing.mediaId, originalFilename: playing.filename, hasProxy: playing.hasProxy, proxyHeight: playing.proxyHeight, proxySizeBytes: playing.proxySizeBytes, height: playing.height, sizeBytes: playing.sizeBytes, status: playing.status }"
@@ -957,8 +972,5 @@ figcaption {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.85rem;
-}
-.cands {
-  margin-top: 10px;
 }
 </style>

@@ -63,10 +63,19 @@ export interface ReportSpeciesRow {
   deployments: number;
   alien?: boolean;
 }
+/** A species (or 其他) that has rated files, with how many. */
+export interface ReportCandidateFilter {
+  key: string;
+  name: string;
+  count: number;
+}
+
 export interface ReportCandidate {
   mediaId: string;
   speciesId: string | null;
   speciesName: string;
+  /** Already in the report: the dialog offers 移出報告 instead of 加入. */
+  featured: boolean;
   rating: number | null;
   takenAt: string;
   filename: string;
@@ -87,7 +96,9 @@ export const reportsApi = {
     request<{ id: string }>(`/api/projects/${projectId}/reports`, json("POST", body)),
   report: (id: string, includeUnselectedCharts = false) =>
     request<ReportDetail>(`/api/reports/${id}${includeUnselectedCharts ? "?includeUnselectedCharts=1" : ""}`),
-  reportCandidates: (id: string) => request<{ candidates: ReportCandidate[] }>(`/api/reports/${id}/candidates`),
+  /** `species`: a species id, "other" or "none"; without it, the best 60 of all. */
+  reportCandidates: (id: string, species = "") =>
+    request<{ candidates: ReportCandidate[]; filters: ReportCandidateFilter[] }>(`/api/reports/${id}/candidates${species ? `?species=${encodeURIComponent(species)}` : ""}`),
   updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI"; reviewed?: true }) =>
     request<{ ok: true; chartKeys?: string[] }>(`/api/reports/${id}`, json("PATCH", patch)),
   /** Re-run the statistics with the latest data; the text is kept unless regenerateText. */
