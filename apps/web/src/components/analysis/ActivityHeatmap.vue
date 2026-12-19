@@ -64,6 +64,24 @@ function tap(e: MouseEvent, row: HeatmapRow, cell: HeatmapCell) {
 }
 const percent = (share: number) => (share > 0 && share < 0.01 ? "<1" : String(Math.round(share * 100)));
 
+// ---- the species list: a button that opens a floating list of toggles
+const listOpen = ref(false);
+const listBtn = ref<HTMLElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
+let stopList: (() => void) | null = null;
+watch(
+  listEl,
+  (el) => {
+    stopList?.();
+    stopList = el && listBtn.value ? floatNextTo(listBtn.value, el, { placement: "bottom-start", padding: 8, onHidden: () => (listOpen.value = false) }) : null;
+  },
+  { flush: "post" },
+);
+function onListOutside(e: MouseEvent) {
+  const t = e.target as Node;
+  if (listOpen.value && !listBtn.value?.contains(t) && !listEl.value?.contains(t)) listOpen.value = false;
+}
+
 // ---- the tip is placed on the cell (Floating UI): above it, below it near the top edge, kept inside the window
 const tipEl = ref<HTMLElement | null>(null);
 let stopFloat: (() => void) | null = null;
@@ -81,16 +99,24 @@ function onOutside(e: PointerEvent) {
   if (hover.value && e.pointerType === "touch" && !(e.target as HTMLElement).closest(".cell")) hover.value = null;
 }
 function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape") hover.value = null;
+  if (e.key !== "Escape") return;
+  hover.value = null;
+  if (listOpen.value) {
+    listOpen.value = false;
+    listBtn.value?.focus();
+  }
 }
 onMounted(() => {
   document.addEventListener("pointerdown", onOutside, true);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("click", onListOutside);
 });
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onOutside, true);
   document.removeEventListener("keydown", onKey);
+  document.removeEventListener("click", onListOutside);
   stopFloat?.();
+  stopList?.();
 });
 </script>
 
@@ -101,17 +127,17 @@ onBeforeUnmount(() => {
       span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）；把滑鼠移到格子上（觸控螢幕點一下格子）可看次數
     p.none.muted(v-if="!options.length") 這個條件下還沒有已標記的動物紀錄。
     template(v-else)
-      .picker(role="group" aria-label="選擇要顯示的物種")
-        .picker__bar
-          span.small 顯示的物種（{{ selected.size }} ／ {{ options.length }}）
-          button.link(type="button" @click="selectTop") 預設（原生前 {{ DEFAULT_COUNT }} 名＋外來種）
-          button.link(type="button" @click="selectAll") 全選
-          button.link(type="button" @click="selectNone") 全不選
-        .picker__chips
-          label.chip(v-for="s in options" :key="keyOf(s)" :class="{ on: selected.has(keyOf(s)), alien: s.alien }")
-            input(type="checkbox" :checked="selected.has(keyOf(s))" @change="toggle(keyOf(s))")
-            | {{ s.name }}
-            span.alien-tag(v-if="s.alien") 外來種
+      .picker
+        button.picker__btn(
+          ref="listBtn"
+          type="button"
+          aria-haspopup="true"
+          :aria-expanded="listOpen"
+          @click="listOpen = !listOpen"
+        )
+          | 顯示的物種（{{ selected.size }} ／ {{ options.length }}）
+          svg(viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+            path(d="M6 9l6 6 6-6")
     p.none.muted(v-if="options.length && !rows.length") 請至少選一個物種。
     .scroll(v-else-if="rows.length")
       .heatmap__grid(@pointerleave="leave")
@@ -138,6 +164,18 @@ onBeforeUnmount(() => {
           )
           .totalv {{ r.total.toLocaleString("en-US") }} 次
     Teleport(to="body")
+      .picker__list(v-if="listOpen" ref="listEl" role="group" aria-label="選擇要顯示的物種")
+        .picker__bar
+          button.link(type="button" @click="selectTop") 預設
+          button.link(type="button" @click="selectAll") 全選
+          button.link(type="button" @click="selectNone") 全不選
+        p.muted.small.hint 預設：原生前 {{ DEFAULT_COUNT }} 名＋外來種
+        ul
+          li(v-for="s in options" :key="keyOf(s)")
+            label(:class="{ alien: s.alien }")
+              input(type="checkbox" :checked="selected.has(keyOf(s))" @change="toggle(keyOf(s))")
+              span.nm {{ s.name }}
+              span.alien-tag(v-if="s.alien") 外來種
       .heat-tip(v-if="hover" ref="tipEl" role="status")
         strong {{ hover.row.name }}
         span.when {{ hourRange(hover.cell.hour) }}
@@ -167,43 +205,65 @@ figcaption {
 .picker {
   margin-bottom: 12px;
 }
-.picker__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-  margin-bottom: 6px;
-}
-.picker__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.chip {
+.picker__btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
+  gap: 6px;
+  font-size: 0.9rem;
+
+  &[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+}
+.picker__list {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-menu);
+  width: min(320px, 92vw);
+  max-height: var(--float-max-h);
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  user-select: none;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+
+  .picker__bar {
+    display: flex;
+    gap: 14px;
+    padding: 0 4px 2px;
+  }
+  .hint {
+    margin: 0 4px 6px;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+
+    &:hover {
+      background: var(--ok-bg);
+    }
+    input {
+      margin: 0;
+    }
+  }
+  .nm {
+    flex: 1;
+  }
 }
-.chip.on {
-  background: var(--corrected-bg);
-  border-color: var(--chart);
-}
-.chip input {
-  margin: 0;
-}
-.chip.alien.on {
-  color: #5a1a3d;
-  background: #f6e3ef;
-  border-color: #a3306f;
-}
-/* the selected alien chip has a fixed light pink fill in both themes, so its tag needs the fixed dark pink */
-.chip.alien.on .alien-tag {
+.alien-tag {
   color: #a3306f;
 }
 .alien-tag {
