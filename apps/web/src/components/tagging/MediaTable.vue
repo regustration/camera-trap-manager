@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
                 span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
               template(#time)
                 //- only this link opens the correction form (a real button: Enter and Space work, and it can be tabbed to)
-                button.fix(v-if="canCorrect(r)" type="button" @click="correct(r, $event)") 校正時間 ›
+                button.fix(v-if="canCorrect(r)" type="button" :class="{ on: r.id === activeAnchorId }" :aria-expanded="r.id === activeAnchorId" @click="correct(r, $event)") 校正時間 ›
             details.more(v-if="compact" @click.stop)
               summary 詳細資料
               dl
@@ -461,6 +461,7 @@ table.compact .detail {
   color: var(--accent);
   opacity: 0;
 }
+.fix.on,
 .fix:hover,
 .fix:focus-visible,
 td.when:hover .fix {
