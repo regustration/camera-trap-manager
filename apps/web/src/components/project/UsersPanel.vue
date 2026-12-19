@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { floatNextTo } from "@/lib/floating";
 import { vReveal } from "@/lib/reveal";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api, type UserRow } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
@@ -40,19 +41,24 @@ async function act(fn: () => Promise<unknown>, done: string) {
   }
 }
 
-// Row actions live in one "⋯" menu. It is position: fixed because the table scrolls and would clip a dropdown.
+// Row actions live in one "⋯" menu. It is position: fixed because the table scrolls and would clip a dropdown; it
+// follows its button while the page scrolls and closes once the button is out of sight.
 const menuFor = ref<string | null>(null);
-const menuPos = reactive({ top: 0, right: 0 });
+const menuAnchor = ref<HTMLElement | null>(null);
+const menuEl = ref<HTMLElement | null>(null);
 const menuUser = computed(() => users.value.find((u) => u.id === menuFor.value) ?? null);
+let stopFloat: (() => void) | null = null;
+watch(menuEl, (el) => {
+  stopFloat?.();
+  stopFloat = el && menuAnchor.value ? floatNextTo(menuAnchor.value, el, { onHidden: () => (menuFor.value = null) }) : null;
+});
 
 function toggleMenu(u: UserRow, e: MouseEvent) {
   if (menuFor.value === u.id) {
     menuFor.value = null;
     return;
   }
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  menuPos.top = r.bottom + 4;
-  menuPos.right = window.innerWidth - r.right;
+  menuAnchor.value = e.currentTarget as HTMLElement;
   menuFor.value = u.id;
 }
 const closeMenu = () => (menuFor.value = null);
@@ -65,14 +71,11 @@ function onKey(e: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener("click", onDocClick);
   document.addEventListener("keydown", onKey);
-  window.addEventListener("scroll", closeMenu, true);
-  window.addEventListener("resize", closeMenu);
 });
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDocClick);
   document.removeEventListener("keydown", onKey);
-  window.removeEventListener("scroll", closeMenu, true);
-  window.removeEventListener("resize", closeMenu);
+  stopFloat?.();
 });
 
 onMounted(async () => {
@@ -205,11 +208,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
                       )
                     button.primary(type="submit" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
                     button(type="button" @click="resetting = null") 取消
-    ul.kmenu(
-      v-if="menuUser"
-      role="menu"
-      :style="{ top: menuPos.top + 'px', right: menuPos.right + 'px' }"
-    )
+    ul.kmenu(v-if="menuUser" ref="menuEl" role="menu")
       li(role="none")
         button(
           type="button"
@@ -330,7 +329,11 @@ tr.users-panel__reset-row td {
 }
 .kmenu {
   position: fixed;
-  z-index: 40;
+  top: 0;
+  left: 0;
+  max-height: var(--float-max-h);
+  overflow-y: auto;
+  z-index: var(--z-menu);
   min-width: 160px;
   margin: 0;
   padding: 6px;

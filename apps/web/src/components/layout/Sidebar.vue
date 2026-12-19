@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The app's main navigation: which project you are in, and which task you are doing.
 // Presentational only: App.vue owns the state and reacts to the events.
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { DeploymentSummary, MeResponse, ProjectBatch } from "@/api";
 import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/lib/batches";
+import { floatNextTo } from "@/lib/floating";
 import { ROLE_LABEL } from "@/lib/format";
 
 const batchOption = (b: ProjectBatch) =>
@@ -170,6 +171,15 @@ function pick(item: { key: PageKey }) {
 // ---- project switcher
 const menuOpen = ref(false);
 const switcherEl = ref<HTMLElement | null>(null);
+const switcherBtn = ref<HTMLElement | null>(null);
+const projectMenu = ref<HTMLElement | null>(null);
+// the list is placed by Floating UI: under the button, or above it / narrower when the window has no room below
+let stopFloat: (() => void) | null = null;
+watch(projectMenu, (el) => {
+  stopFloat?.();
+  stopFloat = el && switcherBtn.value ? floatNextTo(switcherBtn.value, el, { placement: "bottom-start", onHidden: () => (menuOpen.value = false) }) : null;
+});
+onBeforeUnmount(() => stopFloat?.());
 const initial = computed(() => (props.activeProject?.name.trim()[0] ?? "?").toUpperCase());
 
 function choose(id: string) {
@@ -226,6 +236,7 @@ onBeforeUnmount(() => {
     template(v-else)
       .switcher(ref="switcherEl")
         button.sw-btn(
+          ref="switcherBtn"
           type="button"
           aria-haspopup="listbox"
           :aria-expanded="menuOpen"
@@ -237,7 +248,7 @@ onBeforeUnmount(() => {
             span.sw-label 目前專案
             span.sw-name {{ activeProject?.name ?? "尚無專案" }}
           span.chev(v-if="!collapsed" aria-hidden="true") ▾
-        ul.menu(v-if="menuOpen" role="listbox" aria-label="切換專案")
+        ul.menu(v-if="menuOpen" ref="projectMenu" role="listbox" aria-label="切換專案")
           li(v-for="p in me.projects" :key="p.id" role="none")
             button(
               type="button"
@@ -329,7 +340,7 @@ onBeforeUnmount(() => {
   padding: 12px 10px;
   background: var(--surface);
   border-right: 1px solid var(--line);
-  z-index: 20;
+  z-index: var(--z-nav);
 }
 .sidebar.collapsed {
   width: 64px;
@@ -424,12 +435,12 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 .menu {
-  position: absolute;
+  position: fixed;
+  top: 0;
   left: 0;
-  top: calc(100% + 6px);
   min-width: 260px;
   max-width: 340px;
-  max-height: 60vh;
+  max-height: min(60vh, var(--float-max-h, 60vh));
   overflow-y: auto;
   margin: 0;
   padding: 6px;
@@ -438,7 +449,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-  z-index: 40;
+  z-index: var(--z-menu);
 }
 .menu button {
   display: flex;
@@ -633,7 +644,7 @@ onBeforeUnmount(() => {
     position: fixed;
     inset: 0;
     background: rgb(0 0 0 / 0.35);
-    z-index: 15;
+    z-index: var(--z-nav-backdrop);
   }
 }
 </style>

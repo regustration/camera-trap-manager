@@ -3,6 +3,7 @@
 // Choosing a list entry adds it to the project (names and GBIF key copied) and selects it in one step.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type Species } from "@/api";
+import { floatNextTo } from "@/lib/floating";
 import { type PickOption, matchedAlias, mergeOptions, moveActive } from "@/lib/species/speciesPick";
 import { catalogSize, useTaxaSearch } from "@/lib/species/useTaxaSearch";
 
@@ -75,6 +76,15 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener("resize", fitSheet);
   window.visualViewport?.removeEventListener("scroll", fitSheet);
 });
+
+// Wide window: the list is placed by Floating UI under the field (above it when there is no room below).
+const menuEl = ref<HTMLElement | null>(null);
+let stopFloat: (() => void) | null = null;
+watch([menuEl, sheet], ([el, isSheet]) => {
+  stopFloat?.();
+  stopFloat = el && !isSheet && inputEl.value ? floatNextTo(inputEl.value, el, { placement: "bottom-start", sameWidth: true, onHidden: close }) : null;
+});
+onBeforeUnmount(() => stopFloat?.());
 
 function show() {
   open.value = true;
@@ -194,7 +204,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         @input="show"
         @keydown="onKey"
       )
-      ul.menu(v-if="open" :id="listId" role="listbox" aria-label="物種" :class="{ sheet }")
+      ul.menu(v-if="open" :id="listId" ref="menuEl" role="listbox" aria-label="物種" :class="{ sheet }")
         li.note.muted(v-if="!query.trim() && !species.length") 還沒有物種。輸入名稱，從全台名錄加入。
         li.note.muted(v-if="!query.trim() && species.length") 專案物種（依使用次數）。輸入名稱可搜尋全台名錄。
         li(
@@ -291,7 +301,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   position: fixed;
   left: 16px;
   right: 16px;
-  z-index: 80;
+  z-index: var(--z-sheet);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -320,15 +330,14 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   padding: 0;
 }
 .menu {
-  position: absolute;
+  position: fixed;
+  top: 0;
   left: 0;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 30;
+  z-index: var(--z-menu);
   margin: 0;
   padding: 4px;
   list-style: none;
-  max-height: 340px;
+  max-height: min(340px, var(--float-max-h, 340px));
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--line);
