@@ -2,9 +2,10 @@
 import { vReveal } from "@/lib/reveal";
 import { computed, onMounted, ref, watch } from "vue";
 import { api, type Species, type TaxonHit } from "@/api";
-import { alreadyInProject, matchedAlias } from "@/lib/species/speciesPick";
+import CatalogPicker from "./CatalogPicker.vue";
+import FormDialog from "@/components/shared/FormDialog.vue";
+import SpeciesEditForm from "./SpeciesEditForm.vue";
 import SpeciesLinkEditor from "./SpeciesLinkEditor.vue";
-import { catalogSize, useTaxaSearch } from "@/lib/species/useTaxaSearch";
 
 const props = defineProps<{ projectId: string; projectName: string; species: Species[]; canEdit: boolean }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -13,11 +14,6 @@ const newCommon = ref("");
 const newScientific = ref("");
 const newRare = ref(false);
 const newAlien = ref(false); // unticked: the server still marks cat / dog / white-rumped shama by name
-const editingId = ref<string | null>(null);
-const editCommon = ref("");
-const editScientific = ref("");
-const editRare = ref(false);
-const editAlien = ref(false);
 const confirmDelete = ref<string | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -35,26 +31,29 @@ async function run(fn: () => Promise<void>) {
   }
 }
 
-// ---- add from the national reference list
+// ---- add: a dialog. Picking from the national list only sets the species aside here; nothing is added to the project
+// until 新增物種 is pressed. What is not in the list can be typed in below.
+const addOpen = ref(false);
 const listQuery = ref("");
-const listed = ref(true);
-const { hits, loading: searching, error: searchError, search } = useTaxaSearch(12);
-onMounted(async () => (listed.value = (await catalogSize()) > 0));
-watch(listQuery, (q) => search(q));
-const fresh = computed(() => hits.value.filter((h) => !alreadyInProject(h, props.species)));
-const hiddenCount = computed(() => hits.value.length - fresh.value.length);
-const addingId = ref<string | null>(null);
-async function addFromList(h: TaxonHit) {
-  addingId.value = h.taicolId;
-  await run(async () => {
-    await api.addSpeciesFromCatalog(props.projectId, h.taicolId, false);
-  });
-  addingId.value = null;
+const staged = ref<TaxonHit[]>([]);
+function openAdd() {
+  listQuery.value = "";
+  staged.value = [];
+  error.value = null;
+  addOpen.value = true;
 }
+function stage(h: TaxonHit) {
+  if (!staged.value.some((x) => x.taicolId === h.taicolId)) staged.value.push(h);
+  listQuery.value = "";
+}
+const unstage = (h: TaxonHit) => (staged.value = staged.value.filter((x) => x.taicolId !== h.taicolId));
+const canSubmit = computed(() => staged.value.length > 0 || newCommon.value.trim() !== "");
 
 // ---- tidy identifiers
-const openId = ref<string | null>(null);
-const toggleOpen = (id: string) => (openId.value = openId.value === id ? null : id);
+// One block at a time opens under a row: the list / GBIF link ("link") or the name and flags ("edit").
+const opened = ref<{ id: string; mode: "link" | "edit" } | null>(null);
+const isOpen = (id: string, mode: "link" | "edit") => opened.value?.id === id && opened.value.mode === mode;
+const toggleOpen = (id: string, mode: "link" | "edit") => (opened.value = isOpen(id, mode) ? null : { id, mode });
 const linkNote = ref<string | null>(null);
 /** Species with a scientific name but no list entry: the ones "link by name" can try. */
 const loose = computed(() => props.species.filter((s) => !s.taicolId && s.scientificName).length);
@@ -72,24 +71,20 @@ async function linkExact() {
 
 const add = () =>
   run(async () => {
-    await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim(), newRare.value, newAlien.value || undefined);
-    newCommon.value = newScientific.value = "";
-    newRare.value = false;
-    newAlien.value = false;
+    // one at a time; if one fails, the ones already added are gone from the list and the rest stay for another try
+    for (const h of [...staged.value]) {
+      await api.addSpeciesFromCatalog(props.projectId, h.taicolId, false);
+      unstage(h);
+    }
+    if (newCommon.value.trim()) {
+      await api.addSpecies(props.projectId, newCommon.value.trim(), newScientific.value.trim(), newRare.value, newAlien.value || undefined);
+      newCommon.value = newScientific.value = "";
+      newRare.value = false;
+      newAlien.value = false;
+    }
+    addOpen.value = false;
   });
 
-function startEdit(s: Species) {
-  editingId.value = s.id;
-  editCommon.value = s.commonName;
-  editScientific.value = s.scientificName ?? "";
-  editRare.value = s.rare;
-  editAlien.value = s.alien === true;
-}
-const saveEdit = (s: Species) =>
-  run(async () => {
-    await api.updateSpecies(s.id, editCommon.value.trim(), editScientific.value.trim(), editRare.value, editAlien.value);
-    editingId.value = null;
-  });
 const remove = (s: Species) =>
   run(async () => {
     confirmDelete.value = null;
@@ -122,121 +117,123 @@ const remove = (s: Species) =>
         | 。匯出 Camtrap DP 時，有識別碼的物種資料比較完整。
       button(v-if="loose" type="button" :disabled="busy" @click="linkExact") 自動對應學名相同的物種
     p.ok.small(v-if="linkNote" role="status") {{ linkNote }}
+    .flex.justify-end.mb-3(v-if="canEdit")
+      button.primary(type="button" @click="openAdd") 新增物種
     table
       thead
         tr
           th 名稱
           th 學名
           th 名錄
-          th 稀有
-          th 外來種
-          th 使用次數
-          th(v-if="canEdit")
+          th.nw 珍稀程度
+          th.num 使用次數
+          th.end(v-if="canEdit")
+            span.sr-only 操作
       tbody
         template(v-for="s in species" :key="s.id")
-          tr
-            template(v-if="editingId === s.id")
-              td
-                input(v-model="editCommon" type="text" maxlength="100" :aria-label="`${s.commonName} 的名稱`")
-              td
-                input(v-model="editScientific" type="text" maxlength="200" :aria-label="`${s.commonName} 的學名`")
-              td.muted.small {{ s.taicolId ? "名錄" : "—" }}
-              td
-                input(v-model="editRare" type="checkbox" :aria-label="`${s.commonName} 是稀有物種`")
-              td
-                input(v-model="editAlien" type="checkbox" :aria-label="`${s.commonName} 是外來種`")
-              td {{ s.usageCount }}
-              td.end
-                button.primary(:disabled="busy || !editCommon.trim()" @click="saveEdit(s)") 儲存
-                button.link(@click="editingId = null") 取消
-            template(v-else)
-              td {{ s.commonName }}
-              td
-                i(v-if="s.scientificName") {{ s.scientificName }}
-                span.muted(v-else) —
-              td.small
-                template(v-if="s.taicolId")
-                  span.muted TaiCOL
-                  a(
-                    v-if="s.gbifKey"
-                    :href="`https://www.gbif.org/species/${s.gbifKey}`"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="在 GBIF 開啟"
-                  ) GBIF {{ s.gbifKey }}
-                  span.warn(v-else title="這個物種在 GBIF 找不到安全的對應，匯出時不帶 GBIF 識別碼") 無 GBIF
-                span.muted(v-else title="手動新增，沒有對應名錄") 手動
-              td {{ s.rare ? "稀有" : "" }}
-              td
+          tr(:class="{ open: opened?.id === s.id }")
+            td {{ s.commonName }}
+            td
+              i(v-if="s.scientificName") {{ s.scientificName }}
+              span.muted(v-else) —
+            td.small
+              template(v-if="s.taicolId")
+                span.muted TaiCOL
+                a(
+                  v-if="s.gbifKey"
+                  :href="`https://www.gbif.org/species/${s.gbifKey}`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="在 GBIF 開啟"
+                ) GBIF {{ s.gbifKey }}
+                span.warn(v-else title="這個物種在 GBIF 找不到安全的對應，匯出時不帶 GBIF 識別碼") 無 GBIF
+              span.muted(v-else title="手動新增，沒有對應名錄") 手動
+            td
+              .tags(v-if="s.rare || s.alien || s.protectedLevel")
+                span.pill.protected(v-if="s.protectedLevel" :title="`野生動物保育法 第 ${s.protectedLevel} 級`") 保育 {{ s.protectedLevel }}
+                span.pill.rare(v-if="s.rare") 稀有
                 span.pill.alien(v-if="s.alien") 外來種
-              td {{ s.usageCount }}
-              td.end(v-if="canEdit")
+            td.num {{ s.usageCount }}
+            td.end(v-if="canEdit")
+              .acts
                 template(v-if="confirmDelete === s.id")
                   button.danger(:disabled="busy" @click="remove(s)") 確定刪除
                   button.link(@click="confirmDelete = null") 取消
                 template(v-else)
-                  button.link(
-                    :aria-expanded="openId === s.id"
+                  button.act(
+                    type="button"
+                    aria-label="對應名錄、設定 GBIF 識別碼"
                     title="對應名錄、設定 GBIF 識別碼"
-                    @click="toggleOpen(s.id)"
-                  ) 對應
-                  button.link(@click="startEdit(s)") 編輯
-                  button.link(
+                    :aria-expanded="isOpen(s.id, 'link')"
+                    :class="{ on: isOpen(s.id, 'link') }"
+                    @click="toggleOpen(s.id, 'link')"
+                  )
+                    svg(viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+                      path(d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5")
+                      path(d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5")
+                  button.act(
+                    type="button"
+                    aria-label="編輯名稱與標記"
+                    title="編輯"
+                    :aria-expanded="isOpen(s.id, 'edit')"
+                    :class="{ on: isOpen(s.id, 'edit') }"
+                    @click="toggleOpen(s.id, 'edit')"
+                  )
+                    svg(viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+                      path(d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z")
+                  button.act.del(
+                    type="button"
+                    aria-label="刪除"
                     :disabled="s.usageCount > 0"
-                    :title="s.usageCount > 0 ? '已被標記使用' : ''"
+                    :title="s.usageCount > 0 ? '已被標記使用，不能刪除' : '刪除'"
                     @click="confirmDelete = s.id"
-                  ) 刪除
-          tr.sub(v-if="openId === s.id")
-            td(colspan="7")
-              SpeciesLinkEditor(:species="s" :all="species" @changed="emit('changed')" @close="openId = null")
+                  )
+                    svg(viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+                      path(d="M3 6h18")
+                      path(d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6")
+                      path(d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2")
+                      path(d="M10 11v6")
+                      path(d="M14 11v6")
+          tr.sub(v-if="canEdit && opened?.id === s.id")
+            td(colspan="6")
+              SpeciesLinkEditor(v-if="opened.mode === 'link'" :species="s" :all="species" @changed="emit('changed')" @close="opened = null")
+              SpeciesEditForm(v-else :species="s" @changed="emit('changed')" @close="opened = null")
         tr(v-if="!species.length")
-          td.muted.empty(colspan="7") 還沒有物種。標記事件時也可以直接新增。
-    section.catalog(v-if="canEdit" aria-label="從名錄加入")
-      h3 從全台物種名錄加入
-      input(
-        v-model="listQuery"
-        type="search"
-        placeholder="輸入中文名或學名搜尋，例如：石虎、水鹿、Lophura"
-        aria-label="搜尋物種名錄"
-        autocomplete="off"
-      )
-      p.muted.small(v-if="!listed")
-        | 物種名錄還沒匯入。請管理員在伺服器執行 
-        code pnpm cli import-taxa
-        | 。
-      p.err(v-if="searchError" role="alert") 搜尋失敗：{{ searchError }}
-      ul.hits(v-if="fresh.length")
-        li(v-for="h in fresh" :key="h.taicolId")
-          div
-            strong {{ h.commonNameZh ?? h.scientificName }}
-            i.muted {{ h.scientificName }}
-            span.pill(v-if="h.rank === 'Subspecies'") 亞種
-            span.pill(v-if="h.isEndemic") 特有
-            span.pill.alien(v-if="h.isAlien") 外來種
-            span.pill.warn(v-if="h.protectedLevel") 保育 {{ h.protectedLevel }}
-            span.muted.small(v-if="matchedAlias(h, listQuery)") 別名：{{ matchedAlias(h, listQuery) }}
-            .muted.small
-              | {{ [h.className, h.orderName, h.familyName].filter(Boolean).join(" › ") }}
-              template(v-if="!h.gbifKey") · 無 GBIF 對應
-          button(type="button" :disabled="busy || addingId === h.taicolId" @click="addFromList(h)") 加入專案
-      p.muted.small(v-else-if="listQuery.trim() && !searching && listed && !searchError") {{ hiddenCount ? "符合的物種都已經在這個專案裡了。" : "名錄裡找不到這個名稱。可以用下方表單手動新增。" }}
-      p.muted.small(v-if="searching") 搜尋中…
-    form.add(v-if="canEdit" @submit.prevent="add")
-      h3.full 找不到時，手動新增
-      label
-        | 中文名稱 
-        input(v-model="newCommon" type="text" maxlength="100" required placeholder="例如：山羌")
-      label
-        | 學名 
-        input(v-model="newScientific" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi")
-      label.check
-        input(v-model="newRare" type="checkbox")
-        |  稀有物種（標記時提示備份）
-      label.check
-        input(v-model="newAlien" type="checkbox")
-        |  外來種（貓、犬、白腰鵲鴝不用勾，會自動標記）
-      button.primary(type="submit" :disabled="busy || !newCommon.trim()") 新增物種
-    p.err(v-reveal v-if="error" role="alert") {{ error }}
+          td.muted.empty(colspan="6") 還沒有物種。標記事件時也可以直接新增。
+    FormDialog(v-if="canEdit && addOpen" title="新增物種" @close="addOpen = false")
+      form(@submit.prevent="add")
+        section.catalog(aria-label="從名錄選擇")
+          h3 從全台物種名錄選擇
+          CatalogPicker(v-model="listQuery" :species="species" :staged="staged" :busy="busy" @pick="stage")
+          ul.staged(v-if="staged.length" aria-label="已選好的物種")
+            li(v-for="h in staged" :key="h.taicolId")
+              div
+                strong {{ h.commonNameZh ?? h.scientificName }}
+                i.muted {{ h.scientificName }}
+                span.pill.alien(v-if="h.isAlien") 外來種
+                .muted.small {{ [h.className, h.orderName, h.familyName].filter(Boolean).join(" › ") }}
+              button.link(type="button" :aria-label="`移除 ${h.commonNameZh ?? h.scientificName}`" @click="unstage(h)") 移除
+          p.muted.small(v-if="staged.length") 還沒加入：按下方「新增物種」才會加進專案。
+        .add
+          h3.full 找不到時，手動新增
+          label
+            | 中文名稱&#32;
+            input(v-model="newCommon" type="text" maxlength="100" placeholder="例如：山羌")
+          label
+            | 學名&#32;
+            input(v-model="newScientific" type="text" maxlength="200" placeholder="例如：Muntiacus reevesi")
+          .checks
+            label.check
+              input(v-model="newRare" type="checkbox")
+              |  稀有物種（標記時提示備份）
+            label.check
+              input(v-model="newAlien" type="checkbox")
+              |  外來種
+        p.err(v-reveal v-if="error" role="alert") {{ error }}
+        .flex.gap-2.mt-4
+          button.primary(type="submit" :disabled="busy || !canSubmit") 新增物種
+          button(type="button" @click="addOpen = false") 取消
+    p.err(v-reveal v-if="error && !addOpen" role="alert") {{ error }}
 </template>
 
 <style scoped>
@@ -292,11 +289,50 @@ th {
   gap: 6px;
   padding-bottom: 6px;
 }
+.staged {
+  list-style: none;
+  margin: 10px 0 6px;
+  padding: 0;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+  }
+  i {
+    margin-left: 8px;
+  }
+}
 .add {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  align-items: end;
+
+  .full {
+    grid-column: 1 / -1;
+  }
+  .checks {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .check {
+    padding-bottom: 0;
+  }
+  label:not(.check) input {
+    width: 100%;
+  }
+  @media (max-width: 520px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 label {
   display: flex;
@@ -336,34 +372,40 @@ td a {
   color: var(--suspect);
 }
 .catalog {
-  border-top: 1px solid var(--line);
-  padding: 12px 0;
-  margin-bottom: 8px;
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 h3 {
   margin: 0 0 8px;
   font-size: 0.95rem;
 }
-h3.full {
-  flex-basis: 100%;
-}
-.catalog input[type="search"] {
+td input[type="text"] {
   width: 100%;
-  max-width: 520px;
+  min-width: 7rem;
+  max-width: 16rem;
 }
-.hits {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-  max-width: 720px;
-}
-.hits li {
+.checks {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  flex-direction: column;
+  gap: 2px;
+
+  .check {
+    padding-bottom: 0;
+    white-space: nowrap;
+  }
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  .pill {
+    margin-left: 0;
+  }
+}
+.nw {
+  white-space: nowrap;
 }
 .pill {
   margin-left: 6px;
@@ -374,7 +416,11 @@ h3.full {
   font-size: 0.7rem;
   font-weight: 600;
 }
-.pill.warn {
+.pill.protected {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+.pill.rare {
   background: var(--suspect-bg);
   color: var(--suspect);
 }
@@ -399,7 +445,45 @@ h3.full {
   color: var(--muted);
   max-width: 74ch;
 }
-td.end button + button {
-  margin-left: 14px; /* keep 編輯 and 刪除 apart so a slip does not hit 刪除 */
+th.num,
+td.num {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+th.end,
+td.end {
+  width: 1%;
+}
+.acts {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.act {
+  display: inline-grid;
+  place-items: center;
+  padding: 6px;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  color: var(--accent);
+
+  &:hover:not(:disabled),
+  &.on {
+    background: var(--ok-bg);
+  }
+  &.del {
+    margin-left: 10px; /* keep 刪除 apart so a slip does not hit it */
+  }
+  &:disabled {
+    color: var(--muted);
+    opacity: 0.5;
+  }
+}
+tr.open > td {
+  border-bottom-color: transparent;
 }
 </style>
