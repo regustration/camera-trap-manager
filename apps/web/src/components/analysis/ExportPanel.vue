@@ -12,7 +12,7 @@ const props = defineProps<{
   defaultContributor: string;
   canEdit?: boolean;
 }>();
-const emit = defineEmits<{ close: []; "fix-coordinates": [deploymentId: string] }>();
+const emit = defineEmits<{ "fix-coordinates": [deploymentId: string] }>();
 
 const LICENSES = ["CC0-1.0", "CC-BY-4.0", "CC-BY-NC-4.0", "CC-BY-SA-4.0"];
 
@@ -113,11 +113,6 @@ async function download() {
 
 <template lang="pug">
   section.panel(aria-label="匯出 Camtrap DP")
-    header
-      h2
-        | 匯出 Camtrap DP 
-        span.muted · {{ projectName }}
-      button.link(@click="emit('close')") 關閉
     p.muted.intro
       | 產生符合 
       a(href="https://camtrap-dp.tdwg.org/" target="_blank" rel="noopener") Camtrap DP 1.0
@@ -199,20 +194,7 @@ async function download() {
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 .intro {
   margin: 8px 0 12px;

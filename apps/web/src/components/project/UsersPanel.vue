@@ -6,7 +6,6 @@ import { api, type UserRow } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
 const props = defineProps<{ currentUserId: string }>();
-const emit = defineEmits<{ close: [] }>();
 
 const MIN_PASSWORD = 10;
 const users = ref<UserRow[]>([]);
@@ -140,9 +139,6 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
 
 <template lang="pug">
   section.panel(aria-label="使用者管理")
-    header
-      h2 使用者管理
-      button.link(@click="emit('close')") 關閉
     p.muted.intro 只有系統管理員看得到這裡。帳號不會被刪除（操作紀錄與標記都會參照到它），不用時請「停用」：對方會立刻被登出，也不能再登入。 專案裡的角色（檢視者／編輯者／管理員）仍在各專案的「成員」設定。
     p.muted(v-if="loading") 載入中…
     .scroll(v-else)
@@ -256,20 +252,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 h3 {
   margin: 0 0 10px;

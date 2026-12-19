@@ -1101,17 +1101,15 @@ function openDeployment(id: string) {
           h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
       main
-        AppearancePanel(v-if="panel === 'settings'" @close="panel = null")
-        AccountPanel(v-if="showAccount" :me="me" @close="showAccount = false")
+        AppearancePanel(v-if="panel === 'settings'")
+        AccountPanel(v-if="showAccount" :me="me")
         UsersPanel(
           v-if="panel === 'users' && me.user.isSuperuser"
           :current-user-id="me.user.id"
-          @close="panel = null"
         )
         ProjectsPanel(
           v-if="panel === 'projects'"
           :projects="me.projects"
-          @close="panel = null"
           @changed="afterProjects"
           @members="openMembers"
         )
@@ -1122,7 +1120,6 @@ function openDeployment(id: string) {
           :project-id="membersProject.id"
           :project-name="membersProject.name"
           :current-user-id="me.user.id"
-          @close="panel = null"
         )
         //- Outside the deployment-dependent block: a project with no deployments yet must still reach it.
         ManagePanel(
@@ -1135,7 +1132,6 @@ function openDeployment(id: string) {
           :fix-id="coordFix?.deploymentId"
           :back-label="coordFix ? FIX_BACK[coordFix.from] : undefined"
           @back="endCoordinateFix"
-          @close="coordFix = null; panel = null"
           @changed="afterManage"
         )
         //- Project-level pages: need the project, not a deployment.
@@ -1145,7 +1141,6 @@ function openDeployment(id: string) {
           :project-name="activeProject.name"
           :species="species"
           :can-edit="canEdit"
-          @close="panel = null"
           @changed="afterTag"
         )
         ExportPanel(
@@ -1157,7 +1152,6 @@ function openDeployment(id: string) {
           :default-contributor="me.user.name ?? ''"
           :can-edit="canEdit"
           @fix-coordinates="startCoordinateFix($event, 'export')"
-          @close="panel = null"
         )
         InboxPanel(
           v-if="panel === 'inbox' && canInbox && activeProject"
@@ -1432,14 +1426,10 @@ function openDeployment(id: string) {
 .content > main {
   max-width: 1440px;
 }
-/* Settings has its own left-hand menu: no page header on wide screens (narrow ones keep the ☰ button). */
-.settings-head > :not(.menu-btn) {
+/* Settings has its own left-hand menu (which names the project): its page header is just the page title, with the ☰ button on narrow screens. */
+.settings-head > .role,
+.settings-head .crumbs > :not(h1) {
   display: none;
-}
-@media (min-width: 901px) {
-  .settings-head {
-    display: none;
-  }
 }
 .page-head {
   display: flex;

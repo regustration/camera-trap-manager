@@ -17,7 +17,7 @@ const props = defineProps<{
   fixId?: string;
   backLabel?: string;
 }>();
-const emit = defineEmits<{ close: []; changed: [selectId?: string]; back: [] }>();
+const emit = defineEmits<{ changed: [selectId?: string]; back: [] }>();
 
 const projectId = ref(props.initialProjectId || props.projects[0]?.id || "");
 const tab = ref<"cameras" | "deployments">(props.startTab ?? "deployments");
@@ -54,9 +54,6 @@ async function afterFixed() {
 
 <template lang="pug">
   section.panel(aria-label="相機與布設")
-    header
-      h2 相機與布設
-      button.link(@click="emit('close')") 關閉
     p.fix-banner(v-if="fixId && backLabel" role="status")
       | 正在補這個布設的座標，儲存後會回到「{{ backLabel }}」，查詢條件保留。&#32;
       button.link(type="button" @click="emit('back')") 不補了，返回{{ backLabel }}
@@ -108,20 +105,7 @@ async function afterFixed() {
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 .intro {
   margin: 8px 0 12px;

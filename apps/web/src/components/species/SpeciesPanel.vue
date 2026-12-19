@@ -8,7 +8,7 @@ import SpeciesEditForm from "./SpeciesEditForm.vue";
 import SpeciesLinkEditor from "./SpeciesLinkEditor.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; species: Species[]; canEdit: boolean }>();
-const emit = defineEmits<{ close: []; changed: [] }>();
+const emit = defineEmits<{ changed: [] }>();
 
 const newCommon = ref("");
 const newScientific = ref("");
@@ -94,11 +94,6 @@ const remove = (s: Species) =>
 
 <template lang="pug">
   section.panel(aria-label="物種清單")
-    header
-      h2
-        | 物種清單 
-        span.muted · {{ projectName }}
-      button.link(@click="emit('close')") 關閉
     p.muted.intro 這個專案可以標記的物種。已被標記使用的物種不能刪除。
     details.species-panel__help
       summary 學名、稀有、外來種是什麼意思？
@@ -138,7 +133,7 @@ const remove = (s: Species) =>
               span.muted(v-else) —
             td.small
               template(v-if="s.taicolId")
-                span.muted TaiCOL
+                span.muted.mr-1 TaiCOL
                 a(
                   v-if="s.gbifKey"
                   :href="`https://www.gbif.org/species/${s.gbifKey}`"
@@ -238,20 +233,7 @@ const remove = (s: Species) =>
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 .intro {
   margin: 8px 0 12px;
@@ -444,6 +426,9 @@ td input[type="text"] {
   margin: 0;
   color: var(--muted);
   max-width: 74ch;
+}
+tbody tr:not(.sub) > td:first-child {
+  white-space: nowrap; /* a phone scrolls the table: keep the name on one line */
 }
 th.num,
 td.num {

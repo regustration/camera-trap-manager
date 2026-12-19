@@ -3,7 +3,6 @@ import { nextTick, ref } from "vue";
 import { api, type MeResponse } from "@/api";
 
 defineProps<{ me: MeResponse }>();
-const emit = defineEmits<{ close: [] }>();
 
 const current = ref("");
 const next = ref("");
@@ -45,10 +44,7 @@ async function submit() {
 </script>
 
 <template lang="pug">
-  section.bg-surface.border.border-accent.rounded-lg.px-5.py-4.mb-4(class="max-w-[460px]" aria-label="帳號")
-    header.flex.justify-between.items-center
-      h2.m-0(class="text-[1.05rem]") 帳號
-      button.link(@click="emit('close')") 關閉
+  section.mb-4(class="max-w-[460px]" aria-label="帳號")
     p.muted(class="my-1.5") {{ me.user.email }}
     form.flex.flex-col.mt-3(class="gap-2.5" @submit.prevent="submit")
       h3.m-0(class="text-[0.95rem]") 修改密碼

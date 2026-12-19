@@ -5,7 +5,7 @@ import { api, type MeResponse } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
 const props = defineProps<{ projects: MeResponse["projects"] }>();
-const emit = defineEmits<{ close: []; changed: [selectProjectId?: string]; members: [projectId: string] }>();
+const emit = defineEmits<{ changed: [selectProjectId?: string]; members: [projectId: string] }>();
 
 const form = reactive({ name: "", description: "" });
 const editingId = ref<string | null>(null);
@@ -61,9 +61,6 @@ const remove = (id: string) =>
 
 <template lang="pug">
   section.panel(aria-label="專案")
-    header
-      h2 專案管理
-      button.link(@click="emit('close')") 關閉
     p.muted.intro 專案是一組相機、布設、物種清單與成員的集合，權限以專案為單位。建立專案的人自動成為該專案的管理員，之後可在「成員」加入其他人。
     table(v-if="props.projects.length")
       thead
@@ -105,20 +102,7 @@ const remove = (id: string) =>
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 h3 {
   margin: 0 0 10px;

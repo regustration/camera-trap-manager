@@ -5,7 +5,6 @@ import { api, type Member, type Role } from "@/api";
 import { ROLE_ABILITY, ROLE_LABEL } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; projectName: string; currentUserId: string }>();
-const emit = defineEmits<{ close: [] }>();
 
 const ROLES: Role[] = ["VIEWER", "EDITOR", "ADMIN"];
 const members = ref<Member[]>([]);
@@ -67,11 +66,6 @@ watch(() => props.projectId, () => act(async () => {}));
 
 <template lang="pug">
   section.panel(aria-label="成員管理")
-    header
-      h2
-        | 成員管理 
-        span.muted · {{ projectName }}
-      button.link(@click="emit('close')") 關閉
     p.muted.intro 以下角色只適用於「{{ projectName }}」這個專案。系統管理員（可管理所有使用者）是另一回事，在「使用者」頁設定。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
     dl.members-panel__roles(aria-label="各角色可以做的事")
       div(v-for="r in ROLES" :key="r")
@@ -135,20 +129,7 @@ watch(() => props.projectId, () => act(async () => {}));
 
 <style scoped>
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
   margin-bottom: 16px;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
 }
 .intro {
   margin: 8px 0 12px;
