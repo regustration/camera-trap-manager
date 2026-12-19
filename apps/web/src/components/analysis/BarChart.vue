@@ -2,8 +2,9 @@
 // One-series column chart in plain SVG. Marks follow a few fixed specs: thin columns (<= 24 px), 4 px rounded
 // tops on a square baseline, hairline gridlines, text in the ink colours (never the series colour), a hover tooltip,
 // and a table view so nothing depends on seeing the bars.
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { niceScale, tickText } from "@/lib/analysis/charts";
+import { floatNextTo } from "@/lib/floating";
 
 const props = defineProps<{
   title: string;
@@ -53,12 +54,21 @@ const hover = ref<number | null>(null);
 const showTable = ref(false);
 const total = computed(() => props.bars.reduce((s, b) => s + b.value, 0));
 
-const tipStyle = computed(() => {
-  if (hover.value === null) return {};
-  const cx = M.left + hover.value * slot.value + slot.value / 2;
-  const v = props.bars[hover.value]!.value;
-  return { left: `${(cx / W) * 100}%`, top: `${(y(v) / H) * 100}%` };
-});
+// The tip is placed on the bar under the pointer (Floating UI): above it, kept inside the window, so a bar at either end of
+// the chart does not push it out of view. A tap on a touch screen focuses the bar, which keeps the tip until a tap elsewhere.
+const plotEl = ref<HTMLElement | null>(null);
+const tipEl = ref<HTMLElement | null>(null);
+let stopFloat: (() => void) | null = null;
+watch(
+  () => [tipEl.value, hover.value] as const,
+  ([tip, i]) => {
+    stopFloat?.();
+    const bar = i === null ? null : plotEl.value?.querySelector<SVGElement>(`path.bar[data-i="${i}"]`);
+    stopFloat = tip && bar ? floatNextTo(bar as unknown as HTMLElement, tip, { placement: "top", padding: 8, onHidden: () => (hover.value = null) }) : null;
+  },
+  { flush: "post" },
+);
+onBeforeUnmount(() => stopFloat?.());
 </script>
 
 <template lang="pug">
@@ -66,7 +76,7 @@ const tipStyle = computed(() => {
     figcaption
       strong {{ title }}
       button.link(type="button" :aria-pressed="showTable" @click="showTable = !showTable") {{ showTable ? "看圖表" : "看表格" }}
-    .plot(v-if="!showTable")
+    .plot(v-if="!showTable" ref="plotEl")
       svg(
         :viewBox="`0 0 ${W} ${H}`"
         role="img"
@@ -92,13 +102,13 @@ const tipStyle = computed(() => {
               tabindex="0"
               :aria-label="`${b.tip ?? b.label}：${b.value} ${unit}`"
             )
-            path.bar(:d="path(i, b.value)" :class="{ on: hover === i }" pointer-events="none")
+            path.bar(:d="path(i, b.value)" :data-i="i" :class="{ on: hover === i }" pointer-events="none")
             text.x(v-if="!edgeTicks && i % every === 0" :x="M.left + i * slot + slot / 2" :y="H - 8" text-anchor="middle") {{ b.label }}
         g(v-if="edgeTicks")
           template(v-for="t in edgeTicks" :key="t.at")
             line.tick(:x1="M.left + t.at * slot" :x2="M.left + t.at * slot" :y1="M.top + innerH" :y2="M.top + innerH + 4")
             text.x(:x="M.left + t.at * slot" :y="H - 8" text-anchor="middle") {{ t.text }}
-      .tip(v-if="hover !== null" :style="tipStyle" role="status")
+      .tip(v-if="hover !== null" ref="tipEl" role="status")
         strong {{ bars[hover]!.value.toLocaleString("en-US") }}
         |  {{ unit }}
         .muted {{ bars[hover]!.tip ?? bars[hover]!.label }}
@@ -170,8 +180,10 @@ rect:focus-visible {
   stroke-width: 2;
 }
 .tip {
-  position: absolute;
-  transform: translate(-50%, calc(-100% - 8px));
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-overlay);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
