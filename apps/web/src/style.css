@@ -213,9 +213,10 @@
     color: var(--danger);
     border-color: var(--danger);
   }
-  /* Action buttons have the same height as the text boxes and selects (--control-h): .primary, .danger, .btn, and a plain
-     button in a form, a dialog or a footer. A button with a class of its own (a pill, a tab, an icon, a menu item, a filter)
-     is styled by its component and keeps its size; so does a .link. */
+  /* Action buttons have the same height as the text boxes and selects (--control-h): .primary, .danger, .btn, a plain button
+     in a form, a dialog, a footer or an .actions / .dialog-actions / .ask group, and a plain button next to a .primary or
+     .danger one. A button with a class of its own (a pill, a tab, an icon, a menu item, a filter) is styled by its component
+     and keeps its size; so does a .link. */
   :where(
     button.primary,
     button.danger,
@@ -223,7 +224,10 @@
     form button:not([class]),
     footer button:not([class]),
     dialog button:not([class]),
-    [role="dialog"] button:not([class])
+    [role="dialog"] button:not([class]),
+    :is(.actions, .dialog-actions, .ask) button:not([class]),
+    :is(button.primary, button.danger) ~ button:not([class]),
+    button:not([class]):has(~ :is(button.primary, button.danger))
   ) {
     min-height: var(--control-h);
   }
