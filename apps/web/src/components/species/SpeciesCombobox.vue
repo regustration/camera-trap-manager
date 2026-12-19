@@ -4,6 +4,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type Species } from "@/api";
 import { floatNextTo } from "@/lib/floating";
+import { lockPageScroll } from "@/lib/scroll-lock";
+import { dragOffset, sheetBox, shouldDismiss } from "@/lib/sheet";
 import { type PickOption, matchedAlias, mergeOptions, moveActive } from "@/lib/species/speciesPick";
 import { catalogSize, useTaxaSearch } from "@/lib/species/useTaxaSearch";
 
@@ -45,36 +47,65 @@ watch(query, (q) => {
   search(q);
 });
 
-// On a phone the on-screen keyboard covers whatever is under the field. While the list is open the field and list
-// become a sheet pinned to the *visible* part of the screen (the visual viewport, which the keyboard shrinks).
-const narrowQuery = window.matchMedia("(max-width: 640px)");
+// On a narrow screen (a phone, a tablet) the on-screen keyboard covers whatever is under the field. While the list is open
+// the field and list become a bottom sheet standing on the *visible* part of the screen (the visual viewport, which the
+// keyboard shrinks). It can be dragged down by its handle and title to dismiss it; "取消" does the same.
+const narrowQuery = window.matchMedia("(max-width: 1024px)");
 const narrow = ref(narrowQuery.matches);
 const onNarrow = (e: MediaQueryListEvent) => (narrow.value = e.matches);
 narrowQuery.addEventListener("change", onNarrow);
 const sheet = computed(() => open.value && narrow.value);
-const SHEET_GAP = 16; // room left around the sheet, px
 const sheetStyle = ref<Record<string, string>>({});
 function fitSheet() {
   const vv = window.visualViewport;
-  sheetStyle.value = vv
-    ? { top: `${vv.offsetTop + SHEET_GAP}px`, height: `${Math.max(vv.height - 2 * SHEET_GAP, 160)}px` }
-    : { top: `${SHEET_GAP}px`, height: `${window.innerHeight - 2 * SHEET_GAP}px` };
+  const box = sheetBox(vv ?? { offsetTop: 0, height: window.innerHeight });
+  sheetStyle.value = { top: `${box.top}px`, height: `${box.height}px` };
 }
+// dragging the sheet down
+const dragY = ref(0);
+const dragging = ref(false);
+let drag: { y: number; at: number } | null = null;
+function dragStart(e: PointerEvent) {
+  if ((e.target as HTMLElement).closest("button")) return; // "取消" is a click, not a drag
+  drag = { y: e.clientY, at: performance.now() };
+  dragging.value = true;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+function dragMove(e: PointerEvent) {
+  if (drag) dragY.value = dragOffset(e.clientY - drag.y);
+}
+function dragEnd(e: PointerEvent) {
+  if (!drag) return;
+  const dismiss = e.type === "pointerup" && shouldDismiss(e.clientY - drag.y, performance.now() - drag.at);
+  drag = null;
+  dragging.value = false;
+  dragY.value = 0;
+  if (dismiss) close();
+}
+const sheetBoxStyle = computed(() =>
+  sheet.value ? { ...sheetStyle.value, transform: dragY.value ? `translateY(${dragY.value}px)` : undefined } : undefined,
+);
+
+let releaseScroll: (() => void) | null = null;
 watch(sheet, (on) => {
   const vv = window.visualViewport;
   if (on) {
     fitSheet();
     vv?.addEventListener("resize", fitSheet);
     vv?.addEventListener("scroll", fitSheet);
+    releaseScroll ??= lockPageScroll();
   } else {
     vv?.removeEventListener("resize", fitSheet);
     vv?.removeEventListener("scroll", fitSheet);
+    releaseScroll?.();
+    releaseScroll = null;
   }
 });
 onBeforeUnmount(() => {
   narrowQuery.removeEventListener("change", onNarrow);
   window.visualViewport?.removeEventListener("resize", fitSheet);
   window.visualViewport?.removeEventListener("scroll", fitSheet);
+  releaseScroll?.();
 });
 
 // Wide window: the list is placed by Floating UI under the field (above it when there is no room below).
@@ -183,10 +214,20 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
       button.link(type="button" @click="reset") 更換
     //- keeps the field's place in the form while the sheet takes the input out of the flow
     .spacer(v-if="sheet")
-    .field(v-if="!(selected || isManual)" :class="{ sheet }" :style="sheet ? sheetStyle : undefined")
-      .sheet-head(v-if="sheet")
-        strong 選擇物種
-        button.link(type="button" @click="close") 取消
+    .field(v-if="!(selected || isManual)" :class="{ sheet, dragging }" :style="sheetBoxStyle")
+      //- the handle and the title: drag down to dismiss (the list below scrolls as usual)
+      .sheet-top.touch-none(
+        v-if="sheet"
+        @pointerdown="dragStart"
+        @pointermove="dragMove"
+        @pointerup="dragEnd"
+        @pointercancel="dragEnd"
+        @mousedown.prevent
+      )
+        span.mx-auto.mb-2.block.h-1.w-10.rounded-full.bg-line(aria-hidden="true")
+        .flex.items-center.justify-between
+          strong 選擇物種
+          button.link(type="button" @click="close") 取消
       input(
         :id="id"
         ref="inputEl"
@@ -256,21 +297,20 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
           span.meta 不在名錄裡時使用
 </template>
 
-<style scoped>
-.combo {
-  position: relative;
-  min-width: min(260px, 100%);
-  /* No flex-basis: the parent is a column, where a basis would become a 320px-tall gap under the input. */
-}
-/* The field and the chosen chip are the same fixed height, so picking a species does not move what is below. The chip's
-   outline is an inset shadow, not a border: it adds no size of its own. */
+<style scoped lang="scss">
+/* No flex-basis: the parent is a column, where a basis would become a 320px-tall gap under the input.
+   The field and the chosen chip are the same fixed height, so picking a species does not move what is below. The
+   chip's outline is an inset shadow, not a border: it adds no size of its own. */
 .combo {
   --h: 2.4rem;
-}
-.combo input {
-  width: 100%;
-  height: var(--h);
-  box-sizing: border-box;
+  position: relative;
+  min-width: min(260px, 100%);
+
+  input {
+    width: 100%;
+    height: var(--h);
+    box-sizing: border-box;
+  }
 }
 .spacer {
   height: var(--h);
@@ -289,46 +329,64 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   background: var(--ok-bg);
   line-height: 1.2;
   overflow: hidden;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }
-.chosen > span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* phone: the field and its list fill the visible screen (positioned from script, see fitSheet) */
+
+/* A narrow screen: the field and its list are a bottom sheet on the visible part of the screen (placed from script, see
+   fitSheet). A phone gets it edge to edge; a tablet gets a 560px one in the middle. */
 .field.sheet {
   position: fixed;
-  left: 16px;
-  right: 16px;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(560px, 100%);
   z-index: var(--z-sheet);
   display: flex;
   flex-direction: column;
   gap: 8px;
   box-sizing: border-box;
-  padding: 12px;
+  padding: 8px 12px 12px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
   /* the second shadow dims the page behind, like a modal's backdrop */
   box-shadow:
-    0 8px 24px rgb(0 0 0 / 0.25),
+    0 -8px 24px rgb(0 0 0 / 0.25),
     0 0 0 100vmax rgb(0 0 0 / 0.4);
+  animation: sheet-in 0.2s ease-out;
+  transition: transform 0.18s ease-out;
+
+  &.dragging {
+    transition: none; /* it follows the finger */
+  }
+  .menu {
+    position: static;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    box-shadow: none;
+    border: 0;
+    padding: 0;
+  }
 }
-.sheet-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
 }
-.menu.sheet {
-  position: static;
-  flex: 1;
-  min-height: 0;
-  max-height: none;
-  box-shadow: none;
-  border: 0;
-  padding: 0;
+@media (prefers-reduced-motion: reduce) {
+  .field.sheet {
+    animation: none;
+    transition: none;
+  }
 }
+
 .menu {
   position: fixed;
   top: 0;
@@ -343,23 +401,24 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-}
-.menu li[role="option"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.menu li.on {
-  background: var(--ok-bg);
-}
-.menu li.manual {
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 6px 6px;
-  margin-top: 4px;
+
+  li[role="option"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  li.on {
+    background: var(--ok-bg);
+  }
+  li.manual {
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 6px 6px;
+    margin-top: 4px;
+  }
 }
 .name {
   font-weight: 600;
@@ -372,9 +431,10 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   margin-left: auto;
   font-size: 0.75rem;
   color: var(--muted);
-}
-.meta.add {
-  color: var(--accent);
+
+  &.add {
+    color: var(--accent);
+  }
 }
 .tag {
   padding: 0 6px;
@@ -383,20 +443,22 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   color: var(--corrected);
   font-size: 0.7rem;
   font-weight: 600;
-}
-.tag.warn {
-  background: var(--suspect-bg);
-  color: var(--suspect);
-}
-.tag.alien {
-  background: #f6e3ef;
-  color: #a3306f;
+
+  &.warn {
+    background: var(--suspect-bg);
+    color: var(--suspect);
+  }
+  &.alien {
+    background: #f6e3ef;
+    color: #a3306f;
+  }
 }
 .note {
   padding: 6px 10px;
   font-size: 0.85rem;
-}
-.note.err {
-  color: var(--danger);
+
+  &.err {
+    color: var(--danger);
+  }
 }
 </style>
