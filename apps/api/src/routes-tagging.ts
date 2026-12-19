@@ -95,6 +95,11 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       orderBy: { commonName: "asc" },
       include: { _count: { select: { observations: true } } },
     });
+    // The protection level lives only in the reference list: read it by the TaiCOL id, never copied into the project.
+    const ids = rows.flatMap((s) => (s.taicolId ? [s.taicolId] : []));
+    const levels = new Map(
+      (ids.length ? await prisma.taxonCatalog.findMany({ where: { taicolId: { in: ids } }, select: { taicolId: true, protectedLevel: true } }) : []).map((e) => [e.taicolId, e.protectedLevel]),
+    );
     return rows.map((s) => ({
       id: s.id,
       commonName: s.commonName,
@@ -103,6 +108,7 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
       alien: s.alien,
       taicolId: s.taicolId,
       gbifKey: s.gbifKey,
+      protectedLevel: (s.taicolId && levels.get(s.taicolId)) || null,
       usageCount: s._count.observations,
     }));
   });

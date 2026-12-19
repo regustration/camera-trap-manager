@@ -11,6 +11,8 @@ export interface Species {
   /** Set when it was added from the reference list: its TaiCOL id and the GBIF key it will be exported with. */
   taicolId?: string | null;
   gbifKey?: number | null;
+  /** Taiwan wildlife protection level (I, II, III) from the reference list; only for species linked to it. */
+  protectedLevel?: string | null;
   usageCount: number;
 }
 

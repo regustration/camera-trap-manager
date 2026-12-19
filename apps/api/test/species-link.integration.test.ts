@@ -67,6 +67,15 @@ describe.skipIf(!up)("linking species to the reference list and GBIF", () => {
   const call = (method: "POST" | "PUT" | "DELETE", url: string, cookie: string | undefined, payload?: object) =>
     app.inject({ method, url, payload, headers: { ...(cookie ? { cookie } : {}), ...(payload ? { "content-type": "application/json" } : {}) } });
 
+  it("the species list carries the protection level of the linked list entry, and nothing for the rest", async () => {
+    await prisma.taxonCatalog.update({ where: { taicolId: "t1" }, data: { protectedLevel: "II" } });
+    await call("POST", `/api/species/${hand}/link-catalog`, c.editor, { taicolId: "t1" });
+    const r = await app.inject({ method: "GET", url: `/api/projects/${w.projectA.id}/species`, headers: { cookie: c.viewer } });
+    const rows = r.json() as { id: string; protectedLevel: string | null }[];
+    expect(rows.find((x) => x.id === hand)?.protectedLevel).toBe("II");
+    expect(rows.find((x) => x.id === other)?.protectedLevel).toBeNull();
+  });
+
   describe("link one species", () => {
     it("copies the key and takes the list's scientific name, and says so", async () => {
       await prisma.species.update({ where: { id: hand }, data: { scientificName: "Muntiacus muntjak" } });
