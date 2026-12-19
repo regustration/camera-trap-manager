@@ -50,6 +50,15 @@
     overflow: hidden;
   }
   :root {
+    /* Stacking order of what is not a native <dialog> (those sit in the top layer, above all of this). */
+    --z-sticky: 5; /* pinned filter bars and headers */
+    --z-nav-backdrop: 15;
+    --z-nav: 20; /* the sidebar when it slides over the page */
+    --z-menu: 40; /* dropdown menus and lists */
+    --z-overlay: 50; /* a full-screen page on a phone, the chart tooltip */
+    --z-panel: 60; /* panels that open from a button (FloatingPanel) */
+    --z-sheet: 80; /* the species picker's phone sheet */
+    --z-toast: 1000;
     /* Light theme: ivory canvas with lighter warm surfaces. */
     --bg: #f8f5ed;
     --surface: #fffdf8;

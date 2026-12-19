@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, type ReportCandidate, type ReportCandidateFilter } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import { formatBytes } from "@/lib/format";
+import { lockPageScroll } from "@/lib/scroll-lock";
 import { day } from "./reportDisplay";
 
 const props = defineProps<{
@@ -19,20 +20,13 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; add: [c: ReportCandidate]; remove: [mediaId: string]; play: [c: ReportCandidate]; pickSpecies: [key: string] }>();
 
 const dlg = ref<HTMLDialogElement | null>(null);
-// The page behind does not scroll while the dialog is open; the scrollbar's space stays reserved so nothing shifts.
-let locked: { overflow: string; gutter: string } | null = null;
+// The page behind does not scroll while the dialog is open.
+let release: (() => void) | null = null;
 onMounted(() => {
   dlg.value?.showModal();
-  const root = document.documentElement;
-  locked = { overflow: root.style.overflow, gutter: root.style.scrollbarGutter };
-  root.style.scrollbarGutter = "stable";
-  root.style.overflow = "hidden";
+  release = lockPageScroll();
 });
-onBeforeUnmount(() => {
-  if (!locked) return;
-  document.documentElement.style.overflow = locked.overflow;
-  document.documentElement.style.scrollbarGutter = locked.gutter;
-});
+onBeforeUnmount(() => release?.());
 
 const groups = computed(() => {
   const m = new Map<string, { name: string; items: ReportCandidate[] }>();

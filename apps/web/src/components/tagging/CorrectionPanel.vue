@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type CorrectionInput, type CorrectionRow, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
-import { usePopover } from "@/lib/popover";
+import FloatingPanel from "@/components/shared/FloatingPanel.vue";
 import { STATUS_LABEL, formatInstant, formatOffset, formatWall, issueDetails, parseIssues, wallFromInput } from "@/lib/format";
 
 const props = defineProps<{
@@ -14,13 +14,10 @@ const props = defineProps<{
   corrections: CorrectionRow[];
   /** The deployment's batches: a correction can be limited to the one the file belongs to. */
   batches: ProjectBatch[];
-  /** The button that opened the popover: it is placed next to it. */
+  /** The button that opened the panel: it is placed next to it. */
   anchorEl: HTMLElement | null;
 }>();
 const emit = defineEmits<{ close: []; applied: [] }>();
-
-// ---- popover placement: fixed next to the button, flipped above it when there is more room there
-const { panelEl, pos } = usePopover({ anchorEl: () => props.anchorEl, maxWidth: 640, roomBelow: 360, close: () => emit("close") });
 
 // ---- why the time is flagged: shown first, so a person knows what they are fixing (or what was fixed, and why)
 const issues = computed(() => parseIssues(props.anchor.timeNote));
@@ -113,10 +110,9 @@ async function apply() {
 </script>
 
 <template lang="pug">
-  Teleport(to="body")
-    section.panel(ref="panelEl" :style="pos" role="dialog" aria-label="校正時間")
-      header
-        h2 校正時間
+  FloatingPanel(label="校正時間" :anchor-el="anchorEl" :max-width="640" @close="emit('close')")
+      header.flex.items-center.justify-between
+        h2.m-0(class="text-[1.05rem]") 校正時間
         button.link(@click="emit('close')") 取消
       p.intro
         | 對照這支影片，填入它
@@ -189,26 +185,7 @@ async function apply() {
         button.primary(:disabled="!preview || applying" @click="apply") {{ applying ? "套用中…" : "確認套用" }}
 </template>
 
-<style scoped>
-.panel {
-  position: fixed;
-  z-index: 60;
-  overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 16px 20px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h2 {
-  margin: 0;
-  font-size: 1.05rem;
-}
+<style scoped lang="scss">
 .intro {
   color: var(--muted);
   margin: 8px 0 12px;
@@ -220,29 +197,31 @@ h2 {
   border-radius: 6px;
   background: var(--suspect-bg);
   color: var(--suspect);
-}
-.why.CORRECTED {
-  background: var(--corrected-bg);
-  color: var(--corrected);
-}
-.why ul {
-  margin: 4px 0 0;
-  padding-left: 1.2em;
-}
-.why p {
-  margin: 4px 0 0;
+
+  &.CORRECTED {
+    background: var(--corrected-bg);
+    color: var(--corrected);
+  }
+  ul {
+    margin: 4px 0 0;
+    padding-left: 1.2em;
+  }
+  p {
+    margin: 4px 0 0;
+  }
 }
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 4px 16px;
   margin: 0 0 14px;
-}
-dt {
-  color: var(--muted);
-}
-dd {
-  margin: 0;
+
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+  }
 }
 .scope {
   border: 0;
@@ -251,16 +230,12 @@ dd {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 20px;
-}
-.scope legend {
-  padding: 0;
-  margin-bottom: 4px;
-  font-size: 0.9rem;
-}
-label.radio {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
+
+  legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-size: 0.9rem;
+  }
 }
 .fields {
   display: flex;
@@ -273,29 +248,36 @@ label {
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
-}
-label.wide {
-  flex: 1 1 280px;
+
+  &.radio {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  &.wide {
+    flex: 1 1 280px;
+  }
 }
 .preview {
   border-top: 1px solid var(--line);
   padding-top: 12px;
-}
-.preview table {
-  border-collapse: collapse;
-  width: 100%;
-  max-width: 760px;
-}
-.preview th,
-.preview td {
-  text-align: left;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.9rem;
-}
-.preview th {
-  color: var(--muted);
-  font-weight: 600;
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    max-width: 760px;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.9rem;
+  }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+  }
 }
 .err {
   color: var(--danger);
