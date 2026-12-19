@@ -14,7 +14,7 @@ import { dismissToast, toasts } from "@/lib/toast";
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  z-index: 1000; /* above dialogs' page, below nothing: a toast may fire right after a dialog closes */
+  z-index: var(--z-toast); /* above dialogs' page, below nothing: a toast may fire right after a dialog closes */
   display: flex;
   flex-direction: column;
   align-items: center;

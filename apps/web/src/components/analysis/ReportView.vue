@@ -785,7 +785,7 @@ h2, h3, h4 { font-size: 1rem; }
 .report :deep(.badge.DRAFT), .report :deep(.badge.PUBLISHING) { color: var(--suspect); background: var(--suspect-bg); }
 .report :deep(.badge.PUBLISHED) { color: var(--ok); background: var(--ok-bg); }
 .report :deep(.badge.FAILED) { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.rhead { position: sticky; top: 0; z-index: 5; background: var(--bg); }
+.rhead { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--bg); }
 .rhead__top, .rhead__actions, .actions, .options, .section-head, .review, .dialog-actions {
   display: flex;
   flex-wrap: wrap;

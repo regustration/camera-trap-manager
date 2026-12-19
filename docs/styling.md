@@ -10,7 +10,12 @@ Tailwind v4 (theme + utilities only, **no Preflight**) sits next to the existing
 | One-off spacing, flex, colour on a new screen | utility classes (`.flex.gap-2.text-muted`, `class="md:flex w-1/2"` in pug) |
 | Colours | tokens only: `bg-surface text-fg text-muted border-line text-accent text-danger bg-ok-bg` ... (they read the CSS variables, so dark mode just works) |
 | Reused widget (button, ...) | a BEM class in `@layer components` in `src/style.css` (`.btn`, `.btn--primary`, `.btn--danger`, `.btn--link`) |
-| Component-specific look | `<style scoped>` with BEM-flavoured names |
+| Component-specific look | `<style scoped lang="scss">`, nested; select by element where you can, and name a class only when it carries a state or is reused |
+| A panel or menu that opens from a button | `FloatingPanel.vue` (a floating panel on a wide screen, a centred dialog on a narrow one) or `floatNextTo` from `lib/floating.ts` for a menu; never position it by hand |
+
+## Stacking
+
+Use the `--z-*` variables in `style.css` (`--z-sticky`, `--z-menu`, `--z-panel`, ...) instead of raw numbers. A native `<dialog>` opened with `showModal()` is in the top layer, above all of them.
 
 ## Naming scoped classes
 

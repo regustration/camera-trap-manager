@@ -274,7 +274,7 @@ figcaption {
 /* Teleported to <body>, so it cannot be scoped. */
 .heat-tip {
   position: fixed;
-  z-index: 50;
+  z-index: var(--z-overlay);
   pointer-events: none;
   display: flex;
   flex-direction: column;

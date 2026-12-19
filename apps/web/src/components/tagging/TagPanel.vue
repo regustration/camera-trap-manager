@@ -428,7 +428,7 @@ header {
   .evp :deep(.pin) {
     position: sticky;
     top: 0;
-    z-index: 5;
+    z-index: var(--z-sticky);
     background: var(--bg);
     padding-bottom: 6px;
   }

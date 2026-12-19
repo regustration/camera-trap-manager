@@ -1512,7 +1512,7 @@ h1 {
 .files-sticky {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: var(--z-sticky);
   background: var(--bg);
   padding: 8px 0 12px;
 }
@@ -1612,7 +1612,7 @@ h1 {
   .detail-col.open {
     position: fixed;
     inset: 0;
-    z-index: 50;
+    z-index: var(--z-overlay);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
