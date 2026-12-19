@@ -8,23 +8,19 @@ import type { ProjectStats } from "@/api";
 import { type HeatmapCell, type HeatmapRow, heatmapRows, hourLabel, hourRange } from "@/lib/analysis/charts";
 import { floatNextTo } from "@/lib/floating";
 
-const props = defineProps<{ species: ProjectStats["species"]; limit?: number }>();
+const props = defineProps<{ species: ProjectStats["species"] }>();
 
-const DEFAULT_COUNT = props.limit ?? 8;
 const keyOf = (s: { speciesId: string | null }) => s.speciesId ?? "__none__";
 // Species that were seen at all, most detected first: the ones the person can choose from.
 // Native animals first, then the alien species as their own group (the same order the rows are drawn in).
 const seen = computed(() => props.species.filter((s) => s.hourly.length === 24 && s.hourly.some((v) => v > 0)));
 const options = computed(() => [...seen.value.filter((s) => s.alien !== true), ...seen.value.filter((s) => s.alien === true)]);
-// null = nothing chosen yet, so the most detected few are shown. Once the person chooses, their choice stays
+// null = nothing chosen yet, so every species is shown. Once the person chooses, their choice stays
 // (minus species that a new filter made disappear).
 const chosenKeys = ref<string[] | null>(null);
 const selected = computed(() => {
   const all = options.value.map(keyOf);
-  // Default: the most detected native animals plus every alien species (those are what a survey wants to see).
-  if (chosenKeys.value === null) {
-    return new Set([...options.value.filter((s) => s.alien !== true).slice(0, DEFAULT_COUNT), ...options.value.filter((s) => s.alien === true)].map(keyOf));
-  }
+  if (chosenKeys.value === null) return new Set(all);
   return new Set(chosenKeys.value.filter((k) => all.includes(k)));
 });
 const rows = computed(() => heatmapRows(options.value.filter((s) => selected.value.has(keyOf(s))), Number.POSITIVE_INFINITY));
@@ -36,7 +32,6 @@ function toggle(k: string) {
 }
 const selectAll = () => (chosenKeys.value = options.value.map(keyOf));
 const selectNone = () => (chosenKeys.value = []);
-const selectTop = () => (chosenKeys.value = null);
 
 interface Hover {
   row: HeatmapRow;
@@ -166,10 +161,8 @@ onBeforeUnmount(() => {
     Teleport(to="body")
       .picker__list(v-if="listOpen" ref="listEl" role="group" aria-label="選擇要顯示的物種")
         .picker__bar
-          button.link(type="button" @click="selectTop") 預設
           button.link(type="button" @click="selectAll") 全選
           button.link(type="button" @click="selectNone") 全不選
-        p.muted.small.hint 預設：原生前 {{ DEFAULT_COUNT }} 名＋外來種
         ul
           li(v-for="s in options" :key="keyOf(s)")
             label(:class="{ alien: s.alien }")
@@ -233,10 +226,7 @@ figcaption {
   .picker__bar {
     display: flex;
     gap: 14px;
-    padding: 0 4px 2px;
-  }
-  .hint {
-    margin: 0 4px 6px;
+    padding: 0 4px 6px;
   }
   ul {
     margin: 0;
