@@ -213,6 +213,20 @@
     color: var(--danger);
     border-color: var(--danger);
   }
+  /* Action buttons have the same height as the text boxes and selects (--control-h): .primary, .danger, .btn, and a plain
+     button in a form, a dialog or a footer. A button with a class of its own (a pill, a tab, an icon, a menu item, a filter)
+     is styled by its component and keeps its size; so does a .link. */
+  :where(
+    button.primary,
+    button.danger,
+    .btn:not(.btn--link),
+    form button:not([class]),
+    footer button:not([class]),
+    dialog button:not([class]),
+    [role="dialog"] button:not([class])
+  ) {
+    min-height: var(--control-h);
+  }
   button.link {
     border: none;
     background: none;
