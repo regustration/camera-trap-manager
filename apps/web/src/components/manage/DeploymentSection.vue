@@ -209,45 +209,41 @@ reset();
 
 <template lang="pug">
   div
-    table
-      thead
-        tr
-          th 相機
-          th 地點
-          th(title="Camtrap DP 匯出需要座標") 座標
-          th 期間（當地時間）
-          th 檔案
-          th
-      tbody
-        tr(
-          v-for="d in mine"
-          :key="d.id"
-          :class="{ editing: d.id === editing?.id, current: d.id === selectedId }"
-        )
-          td {{ d.cameraName }}
-          td {{ d.locationName ?? "—" }}
-          td.mono
+    //- one card per deployment: the camera and place, then the coordinates, period and file count
+    ul.cards(v-if="mine.length")
+      li.card(
+        v-for="d in mine"
+        :key="d.id"
+        :class="{ editing: d.id === editing?.id, current: d.id === selectedId }"
+      )
+        header
+          strong {{ d.cameraName }}
+          .muted.truncate(:title="d.locationName ?? undefined") {{ d.locationName ?? "—" }}
+        dl
+          dt 座標
+          dd.mono
             template(v-if="d.latitude !== null") {{ formatCoords(d.latitude, d.longitude) }}
             span.warn(v-else title="沒有座標就無法匯出 Camtrap DP") 缺座標
-          td.mono.nw
+          dt 期間
+          dd.mono
             | {{ period(d) }}
             .muted.tz {{ d.timezone }}
-          td {{ d.mediaCount }}
-          td.end
-            button.link(:title="`布設 ID：${d.id}`" @click="copyId(d.id)") {{ copied === d.id ? "已複製" : "複製 ID" }}
-            template(v-if="canEdit")
-              template(v-if="confirmDelete === d.id")
-                button.danger(:disabled="busy" @click="remove(d)") 確定刪除
-                button.link(@click="confirmDelete = null") 取消
-              template(v-else)
-                button.link(@click="startEdit(d)") 編輯
-                button.link(
-                  :disabled="d.mediaCount > 0"
-                  :title="d.mediaCount > 0 ? '還有檔案，無法刪除' : ''"
-                  @click="confirmDelete = d.id"
-                ) 刪除
-        tr(v-if="!mine.length")
-          td.muted.empty(colspan="6") 還沒有布設。
+          dt 檔案
+          dd {{ d.mediaCount }}
+        footer.mt-auto.flex.flex-wrap.items-center.justify-end.gap-x-3.gap-y-1.border-t.border-line.pt-2
+          button.link(:title="`布設 ID：${d.id}`" @click="copyId(d.id)") {{ copied === d.id ? "已複製" : "複製 ID" }}
+          template(v-if="canEdit")
+            template(v-if="confirmDelete === d.id")
+              button.danger(:disabled="busy" @click="remove(d)") 確定刪除
+              button.link(@click="confirmDelete = null") 取消
+            template(v-else)
+              button.link(@click="startEdit(d)") 編輯
+              button.link(
+                :disabled="d.mediaCount > 0"
+                :title="d.mediaCount > 0 ? '還有檔案，無法刪除' : ''"
+                @click="confirmDelete = d.id"
+              ) 刪除
+    p.muted.empty(v-else) 還沒有布設。
     p.muted.hint
       | 匯入影片需要布設 ID：
       code pnpm cli import &lt;資料夾&gt; &lt;布設ID&gt; &lt;使用者ID&gt;
@@ -328,47 +324,60 @@ reset();
     p.muted(v-else) 你是檢視者，只能查看。
 </template>
 
-<style scoped>
-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 8px;
+<style scoped lang="scss">
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
 }
-th,
-td {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-th {
-  font-size: 0.8rem;
-  color: var(--muted);
-  font-weight: 600;
-}
-tr.editing td {
-  background: var(--corrected-bg);
-}
-tr.current td:first-child {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.nw {
-  white-space: nowrap;
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  &.current {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  &.editing {
+    background: var(--corrected-bg);
+  }
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 14px;
+    margin: 0;
+  }
+  dt {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 .tz {
   font-family: inherit;
   font-size: 0.8rem;
 }
-.end button + button {
-  margin-left: 14px;
-}
-.end {
-  white-space: nowrap;
-  text-align: right;
-}
 .empty {
-  text-align: center;
-  padding: 20px;
+  padding: 12px 0;
 }
 .warn {
   color: var(--suspect);
@@ -403,16 +412,17 @@ label {
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
-}
-label.num input,
-label.num select {
-  width: 9.5rem;
-}
-label.paste {
-  min-width: 15rem;
-}
-label.wide {
-  flex: 1 1 280px;
+
+  &.num input,
+  &.num select {
+    width: 9.5rem;
+  }
+  &.paste {
+    min-width: 15rem;
+  }
+  &.wide {
+    flex: 1 1 280px;
+  }
 }
 .small {
   font-size: 0.8rem;
@@ -432,13 +442,5 @@ label.wide {
 }
 .ok {
   color: var(--ok);
-}
-@media (max-width: 600px) {
-  /* a phone scrolls the table itself, not the page */
-  table {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-  }
 }
 </style>

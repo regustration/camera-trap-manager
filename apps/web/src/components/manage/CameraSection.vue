@@ -74,37 +74,33 @@ const remove = (c: Camera) =>
 
 <template lang="pug">
   div
-    table
-      thead
-        tr
-          th 名稱
-          th 品牌 / 型號
-          th 序號
-          th(title="相機把自己的名字燒錄在畫面資訊條上的文字（例如 CORE_CAM、CAMERA1）") 畫面上的名稱
-          th 布設數
-          th(v-if="canEdit")
-      tbody
-        tr(v-for="c in cameras" :key="c.id" :class="{ editing: c.id === editingId }")
-          td {{ c.name }}
-          td
+    //- one card per camera
+    ul.cards(v-if="cameras.length")
+      li.card(v-for="c in cameras" :key="c.id" :class="{ editing: c.id === editingId }")
+        header
+          strong {{ c.name }}
+          .muted
             | {{ c.brand }}
-            span.muted(v-if="c.model") · {{ c.model }}
-          td {{ c.serial ?? "—" }}
-          td.mono {{ c.overlayName ?? "—" }}
-          td {{ c.deploymentCount }}
-          td.end(v-if="canEdit")
-            template(v-if="confirmDelete === c.id")
-              button.danger(:disabled="busy" @click="remove(c)") 確定刪除
-              button.link(@click="confirmDelete = null") 取消
-            template(v-else)
-              button.link(@click="startEdit(c)") 編輯
-              button.link(
-                :disabled="c.deploymentCount > 0"
-                :title="c.deploymentCount > 0 ? '還有布設在使用這台相機' : ''"
-                @click="confirmDelete = c.id"
-              ) 刪除
-        tr(v-if="!cameras.length")
-          td.muted.empty(colspan="6") 還沒有相機。先新增一台，再建立布設。
+            template(v-if="c.model") · {{ c.model }}
+        dl
+          dt 序號
+          dd {{ c.serial ?? "—" }}
+          dt(title="相機把自己的名字燒錄在畫面資訊條上的文字（例如 CORE_CAM、CAMERA1）") 畫面上的名稱
+          dd.mono {{ c.overlayName ?? "—" }}
+          dt 布設數
+          dd {{ c.deploymentCount }}
+        footer.mt-auto.flex.flex-wrap.items-center.justify-end.gap-x-3.gap-y-1.border-t.border-line.pt-2(v-if="canEdit")
+          template(v-if="confirmDelete === c.id")
+            button.danger(:disabled="busy" @click="remove(c)") 確定刪除
+            button.link(@click="confirmDelete = null") 取消
+          template(v-else)
+            button.link(@click="startEdit(c)") 編輯
+            button.link(
+              :disabled="c.deploymentCount > 0"
+              :title="c.deploymentCount > 0 ? '還有布設在使用這台相機' : ''"
+              @click="confirmDelete = c.id"
+            ) 刪除
+    p.muted.empty(v-else) 還沒有相機。先新增一台，再建立布設。
     form(v-if="canEdit" @submit.prevent="save")
       h3 {{ editingId ? "編輯相機" : "新增相機" }}
       .fields
@@ -135,33 +131,52 @@ const remove = (c: Camera) =>
     p.muted(v-else) 你是檢視者，只能查看。
 </template>
 
-<style scoped>
-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
+<style scoped lang="scss">
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
 }
-th,
-td {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
-}
-th {
-  font-size: 0.8rem;
-  color: var(--muted);
-  font-weight: 600;
-}
-tr.editing td {
-  background: var(--corrected-bg);
-}
-.end {
-  white-space: nowrap;
-  text-align: right;
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  &.editing {
+    background: var(--corrected-bg);
+  }
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 14px;
+    margin: 0;
+  }
+  dt {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }
 .empty {
-  text-align: center;
-  padding: 20px;
+  padding: 12px 0 20px;
 }
 h3 {
   margin: 0 0 10px;
@@ -178,9 +193,10 @@ label {
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
-}
-label.wide {
-  flex: 1 1 300px;
+
+  &.wide {
+    flex: 1 1 300px;
+  }
 }
 .actions {
   display: flex;
@@ -188,13 +204,5 @@ label.wide {
 }
 .err {
   color: var(--danger);
-}
-@media (max-width: 600px) {
-  /* a phone scrolls the table itself, not the page */
-  table {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-  }
 }
 </style>
