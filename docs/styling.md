@@ -35,3 +35,7 @@ Never call `window.confirm` / `alert` / `prompt`.
 - A utility loses to a scoped rule on the same property. When you convert an element to utilities, delete its scoped rule.
 - pug's `.a.b` shorthand cannot express `md:flex` or `w-1/2`; use `div(class="md:flex w-1/2")`.
 - Preflight is off on purpose (buttons, headings, lists, inputs rely on browser defaults). Revisit later.
+
+## Form controls share one height
+
+`--control-h` (2.4rem, in `style.css`) is the height of every single-line `input` (not check boxes, radios, range, colour, file) and `select`, set once with `:where()` so a component can still size its own. The segmented buttons in the tagging form and the species picker use the same variable, so a text box, a select and a segmented control side by side line up. Do not give a control its own `height` or vertical padding to match another: change the variable.

@@ -302,7 +302,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
    The field and the chosen chip are the same fixed height, so picking a species does not move what is below. The
    chip's outline is an inset shadow, not a border: it adds no size of its own. */
 .combo {
-  --h: 2.4rem;
+  --h: var(--control-h);
   position: relative;
   min-width: min(260px, 100%);
 

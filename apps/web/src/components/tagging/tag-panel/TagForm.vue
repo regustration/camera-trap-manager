@@ -183,7 +183,7 @@ label select {
   flex: 1;
   border-radius: 0;
   padding: 6px 8px;
-  line-height: 1.2; /* same height as the selects beside it */
+  height: var(--control-h); /* same height as the selects beside it */
 }
 .seg button:first-child {
   border-radius: 6px 0 0 6px;

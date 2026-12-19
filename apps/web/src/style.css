@@ -59,6 +59,7 @@
     --z-panel: 60; /* panels that open from a button (FloatingPanel) */
     --z-sheet: 80; /* the species picker's phone sheet */
     --z-toast: 1000;
+    --control-h: 2.4rem; /* height of a text box, a select and the segmented buttons beside them */
     /* Light theme: ivory canvas with lighter warm surfaces. */
     --bg: #f8f5ed;
     --surface: #fffdf8;
@@ -229,6 +230,11 @@
     background: var(--surface);
     border-radius: 6px;
     padding: 6px 8px;
+  }
+  /* One height for every single-line control, so a text box, a number box, a date box and a select side by side line up.
+     :where() keeps this at the lowest specificity: a component can still size its own. Check boxes, radios and the like keep theirs. */
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="image"]), select) {
+    height: var(--control-h);
   }
 
   .badge {
