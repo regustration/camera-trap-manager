@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import FormDialog from "@/components/shared/FormDialog.vue";
+import CardMenu, { type CardMenuItem } from "@/components/shared/CardMenu.vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
 import { formatCoords, numOrNull, parseCoordinatePair, toInputValue } from "@/lib/format";
 
@@ -43,6 +45,7 @@ const blank = () => ({
 });
 const form = reactive(blank());
 const editing = ref<DeploymentSummary | null>(null);
+const formOpen = ref(false); // the add / edit dialog
 const confirmDelete = ref<string | null>(null);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -104,7 +107,14 @@ function focusPaste() {
 }
 watch(pasteEl, () => nextTick(focusPaste));
 
+function openAdd() {
+  reset();
+  notice.value = null;
+  formOpen.value = true;
+}
+
 function reset() {
+  formOpen.value = false;
   editing.value = null;
   Object.assign(form, blank());
   form.cameraId = props.cameras[0]?.id ?? "";
@@ -112,6 +122,7 @@ function reset() {
 }
 
 function startEdit(d: DeploymentSummary) {
+  formOpen.value = true;
   editing.value = d;
   Object.assign(form, {
     cameraId: d.cameraId,
@@ -201,8 +212,25 @@ async function copyId(id: string) {
   }
 }
 
-const period = (d: DeploymentSummary) =>
-  d.startLocal || d.endLocal ? `${toInputValue(d.startLocal) || "…"} ～ ${toInputValue(d.endLocal) || "…"}` : "—";
+/** "2026-09-21T16:00:00" -> "2026/09/21 16:00" (the same style as the rest of the app) */
+const when = (local: string | null | undefined) => toInputValue(local ?? null).replace(/-/g, "/").replace("T", " ") || "—";
+
+function menuItems(d: DeploymentSummary): CardMenuItem[] {
+  const items: CardMenuItem[] = [{ label: copied.value === d.id ? "已複製" : "複製 ID", title: `布設 ID：${d.id}`, run: () => copyId(d.id) }];
+  if (props.canEdit) {
+    items.push(
+      { label: "編輯", run: () => startEdit(d) },
+      {
+        label: "刪除",
+        danger: true,
+        disabled: d.mediaCount > 0,
+        title: d.mediaCount > 0 ? "還有檔案，無法刪除" : "",
+        run: () => (confirmDelete.value = d.id),
+      },
+    );
+  }
+  return items;
+}
 
 reset();
 </script>
@@ -210,6 +238,12 @@ reset();
 <template lang="pug">
   div
     //- one card per deployment: the camera and place, then the coordinates, period and file count
+    p.muted.hint
+      | 匯入影片需要布設 ID：
+      code pnpm cli import &lt;資料夾&gt; &lt;布設ID&gt; &lt;使用者ID&gt;
+      | （卡片右上角「⋯」選單裡的「複製 ID」可以複製）。
+    .flex.justify-end.mb-3(v-if="canEdit && cameras.length")
+      button.primary(type="button" @click="openAdd") 新增布設
     ul.cards(v-if="mine.length")
       li.card(
         v-for="d in mine"
@@ -217,110 +251,101 @@ reset();
         :class="{ editing: d.id === editing?.id, current: d.id === selectedId }"
       )
         header
-          strong {{ d.cameraName }}
-          .muted.truncate(:title="d.locationName ?? undefined") {{ d.locationName ?? "—" }}
+          div.min-w-0
+            strong {{ d.cameraName }}
+            .muted.truncate(:title="d.locationName ?? undefined") {{ d.locationName ?? "—" }}
+          CardMenu(:label="`${d.cameraName} 的操作`" :items="menuItems(d)")
         dl
           dt 座標
           dd.mono
             template(v-if="d.latitude !== null") {{ formatCoords(d.latitude, d.longitude) }}
             span.warn(v-else title="沒有座標就無法匯出 Camtrap DP") 缺座標
-          dt 期間
-          dd.mono
-            | {{ period(d) }}
-            .muted.tz {{ d.timezone }}
+          dt 開始
+          dd {{ when(d.startLocal) }}
+          dt 結束
+          dd {{ when(d.endLocal) }}
+          dt 時區
+          dd {{ d.timezone }}
           dt 檔案
           dd {{ d.mediaCount }}
-        footer.mt-auto.flex.flex-wrap.items-center.justify-end.gap-x-3.gap-y-1.border-t.border-line.pt-2
-          button.link(:title="`布設 ID：${d.id}`" @click="copyId(d.id)") {{ copied === d.id ? "已複製" : "複製 ID" }}
-          template(v-if="canEdit")
-            template(v-if="confirmDelete === d.id")
-              button.danger(:disabled="busy" @click="remove(d)") 確定刪除
-              button.link(@click="confirmDelete = null") 取消
-            template(v-else)
-              button.link(@click="startEdit(d)") 編輯
-              button.link(
-                :disabled="d.mediaCount > 0"
-                :title="d.mediaCount > 0 ? '還有檔案，無法刪除' : ''"
-                @click="confirmDelete = d.id"
-              ) 刪除
+        footer.flex.flex-wrap.items-center.justify-end.gap-x-3.gap-y-1.border-t.border-line.pt-2(v-if="confirmDelete === d.id && canEdit")
+          span.muted.mr-auto 刪除這個布設？
+          button.danger(:disabled="busy" @click="remove(d)") 確定刪除
+          button.link(@click="confirmDelete = null") 取消
     p.muted.empty(v-else) 還沒有布設。
-    p.muted.hint
-      | 匯入影片需要布設 ID：
-      code pnpm cli import &lt;資料夾&gt; &lt;布設ID&gt; &lt;使用者ID&gt;
-      | （「複製 ID」可以複製）。
+    p.ok(v-reveal v-if="notice" role="status") {{ notice }}
     template(v-if="canEdit")
       p.warnbox(v-if="!cameras.length")
-        | 建立布設前要先有相機。 
+        | 建立布設前要先有相機。&#32;
         button.link(@click="emit('needCamera')") 去新增相機
-      form(v-else @submit.prevent="save")
-        h3 {{ editing ? "編輯布設" : "新增布設" }}
-        .fields
-          label
-            | 相機 
-            select(v-model="form.cameraId" required)
-              option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}（{{ c.brand }}）
-          label
-            | 地點名稱 
-            input(v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔")
-          label
-            | 時區 
-            input(v-model="form.timezone" type="text" list="zones" maxlength="64" required)
-            datalist#zones
-              option(v-for="z in zones" :key="z" :value="z")
-          label
-            | 開始時間（該時區當地時間） 
-            input(v-model="form.startLocal" type="datetime-local")
-          label
-            | 結束時間（該時區當地時間） 
-            input(v-model="form.endLocal" type="datetime-local")
-        .fields
-          label.paste
-            | 貼上座標（緯度, 經度） 
-            input(
-              ref="pasteEl"
-              v-model="form.paste"
-              type="text"
-              placeholder="24.12345, 121.54321"
-              :aria-invalid="pasteState === 'bad'"
-            )
-            span.err.small(v-if="pasteState === 'bad'") 看不懂這組座標，請用十進位度數「緯度, 經度」。
-          label.num
-            | 緯度 
-            input(v-model="form.latitude" type="number" step="any" min="-90" max="90")
-          label.num
-            | 經度 
-            input(v-model="form.longitude" type="number" step="any" min="-180" max="180")
-          label.num
-            | 座標誤差（公尺） 
-            input(v-model="form.coordinateUncertainty" type="number" step="1" min="1")
-        .fields
-          label.num
-            | 架設高度（公尺） 
-            input(v-model="form.cameraHeight" type="number" step="any" min="0" max="100")
-          label.num
-            | 俯仰角（度，-90～90） 
-            input(v-model="form.cameraTilt" type="number" step="1" min="-90" max="90")
-          label.num
-            | 偵測距離（公尺） 
-            input(v-model="form.detectionDistance" type="number" step="any" min="0" max="1000")
-          label.num
-            | 誘餌 
-            select(v-model="form.baitUse")
-              option(value="") 未記錄
-              option(value="no") 無
-              option(value="yes") 有
-          label
-            | 棲地 
-            input(v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林")
-          label.wide
-            | 備註 
-            input(v-model="form.note" type="text" maxlength="1000")
-        p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
-        p.err(v-reveal v-if="error" role="alert") {{ error }}
-        p.ok(v-reveal v-if="notice" role="status") {{ notice }}
-        .actions
-          button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
-          button(v-if="editing" type="button" @click="reset") 取消編輯
+      FormDialog(v-else-if="formOpen" :title="editing ? '編輯布設' : '新增布設'" @close="reset")
+        form(@submit.prevent="save")
+          .fields
+            label
+              | 相機&#32;
+              select(v-model="form.cameraId" required)
+                option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}（{{ c.brand }}）
+            label
+              | 地點名稱&#32;
+              input(v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔")
+            label
+              | 時區&#32;
+              input(v-model="form.timezone" type="text" list="zones" maxlength="64" required)
+              datalist#zones
+                option(v-for="z in zones" :key="z" :value="z")
+            label
+              | 開始時間（該時區當地時間）&#32;
+              input(v-model="form.startLocal" type="datetime-local")
+            label
+              | 結束時間（該時區當地時間）&#32;
+              input(v-model="form.endLocal" type="datetime-local")
+          .fields
+            label.paste
+              | 貼上座標（緯度, 經度）&#32;
+              input(
+                ref="pasteEl"
+                v-model="form.paste"
+                type="text"
+                placeholder="24.12345, 121.54321"
+                :aria-invalid="pasteState === 'bad'"
+              )
+              span.err.small(v-if="pasteState === 'bad'") 看不懂這組座標，請用十進位度數「緯度, 經度」。
+            label.num
+              | 緯度&#32;
+              input(v-model="form.latitude" type="number" step="any" min="-90" max="90")
+            label.num
+              | 經度&#32;
+              input(v-model="form.longitude" type="number" step="any" min="-180" max="180")
+            label.num
+              | 座標誤差（公尺）&#32;
+              input(v-model="form.coordinateUncertainty" type="number" step="1" min="1")
+          .fields
+            label.num
+              | 架設高度（公尺）&#32;
+              input(v-model="form.cameraHeight" type="number" step="any" min="0" max="100")
+            label.num
+              | 俯仰角（度，-90～90）&#32;
+              input(v-model="form.cameraTilt" type="number" step="1" min="-90" max="90")
+            label.num
+              | 偵測距離（公尺）&#32;
+              input(v-model="form.detectionDistance" type="number" step="any" min="0" max="1000")
+            label.num
+              | 誘餌&#32;
+              select(v-model="form.baitUse")
+                option(value="") 未記錄
+                option(value="no") 無
+                option(value="yes") 有
+            label
+              | 棲地&#32;
+              input(v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林")
+            label.wide
+              | 備註&#32;
+              input(v-model="form.note" type="text" maxlength="1000")
+          p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
+          p.err(v-reveal v-if="error" role="alert") {{ error }}
+          .actions
+            button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
+            button(type="button" @click="reset") 取消
     p.muted(v-else) 你是檢視者，只能查看。
 </template>
 
@@ -352,14 +377,22 @@ reset();
   }
   header {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
   }
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 4px 14px;
+    align-items: baseline;
+    gap: 6px 14px;
+    font-variant-numeric: tabular-nums;
     margin: 0;
   }
   dt {
@@ -372,10 +405,6 @@ reset();
     overflow-wrap: anywhere;
   }
 }
-.tz {
-  font-family: inherit;
-  font-size: 0.8rem;
-}
 .empty {
   padding: 12px 0;
 }
@@ -385,21 +414,13 @@ reset();
 }
 .hint {
   font-size: 0.85rem;
-  margin: 0 0 16px;
+  margin: 0 0 12px;
 }
 code {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 1px 5px;
-}
-h3 {
-  margin: 0 0 10px;
-  font-size: 0.95rem;
-}
-form {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
 }
 .fields {
   display: flex;
