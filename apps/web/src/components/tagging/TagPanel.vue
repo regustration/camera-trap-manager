@@ -37,24 +37,6 @@ const emit = defineEmits<{
 
 const player = ref<InstanceType<typeof EventPlayer> | null>(null);
 const panelEl = ref<HTMLElement | null>(null);
-const formAnchor = ref<HTMLElement | null>(null);
-const quickAnchor = ref<HTMLElement | null>(null);
-
-/**
- * One column (a narrow panel): scroll to the one tag form / the quick buttons, below the player that stays pinned at the
- * top, and put the cursor in the form. There is no second copy of either: it is the same form the wide layout shows.
- */
-function jumpTo(target: "form" | "quick") {
-  const el = target === "form" ? formAnchor.value : quickAnchor.value;
-  if (!el) return;
-  const pinned = panelEl.value?.querySelector<HTMLElement>(".pin")?.offsetHeight ?? 0;
-  el.style.scrollMarginTop = `${pinned + 8}px`;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
-  if (target === "form") {
-    // wait for the scroll to start, so the focus itself does not jump the page under the pinned player
-    el.querySelector<HTMLElement>("input[type=text]:not([disabled])")?.focus({ preventScroll: true }); // the species box
-  }
-}
 const form = ref<InstanceType<typeof TagForm> | null>(null);
 
 const clip = ref(0);
@@ -286,10 +268,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     p.muted.when
       | {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案
       template(v-if="totalSec") （{{ formatDuration(totalSec) }}）
-    //- one column only (see the container query): jump to the single tag form / quick buttons further down
-    .jump(v-if="!readonly")
-      button(type="button" @click="jumpTo('form')") ↓ 標記表單
-      button(type="button" @click="jumpTo('quick')") ↓ 快速標記
   section.panel(ref="panelEl" aria-label="標記事件")
     .head-wide
       +head()
@@ -326,7 +304,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
       //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
       .tagging
-        div(v-if="!readonly" ref="formAnchor")
+        div(v-if="!readonly")
           TagForm(
             ref="form"
             :species="species"
@@ -338,7 +316,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             @cancel="startAdd"
             @changed="emit('changed')"
           )
-        div(v-if="!readonly" ref="quickAnchor")
+        div(v-if="!readonly")
           QuickTags(:busy="busy" :tagged="tagged" @tag="quickTag" @undo="undo")
         KeyHelp
 </template>
@@ -379,9 +357,6 @@ header {
 .head-narrow {
   display: none;
 }
-.jump {
-  display: none;
-}
 .hint {
   font-size: 0.8rem;
 }
@@ -412,15 +387,6 @@ header {
   }
   .rest {
     order: 3;
-  }
-  .head-narrow .jump {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 6px;
-  }
-  .jump button {
-    font-size: 0.8rem;
-    padding: 2px 10px;
   }
   .evp {
     display: contents; /* .pin sticks within the whole single column; the thumbnail strip stays out of it */
