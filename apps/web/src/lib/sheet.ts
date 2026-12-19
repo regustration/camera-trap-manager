@@ -13,7 +13,7 @@ export const SHEET_TOP_GAP = 16;
 const MIN_HEIGHT = 160;
 /** With the keyboard up there is little room left, so the sheet is allowed to take it all (minus the gap). */
 const COMFORTABLE_HEIGHT = 360;
-const SHARE = 0.85;
+const SHARE = 0.65; // the most of the visible height the sheet takes when there is room: it does not reach up the whole screen
 
 /** Where the sheet goes: its bottom edge on the bottom of the visible area, as tall as is comfortable. */
 export function sheetBox(area: VisibleArea): { top: number; height: number } {

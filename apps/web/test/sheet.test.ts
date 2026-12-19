@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { dragOffset, shouldDismiss, sheetBox } from "@/lib/sheet";
 
 describe("sheetBox", () => {
-  it("takes most of a tall screen and sits on its bottom edge", () => {
+  it("takes 65% of a tall screen and sits on its bottom edge", () => {
     const b = sheetBox({ offsetTop: 0, height: 800 });
-    expect(b.height).toBe(680); // 85%
+    expect(b.height).toBe(520); // 65%
     expect(b.top + b.height).toBe(800);
   });
   it("takes all the room above the keyboard when little is left", () => {
@@ -19,7 +19,7 @@ describe("sheetBox", () => {
   it("never gets smaller than a usable list", () => {
     expect(sheetBox({ offsetTop: 0, height: 120 }).height).toBe(160);
   });
-  it("is comfortable (not 85%) when 85% would be small", () => {
+  it("is comfortable (not 65%) when 65% would be small", () => {
     expect(sheetBox({ offsetTop: 0, height: 400 }).height).toBe(360);
   });
 });
