@@ -9,14 +9,16 @@ const p = computed(() => splitInstant(props.at, props.tz));
 </script>
 
 <template lang="pug">
-  .stamp
+  .stamp.relative
     .date.relative
       .yr {{ p.year }}
       .md {{ p.md }}
-      slot
-    .time
+      slot(name="date")
+    .time.relative
       span.hm {{ p.hm }}
       span.sec :{{ p.second }}
+      slot(name="time")
+    slot
 </template>
 
 <style scoped>

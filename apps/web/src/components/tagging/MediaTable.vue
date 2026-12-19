@@ -51,7 +51,7 @@ const emit = defineEmits<{
 }>();
 
 const lockedRow = (r: MediaRow) => !!(r.batchId && props.lockedBatchIds?.has(r.batchId));
-/** Clicking the time opens the correction form: only for editors, and not on an archived batch. */
+/** The 校正時間 link in the time cell opens the correction form: only for editors, and not on an archived batch. */
 const canCorrect = (r: MediaRow) => props.canEdit && !lockedRow(r);
 function correct(r: MediaRow, e: Event) {
   if (canCorrect(r)) emit("correct", r, e.currentTarget as HTMLElement);
@@ -155,19 +155,16 @@ onBeforeUnmount(() => {
             .proc.fail(v-else-if="r.status === 'FAILED'") 瀏覽版轉檔失敗（仍可播放原始檔）
           td.nw(v-if="batchNames") {{ (r.batchId && batchNames.get(r.batchId)) || "（未分批）" }}
           td.when.nw(
-            :class="{ suspect: r.timeStatus === 'SUSPECT', clickable: canCorrect(r) }"
-            :title="lockedRow(r) && canEdit ? '此批次已歸檔，需先解鎖才能校正時間' : canCorrect(r) ? '校正時間' : undefined"
-            :role="canCorrect(r) ? 'button' : undefined"
-            :tabindex="canCorrect(r) ? 0 : undefined"
-            @click="correct(r, $event)"
-            @keydown.enter.self="correct(r, $event)"
-            @keydown.space.prevent.self="correct(r, $event)"
+            :class="{ suspect: r.timeStatus === 'SUSPECT' }"
+            :title="lockedRow(r) && canEdit ? '此批次已歸檔，需先解鎖才能校正時間' : undefined"
           )
             WhenStamp.-mt-3(:at="r.takenAt" :tz="tz")
-              span.badge.absolute(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
-              span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
-            //- the time is a button (click, Enter or Space): say so where it is
-            .fix(v-if="canCorrect(r)" :class="{ on: r.timeStatus === 'SUSPECT' }" aria-hidden="true") 校正時間 ›
+              template(#date)
+                span.badge.absolute(v-if="r.timeStatus === 'SUSPECT'" :class="r.timeStatus" :title="issueText(r) || undefined") {{ STATUS_LABEL.SUSPECT }}
+                span.badge.absolute(v-else-if="r.timeStatus === 'CORRECTED'" :class="r.timeStatus") {{ STATUS_LABEL.CORRECTED }}
+              template(#time)
+                //- only this link opens the correction form (a real button: Enter and Space work, and it can be tabbed to)
+                button.fix(v-if="canCorrect(r)" type="button" @click="correct(r, $event)") 校正時間 ›
             details.more(v-if="compact" @click.stop)
               summary 詳細資料
               dl
@@ -282,13 +279,6 @@ tbody tr.selected td {
 tbody tr:not(.active):hover td {
   background: color-mix(in srgb, var(--corrected-bg) 55%, var(--surface));
 }
-tbody tr td.when.clickable {
-  cursor: pointer;
-}
-tbody tr:not(.active) td.when.clickable:hover,
-tbody tr.active td.when.clickable:hover {
-  background: var(--corrected-bg);
-}
 .thumbcol {
   width: 128px;
   padding-right: 4px;
@@ -383,7 +373,7 @@ td.thumbcol:hover .play,
 }
 
 .when .badge {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 0.75rem;
 }
 .when.suspect {
@@ -458,14 +448,22 @@ table.compact .detail {
   display: none;
 }
 .fix {
-  margin-top: 2px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 1px);
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 4px;
   font-size: 0.75rem;
   color: var(--accent);
   opacity: 0;
 }
-.fix.on,
-td.when:hover .fix,
-td.when:focus-visible .fix {
+.fix:hover,
+.fix:focus-visible,
+td.when:hover .fix {
   opacity: 1;
 }
 @media (hover: none) {
