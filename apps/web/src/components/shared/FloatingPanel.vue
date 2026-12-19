@@ -18,7 +18,7 @@ const props = withDefaults(
     /** At or below this window width the panel becomes a dialog. */
     breakpoint?: number;
   }>(),
-  { maxWidth: 380, breakpoint: 640 },
+  { maxWidth: 380, breakpoint: 1024 },
 );
 const emit = defineEmits<{ close: [] }>();
 
