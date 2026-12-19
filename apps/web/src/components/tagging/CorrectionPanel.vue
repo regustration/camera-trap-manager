@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type CorrectionInput, type CorrectionRow, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
 import { usePopover } from "@/lib/popover";
-import { STATUS_LABEL, formatInstant, formatOffset, formatWall, parseIssues, wallFromInput } from "@/lib/format";
+import { STATUS_LABEL, formatInstant, formatOffset, formatWall, issueDetails, parseIssues, wallFromInput } from "@/lib/format";
 
 const props = defineProps<{
   anchor: MediaRow;
@@ -24,13 +24,8 @@ const { panelEl, pos } = usePopover({ anchorEl: () => props.anchorEl, maxWidth: 
 
 // ---- why the time is flagged: shown first, so a person knows what they are fixing (or what was fixed, and why)
 const issues = computed(() => parseIssues(props.anchor.timeNote));
-/** The detail text the API stored with each issue ("CODE: message; CODE: message"). */
-const issueDetails = computed(() =>
-  (props.anchor.timeNote ?? "")
-    .split("; ")
-    .map((x) => x.replace(/^[A-Z_]+: /, "").trim())
-    .filter(Boolean),
-);
+/** The detail of each issue, in Chinese and in the deployment's time zone. */
+const issueDetailTexts = computed(() => issueDetails(props.anchor.timeNote, props.tz));
 /** Live corrections that reach this file: its batch, and its camera time inside the range. */
 const appliedCorrections = computed(() => {
   const raw = Date.parse(props.anchor.cameraTimeRaw);
@@ -133,7 +128,7 @@ async function apply() {
           ul(v-if="issues.length")
             li(v-for="(i, n) in issues" :key="i.code")
               | {{ i.label }}{{ i.warning ? "（提醒）" : "" }}
-              span.muted(v-if="issueDetails[n]") 　{{ issueDetails[n] }}
+              span.muted(v-if="issueDetailTexts[n]") 　{{ issueDetailTexts[n] }}
           p(v-else) 系統判斷這個時間看起來不對（沒有留下詳細說明）。
         template(v-else)
           p(v-if="!appliedCorrections.length") 這個檔案的時間已經校正過（找不到對應的校正紀錄）。

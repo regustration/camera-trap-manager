@@ -114,6 +114,44 @@ export function parseIssues(note: string | null): Array<{ code: string; label: s
   }));
 }
 
+/** An instant for reading: in the given zone, without the seconds when they are zero ("2026-09-30 12:00"). */
+function readableInstant(iso: string, tz: string): string {
+  return formatInstant(iso, tz).replace(/:00$/, "");
+}
+
+/**
+ * The detail of each issue in the stored note, in the same order as parseIssues, in Chinese and with its times in the
+ * deployment's zone (the API stores English text with UTC instants). "" when the label says it all.
+ */
+export function issueDetails(note: string | null, tz: string): string[] {
+  if (!note) return [];
+  const iso = "\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z";
+  return note
+    .split("; ")
+    .filter((x) => /^[A-Z_]+: /.test(x))
+    .map((part) => {
+      const code = part.slice(0, part.indexOf(":"));
+      const text = part.slice(code.length + 2).trim();
+      const at = text.match(new RegExp(iso))?.[0];
+      switch (code) {
+        case "FUTURE":
+          return at ? `這個時間（${readableInstant(at, tz)}）比現在晚超過一天` : "";
+        case "BEFORE_DEPLOYMENT":
+          return at ? `布設開始於 ${readableInstant(at, tz)}` : "";
+        case "AFTER_DEPLOYMENT":
+          return at ? `布設結束於 ${readableInstant(at, tz)}` : "";
+        case "SOURCE_MISMATCH":
+          return "影片內的時間和檔案修改時間差距很大（複製或上傳時，修改時間可能已遺失）";
+        case "FILENAME_DATE_MISMATCH":
+          return "檔名裡的月日和記錄的日期不同";
+        case "BATCH_OUTLIER":
+          return "";
+        default:
+          return text;
+      }
+    });
+}
+
 export const STATUS_LABEL: Record<string, string> = { OK: "正常", SUSPECT: "可疑", CORRECTED: "已校正" };
 
 export const OBS_TYPE_LABEL: Record<string, string> = {

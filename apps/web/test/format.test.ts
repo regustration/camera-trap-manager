@@ -14,6 +14,7 @@ import {
   formatInstantRange,
   formatOffset,
   formatWall,
+  issueDetails,
   parseIssues,
   summarizeObservations,
   wallFromInput,
@@ -116,6 +117,14 @@ describe("format", () => {
       { code: "SOURCE_MISMATCH", label: "檔案修改時間不一致", warning: true },
     ]);
     expect(parseIssues(null)).toEqual([]);
+  });
+
+  it("issueDetails words each issue in Chinese with its times in the deployment zone", () => {
+    const note =
+      "AFTER_DEPLOYMENT: After deployment end 2026-09-30T04:00:00.000Z; BATCH_OUTLIER: Far from the rest of the batch; FILENAME_DATE_MISMATCH: MMDD in filename differs from recorded date";
+    expect(issueDetails(note, "Asia/Taipei")).toEqual(["布設結束於 2026-09-30 12:00", "", "檔名裡的月日和記錄的日期不同"]);
+    expect(issueDetails("FUTURE: Time 2030-01-01T10:30:15.000Z is in the future", "UTC")[0]).toBe("這個時間（2030-01-01 10:30:15）比現在晚超過一天");
+    expect(issueDetails(null, "UTC")).toEqual([]);
   });
 });
 
