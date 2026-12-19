@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // Heatmap: when each species is active (rows = species, columns = local hour). Colour is scaled per species so a
 // rare species' pattern stays readable next to a common one (the same chart the report has).
-// The cells carry no numbers: point at one to read its count (mouse, or a tap on a touch screen).
-import { computed, ref, shallowRef } from "vue";
+// The cells carry no numbers: point at one to read its count (mouse), or tap it (touch screen: the tip stays until a
+// tap elsewhere, because a finger leaves the cell the moment it lifts).
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { ProjectStats } from "@/api";
 import { type HeatmapCell, type HeatmapRow, heatmapRows, hourLabel, hourRange } from "@/lib/analysis/charts";
+import { floatNextTo } from "@/lib/floating";
 
 const props = defineProps<{ species: ProjectStats["species"]; limit?: number }>();
 
@@ -39,23 +41,56 @@ const selectTop = () => (chosenKeys.value = null);
 interface Hover {
   row: HeatmapRow;
   cell: HeatmapCell;
-  x: number;
-  y: number;
+  /** The cell's element: the tip is placed on it. */
+  el: HTMLElement;
 }
 // shallow: the rows and cells are compared by identity to highlight the one under the pointer.
 const hover = shallowRef<Hover | null>(null);
 // An empty cell has nothing to tell: no tooltip, no outline.
+const show = (el: HTMLElement, row: HeatmapRow, cell: HeatmapCell) => (hover.value = cell.count > 0 ? { row, cell, el } : null);
+let lastPointer = "mouse";
+/** A mouse (or pen) shows the tip while it is over the cell. A finger is handled by tap(): it is "over" a cell only while down. */
 function point(e: PointerEvent, row: HeatmapRow, cell: HeatmapCell) {
-  hover.value = cell.count > 0 ? { row, cell, x: e.clientX, y: e.clientY } : null;
+  if (e.pointerType !== "touch") show(e.currentTarget as HTMLElement, row, cell);
+}
+function leave(e: PointerEvent) {
+  if (e.pointerType !== "touch") hover.value = null;
+}
+/** A tap on a cell shows its tip and keeps it; tapping the same cell again hides it. */
+function tap(e: MouseEvent, row: HeatmapRow, cell: HeatmapCell) {
+  if (lastPointer !== "touch") return;
+  if (hover.value?.cell === cell) hover.value = null;
+  else show(e.currentTarget as HTMLElement, row, cell);
 }
 const percent = (share: number) => (share > 0 && share < 0.01 ? "<1" : String(Math.round(share * 100)));
-// Keep the tooltip inside the window: flip to the left of / above the pointer near the right and bottom edges.
-const tipStyle = computed(() => {
-  const h = hover.value;
-  if (!h) return undefined;
-  const flipX = h.x > window.innerWidth - 230;
-  const flipY = h.y > window.innerHeight - 90;
-  return { left: `${h.x}px`, top: `${h.y}px`, transform: `translate(${flipX ? "calc(-100% - 14px)" : "14px"}, ${flipY ? "calc(-100% - 14px)" : "14px"})` };
+
+// ---- the tip is placed on the cell (Floating UI): above it, below it near the top edge, kept inside the window
+const tipEl = ref<HTMLElement | null>(null);
+let stopFloat: (() => void) | null = null;
+watch(
+  () => [tipEl.value, hover.value?.el] as const,
+  ([tip, cell]) => {
+    stopFloat?.();
+    stopFloat = tip && cell ? floatNextTo(cell, tip, { placement: "top", padding: 8, onHidden: () => (hover.value = null) }) : null;
+  },
+  { flush: "post" },
+);
+// a tap anywhere but on a cell, or Esc, hides a tip that a tap left in place
+function onOutside(e: PointerEvent) {
+  lastPointer = e.pointerType;
+  if (hover.value && e.pointerType === "touch" && !(e.target as HTMLElement).closest(".cell")) hover.value = null;
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape") hover.value = null;
+}
+onMounted(() => {
+  document.addEventListener("pointerdown", onOutside, true);
+  document.addEventListener("keydown", onKey);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onOutside, true);
+  document.removeEventListener("keydown", onKey);
+  stopFloat?.();
 });
 </script>
 
@@ -63,7 +98,7 @@ const tipStyle = computed(() => {
   figure.chart
     figcaption
       strong 各物種出沒時段
-      span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）；把滑鼠移到格子上可看次數
+      span.muted.small 顏色越深，代表該物種越常在該時段出現（各物種以自己的最大值為準）；把滑鼠移到格子上（觸控螢幕點一下格子）可看次數
     p.none.muted(v-if="!options.length") 這個條件下還沒有已標記的動物紀錄。
     template(v-else)
       .picker(role="group" aria-label="選擇要顯示的物種")
@@ -79,7 +114,7 @@ const tipStyle = computed(() => {
             span.alien-tag(v-if="s.alien") 外來種
     p.none.muted(v-if="options.length && !rows.length") 請至少選一個物種。
     .scroll(v-else-if="rows.length")
-      .heatmap__grid(@pointerleave="hover = null")
+      .heatmap__grid(@pointerleave="leave")
         .corner 時刻（當地時間，時）
         //- Labels sit on the cell edges: "03" is the moment 03:00 starts, so the cell right of it is 03:00-04:00.
         .hour(v-for="h in 24" :key="h")
@@ -99,10 +134,11 @@ const tipStyle = computed(() => {
             :style="c.count ? { background: `color-mix(in srgb, var(--chart) ${Math.round(12 + c.t * 88)}%, transparent)` } : undefined"
             @pointerenter="point($event, r, c)"
             @pointermove="point($event, r, c)"
+            @click="tap($event, r, c)"
           )
           .totalv {{ r.total.toLocaleString("en-US") }} 次
     Teleport(to="body")
-      .heat-tip(v-if="hover" :style="tipStyle" role="status")
+      .heat-tip(v-if="hover" ref="tipEl" role="status")
         strong {{ hover.row.name }}
         span.when {{ hourRange(hover.cell.hour) }}
         span {{ hover.cell.count }} 次獨立偵測（佔該物種的 {{ percent(hover.cell.share) }}%）
@@ -274,6 +310,8 @@ figcaption {
 /* Teleported to <body>, so it cannot be scoped. */
 .heat-tip {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: var(--z-overlay);
   pointer-events: none;
   display: flex;
