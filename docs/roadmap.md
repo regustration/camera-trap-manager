@@ -192,7 +192,7 @@ scripts/          資料庫備份、驗證、還原（db-backup.ts）
 - **服務**：`docker compose up -d`（PostgreSQL 17，只綁 `127.0.0.1:5432`）；`pnpm dev:api`（3000）、`pnpm dev:web`（5173）、`pnpm worker`（要常駐才會掃描收件匣）。
 - **環境**：Node 24、pnpm；ffmpeg／ffprobe 在 PATH；沒有 Python、沒有 NVIDIA GPU。
 - **檔案位置**：`STORAGE_DIR`、`INBOX_DIR` 在 pCloud Drive（`P:`），`PCLOUD_CACHE_DIR=D:\.pcloud`。雲端同步不等於備份，誤刪或損毀會跟著同步。
-- **資料庫 migration**：24 個，最新是 `drop_report_legacy_columns`。
+- **資料庫 migration**：只有一個基準（`20261221120000_init`）；2026-12-21 把先前的 24 個合併，因為當時沒有部署在其他環境。之後的變更照常用 `pnpm db:migrate` 新增。
 - 版本庫只備份程式碼；資料庫與影片不在裡面。
 
 ---
