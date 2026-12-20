@@ -543,17 +543,9 @@ model InboxScan {
   warnings   Json // string[]
 }
 
-enum ReportStatus {
-  DRAFT
-  PUBLISHING
-  PUBLISHED
-  FAILED
-}
-
 // A report made on this machine (see docs/deployment-plan.md §3.3): stats snapshot + editable text + featured media,
 // then published as a report website (public* fields below). Originals are shared through pCloud public links, one per
-// ReportItem. status, error, publishedAt, notionPageId, notionUrl and ReportItem.notionUploadId are left over from the
-// removed Notion publish: nothing reads or writes them any more (kept so the old Notion page addresses are not lost).
+// ReportItem.
 model Report {
   id           String       @id @default(uuid(7)) @db.Uuid
   projectId    String       @db.Uuid
@@ -566,13 +558,8 @@ model Report {
   chartKeys    String[]     @default(["overview", "species", "monthly", "hourly", "speciesTable"])
   // Abundance index shown in the report: "RAI" (per 100 camera-days) or "OI" (per 1000 camera-hours).
   metric       String       @default("RAI")
-  status       ReportStatus @default(DRAFT)
-  error        String?
-  notionPageId String?
-  notionUrl    String?
   // The report website (docs/report-viewer-design.md): custom markdown (null = made from bodyText), and what readers get.
   bodyMd            String?
-  anonymizeSites    Boolean   @default(false) // legacy: the "hide site names" option was removed, always false
   // Public address token (128 bits, base64url). Not derived from id. Null = not published on the report website.
   publicToken       String?   @unique
   publicRev         Int       @default(0)
@@ -584,7 +571,6 @@ model Report {
   createdById  String?      @db.Uuid
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @default(now()) @updatedAt
-  publishedAt  DateTime?
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   items        ReportItem[]
 
@@ -600,7 +586,6 @@ model ReportItem {
   // Filled while publishing; each step is skipped when its value is already there (a retry resumes).
   shareUrl       String?
   pcloudLinkId   BigInt?
-  notionUploadId String?
   report         Report  @relation(fields: [reportId], references: [id], onDelete: Cascade)
   media          Media   @relation(fields: [mediaId], references: [id])
 
