@@ -85,7 +85,7 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
 
 ### 3.3 報告
 
-> **2026-12-20 修訂：「製作報告」改發佈成報告網站，Notion 已移除。** 內容是自訂 markdown，讀者開的是放在 pCloud Public Folder 的靜態 viewer，資料由公開平台的 `/public/reports/:token` 提供（只讀、不能列舉，發佈時凍結內容，可撤下或換網址）。精選原始檔仍用 **pCloud 公開連結**下載。路由只在本機註冊（`PUBLIC_MODE` 下不存在），程式在 `apps/api/src/routes-report.ts`、`routes-report-viewer.ts`、`routes-public-report.ts`、`packages/core/src/report*.ts`、`packages/report-view`、`apps/report-viewer`。設計與驗證記錄見 [report-viewer-design.md](report-viewer-design.md)。2026-12-10 至 12-20 間曾用 Notion 頁面當分享載體，該流程已拆除（資料庫的 notion 欄位保留但不再使用）。
+> **2026-12-20 修訂：「製作報告」改發佈成報告網站，Notion 已移除。** 內容是自訂 markdown，讀者開的是放在 pCloud Public Folder 的靜態 viewer，資料由公開平台的 `/public/reports/:token` 提供（只讀、不能列舉，發佈時凍結內容，可撤下或換網址）。精選原始檔仍用 **pCloud 公開連結**下載。路由只在本機註冊（`PUBLIC_MODE` 下不存在），程式在 `apps/api/src/routes-report.ts`、`routes-report-viewer.ts`、`routes-public-report.ts`、`packages/core/src/report*.ts`、`packages/report-view`、`apps/report-viewer`。設計與驗證記錄見 [report-viewer-design.md](report-viewer-design.md)。2026-12-10 至 12-20 間曾用 Notion 頁面當分享載體，該流程已拆除（資料庫的 notion 欄位已於 2026-12-21 移除）。
 
 ```
 編輯者（專案編輯者以上，只在本機）選專案／期間／每物種精選數

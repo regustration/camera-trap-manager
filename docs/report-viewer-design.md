@@ -80,7 +80,7 @@ interface ReportPayload {
 }
 ```
 
-`PublicStats` 取自 `Report.snapshot`（`ProjectStats`），**排除**點位座標、相機序號、檔案路徑、使用者資料。理由：瀕危物種位置不能因為連結外流而公開。白名單寫在 `packages/core`，單元測試保證「快照含座標 → payload 序列化後不得出現」。圖表只用到 `cameraName` 與 `locationName`，所以點位只保留這兩個名稱，`id` 改成報告內序號（`d1`、`d2`…），座標一律 `null`，時區不輸出。報告設定有「匿名點位」選項（`anonymizeSites`）：開啟時名稱改成「點位 A、B、C…」，用於地名本身就敏感的報告。
+`PublicStats` 取自 `Report.snapshot`（`ProjectStats`），**排除**點位座標、相機序號、檔案路徑、使用者資料。理由：瀕危物種位置不能因為連結外流而公開。白名單寫在 `packages/core`，單元測試保證「快照含座標 → payload 序列化後不得出現」。圖表只用到 `cameraName` 與 `locationName`，所以點位只保留這兩個名稱，`id` 改成報告內序號（`d1`、`d2`…），座標一律 `null`，時區不輸出。曾做過「匿名點位」選項，因為不直觀，已移除。
 
 **發佈即凍結**：發佈時把 payload 存進 `Report.publicPayload`（Json），公開端點只讀這份，不即時組裝。編輯草稿不影響公開頁，按「發佈更新」才 `rev + 1` 並覆蓋。
 
@@ -128,7 +128,7 @@ interface ReportPayload {
 換網址：POST /api/reports/:id/viewer/rotate → 舊網址立即失效
 ```
 
-- Notion 發佈已移除（2026-12-20）；報告是否公開只看 `publicToken`／`publicRev`。`status`、`error`、`publishedAt`、`notionPageId`、`notionUrl`、`ReportItem.notionUploadId` 欄位保留但不再讀寫。
+- Notion 發佈已移除（2026-12-20）；報告是否公開只看 `publicToken`／`publicRev`。舊的 `status`、`error`、`publishedAt`、`notionPageId`、`notionUrl`、`anonymizeSites`、`ReportItem.notionUploadId` 欄位與 `ReportStatus` 已於 2026-12-21 以 migration 移除。
 - 本機的編輯路由維持「只在本機」（`PUBLIC_MODE` 下不存在）。
 - 資料庫新增（migration `20261220120000_report_viewer`，全部可為空或有預設值，向後相容）：`bodyMd`、`anonymizeSites`、`publicToken`（唯一）、`publicRev`、`publicPayload`、`publicMediaIds`（縮圖路由用，與 payload 的 items 同序）、`publicPublishedAt`。token 不可由 `Report.id` 推得（id 是 UUIDv7，含時間）。
 
