@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { ReportSummary, ReportStatus } from "@/api";
-import { canDelete, day, period, statusLabels } from "./reportDisplay";
+import type { ReportSummary } from "@/api";
+import { canDelete, day, period } from "./reportDisplay";
 
 const props = defineProps<{ reports: ReportSummary[]; isAdmin: boolean; busy: boolean }>();
 const emit = defineEmits<{ open: [id: string]; create: []; remove: [report: ReportSummary] }>();
-const filter = ref<ReportStatus | "all">("all");
+type Filter = "all" | "draft" | "published";
+const filter = ref<Filter>("all");
 const query = ref("");
-const recent = computed(() => props.reports.find((r) => r.status === "DRAFT"));
+const recent = computed(() => props.reports.find((r) => !r.published));
 const matches = computed(() => props.reports.filter((r) => r.title.toLowerCase().includes(query.value.trim().toLowerCase())));
-const filters = computed(() => [
-  { key: "all" as const, label: "全部", count: matches.value.length },
-  ...(["DRAFT", "PUBLISHED", "PUBLISHING", "FAILED"] as const).map((key) => ({
-    key, label: statusLabels[key], count: matches.value.filter((r) => r.status === key).length,
-  })).filter((f) => f.count || f.key === filter.value || f.key === "DRAFT" || f.key === "PUBLISHED"),
+const filters = computed<Array<{ key: Filter; label: string; count: number }>>(() => [
+  { key: "all", label: "全部", count: matches.value.length },
+  { key: "draft", label: "草稿", count: matches.value.filter((r) => !r.published).length },
+  { key: "published", label: "已發佈", count: matches.value.filter((r) => r.published).length },
 ]);
-const visible = computed(() => matches.value.filter((r) => filter.value === "all" || r.status === filter.value));
+const visible = computed(() => matches.value.filter((r) => filter.value === "all" || (filter.value === "published") === r.published));
 </script>
 
 <template lang="pug">
@@ -57,13 +57,10 @@ const visible = computed(() => matches.value.filter((r) => filter.value === "all
               button.report-title(:disabled="busy" @click="emit('open', r.id)") {{ r.title }}
               span.muted {{ period(r) }}
           div(role="cell")
-            span.badge(:class="r.status") {{ statusLabels[r.status] }}
+            span.badge(:class="r.published ? 'PUBLISHED' : 'DRAFT'") {{ r.published ? "已發佈" : "草稿" }}
           time.muted(role="cell" :datetime="r.createdAt") {{ day(r.createdAt) }}
           .report-ops(role="cell")
-            button.link(:disabled="busy" @click="emit('open', r.id)") {{ r.status === "DRAFT" || r.status === "FAILED" ? "編輯" : "檢視" }} ↗
-            a(v-if="r.notionUrl" :href="r.notionUrl" aria-label="開啟 Notion 頁面" title="開啟 Notion 頁面" target="_blank" rel="noopener noreferrer")
-              svg(width="18" height="18" viewBox="0 0 24 24" aria-hidden="true")
-                path(d="M10 4H4v16h16v-6M14 3h7v7m0-7L10 14")
+            button.link(:disabled="busy" @click="emit('open', r.id)") 編輯 ↗
             button.trash-btn(v-if="canDelete(r, isAdmin)" :aria-label="'刪除「' + r.title + '」'" title="刪除" :disabled="busy" @click="emit('remove', r)")
               svg(width="17" height="17" viewBox="0 0 24 24" aria-hidden="true")
                 path(d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7")

@@ -1,5 +1,4 @@
 import { LocalStorage } from "@ctm/core";
-import { NotionPublisher, type NotionRequest } from "@ctm/services";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +15,6 @@ describe.skipIf(!up)("report", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let w: Awaited<ReturnType<typeof makeWorld>>;
   let c: Record<"admin" | "editor" | "outsider", string>;
-  let notionCalls: NotionRequest[];
   let linkCalls: string[];
   let failLinkFor: string | null;
   let revokeCalls: number[];
@@ -24,16 +22,6 @@ describe.skipIf(!up)("report", () => {
   let sp: { deer: string; boar: string };
   const media: Record<string, string> = {};
 
-  const fakeNotion = () =>
-    new NotionPublisher(
-      async (req) => {
-        notionCalls.push(req);
-        if (req.path === "/v1/file_uploads") return { id: `up-${notionCalls.length}` };
-        if (req.path === "/v1/pages") return { id: "page-1", url: "https://notion.so/page-1" };
-        return {};
-      },
-      { token: "t", parentPageId: "p" },
-    );
   const fakeShare: ShareProvider = {
     async link(m) {
       linkCalls.push(m.id);
@@ -60,12 +48,11 @@ describe.skipIf(!up)("report", () => {
   beforeEach(async () => {
     await truncateAll(prisma);
     w = await makeWorld(prisma);
-    notionCalls = [];
     linkCalls = [];
     failLinkFor = null;
     revokeCalls = [];
     failRevoke = false;
-    app = await build({ notion: fakeNotion(), share: fakeShare });
+    app = await build({ share: fakeShare });
     c = { admin: await login(app, "admin@example.com"), editor: await login(app, "editor@example.com"), outsider: await login(app, "outsider@example.com") };
     const deer = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山羌" } });
     const boar = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山豬" } });
@@ -104,7 +91,7 @@ describe.skipIf(!up)("report", () => {
   it("drafts the best 3 rated files per species and skips unrated ones", async () => {
     const id = await draft();
     const r = (await get(id)).json();
-    expect(r.status).toBe("DRAFT");
+    expect(r.published).toBe(false);
     expect(r.items.map((i: { filename: string }) => i.filename).sort()).toEqual(["b1.mov", "d3.mov", "d4.mov", "d5.mov"]);
     expect(r.bodyText).toContain("Project A");
     expect(r.charts).toHaveLength(8);
@@ -139,7 +126,7 @@ describe.skipIf(!up)("report", () => {
     expect(row).not.toHaveProperty("snapshot");
   });
 
-  it("previews unselected charts on a draft and only includes saved choices in the published report", async () => {
+  it("previews unselected charts on a draft and only includes saved choices in the report", async () => {
     const created = await post(`/api/projects/${w.projectA.id}/reports`, c.editor, { charts: [] });
     expect(created.statusCode).toBe(201);
     const id = created.json().id as string;
@@ -155,10 +142,10 @@ describe.skipIf(!up)("report", () => {
     expect(patch.json().chartKeys).toEqual(["monthly"]);
     const included = (await get(id)).json();
     expect(included.charts).toEqual(excluded.charts.filter((chart: { key: string }) => chart.key === "monthly"));
-    expect((await post(`${url}/publish`, c.admin)).statusCode).toBe(200);
-    expect((await browse()).json()).toMatchObject({ chartKeys: ["monthly"], charts: included.charts, speciesTable: [] });
-    // Three thumbnails and one chart; none of the unselected preview charts are uploaded.
-    expect(notionCalls.filter((call) => call.path === "/v1/file_uploads")).toHaveLength(4);
+    expect((await post(`${url}/viewer/publish`, c.admin)).statusCode).toBe(200);
+    expect((await browse()).json()).toMatchObject({ chartKeys: ["monthly"], charts: excluded.charts });
+    // The saved choice, not the preview, decides what the report website contains.
+    expect((await get(id)).json()).toMatchObject({ chartKeys: ["monthly"], charts: included.charts, speciesTable: [] });
   });
 
   it("uses OI and its own independence gap when asked, and the metric can be changed later", async () => {
@@ -271,50 +258,43 @@ describe.skipIf(!up)("report", () => {
     expect(items.map((i) => [i.mediaId, i.speciesName])).toEqual([[human, "其他"], [media.d2, "山羌"]]);
   });
 
-  it("publishes: links the originals, uploads thumbnails and charts, creates the Notion page", async () => {
+  it("publishes: links the originals and freezes the report on the website; the draft stays editable", async () => {
     const id = await draft();
-    const res = await post(`/api/reports/${id}/publish`, c.admin);
+    const res = await post(`/api/reports/${id}/viewer/publish`, c.admin);
     expect(res.statusCode).toBe(200);
-    expect(res.json().notionUrl).toBe("https://notion.so/page-1");
     expect(linkCalls).toHaveLength(4);
     const r = (await get(id)).json();
-    expect(r.status).toBe("PUBLISHED");
-    expect(r.editable).toBe(false);
-    const page = notionCalls.find((x) => x.path === "/v1/pages")!;
-    const json = JSON.stringify(page.json);
-    expect(json).toContain(`https://u.pcloud.link/${media.d5}`);
-    // 8 charts + 3 thumbnails (d3 has none)
-    expect(notionCalls.filter((x) => x.path === "/v1/file_uploads")).toHaveLength(11);
-    expect(await prisma.auditLog.count({ where: { action: "report.publish" } })).toBe(1);
-    // Published reports are frozen and cannot be published twice.
-    expect((await post(`/api/reports/${id}/publish`, c.admin)).statusCode).toBe(409);
+    expect(r.published).toBe(true);
+    const patch = await app.inject({ method: "PATCH", url: `/api/reports/${id}`, headers: { cookie: c.editor }, payload: { title: "改過的標題" } });
+    expect(patch.statusCode).toBe(200);
+    expect(await prisma.auditLog.count({ where: { action: "report.viewer.publish" } })).toBe(1);
   });
 
-  it("marks a failed publish and resumes without relinking finished files", async () => {
+  it("a failed publish leaves the report unpublished and resumes without relinking finished files", async () => {
     const id = await draft();
     const first = (await get(id)).json().items[0].mediaId as string;
     const order = (await prisma.reportItem.findMany({ where: { reportId: id }, orderBy: { sortOrder: "asc" } })).map((i) => i.mediaId);
     failLinkFor = order[2]!;
-    const bad = await post(`/api/reports/${id}/publish`, c.admin);
+    const bad = await post(`/api/reports/${id}/viewer/publish`, c.admin);
     expect(bad.statusCode).toBe(502);
-    expect((await get(id)).json().status).toBe("FAILED");
+    expect((await get(id)).json().published).toBe(false);
     expect(first).toBe(order[0]);
     failLinkFor = null;
     linkCalls = [];
-    const ok = await post(`/api/reports/${id}/publish`, c.admin);
+    const ok = await post(`/api/reports/${id}/viewer/publish`, c.admin);
     expect(ok.statusCode).toBe(200);
     expect(linkCalls).toHaveLength(2); // only the two that had no link yet
   });
 
   it("needs ADMIN to publish, hides the project from outsiders, and answers 503 when not configured", async () => {
     const id = await draft();
-    expect((await post(`/api/reports/${id}/publish`, c.editor)).statusCode).toBe(403);
+    expect((await post(`/api/reports/${id}/viewer/publish`, c.editor)).statusCode).toBe(403);
     expect((await get(id, c.outsider)).statusCode).toBe(404);
-    const bare = await build({ notion: null, share: null });
+    const bare = await build({ share: null });
     const cookie = await login(bare, "admin@example.com");
-    const res = await bare.inject({ method: "POST", url: `/api/reports/${id}/publish`, headers: { cookie } });
+    const res = await bare.inject({ method: "POST", url: `/api/reports/${id}/viewer/publish`, headers: { cookie } });
     expect(res.statusCode).toBe(503);
-    expect((await prisma.report.findUniqueOrThrow({ where: { id } })).status).toBe("DRAFT");
+    expect((await get(id)).json().published).toBe(false);
   });
 
   it("is local only: 403 from another address, no routes at all without report deps", async () => {
@@ -334,54 +314,50 @@ describe.skipIf(!up)("report", () => {
     expect(await prisma.reportItem.count({ where: { reportId: id } })).toBe(0);
     expect((await get(id)).statusCode).toBe(404);
     expect(await prisma.auditLog.count({ where: { action: "report.delete", entityId: id } })).toBe(1);
-    expect(notionCalls.filter((r) => r.method === "PATCH")).toHaveLength(0);
   });
 
-  it("deleting a published report takes it back first: links revoked, Notion page trashed, ADMIN only", async () => {
+  it("deleting a published report takes it back first: links revoked, ADMIN only", async () => {
     const id = await draft();
-    await post(`/api/reports/${id}/publish`, c.admin);
+    await post(`/api/reports/${id}/viewer/publish`, c.admin);
     expect((await del(id, c.editor)).statusCode).toBe(403);
     expect(await prisma.report.count({ where: { id } })).toBe(1);
     expect((await del(id, c.admin)).statusCode).toBe(200);
     expect(revokeCalls).toHaveLength(4);
-    expect(notionCalls.find((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")?.json).toEqual({ in_trash: true });
     expect(await prisma.report.count({ where: { id } })).toBe(0);
   });
 
   it("keeps the report when taking it back fails, so the delete can be retried", async () => {
     const id = await draft();
-    await post(`/api/reports/${id}/publish`, c.admin);
+    await post(`/api/reports/${id}/viewer/publish`, c.admin);
     failRevoke = true;
     expect((await del(id, c.admin)).statusCode).toBe(502);
     expect(await prisma.report.count({ where: { id } })).toBe(1);
-    expect(notionCalls.some((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")).toBe(false);
     failRevoke = false;
     expect((await del(id, c.admin)).statusCode).toBe(200);
     expect(await prisma.report.count({ where: { id } })).toBe(0);
   });
 
-  it("deletes a failed publish that already shared files, revoking them (ADMIN only)", async () => {
+  it("deletes a report whose publish failed part-way after sharing files, revoking them (ADMIN only)", async () => {
     const id = await draft();
     const order = (await prisma.reportItem.findMany({ where: { reportId: id }, orderBy: { sortOrder: "asc" } })).map((i) => i.mediaId);
     failLinkFor = order[2]!;
-    await post(`/api/reports/${id}/publish`, c.admin);
-    expect((await prisma.report.findUniqueOrThrow({ where: { id } })).status).toBe("FAILED");
+    await post(`/api/reports/${id}/viewer/publish`, c.admin);
     expect((await del(id, c.editor)).statusCode).toBe(403);
     expect((await del(id, c.admin)).statusCode).toBe(200);
     expect(revokeCalls).toHaveLength(2);
     expect(await prisma.report.count({ where: { id } })).toBe(0);
   });
 
-  it("unshare revokes the links, trashes the Notion page and returns a draft that can be published again", async () => {
+  it("unpublish revokes the links and returns a draft that can be published again", async () => {
     const id = await draft();
-    await post(`/api/reports/${id}/publish`, c.admin);
-    const res = await post(`/api/reports/${id}/unshare`, c.admin);
-    expect(res.json()).toMatchObject({ revoked: 4, notionTrashed: true, status: "DRAFT" });
-    expect(notionCalls.find((r) => r.method === "PATCH" && r.path === "/v1/pages/page-1")?.json).toEqual({ in_trash: true });
-    expect(await prisma.reportItem.count({ where: { reportId: id, OR: [{ shareUrl: { not: null } }, { notionUploadId: { not: null } }] } })).toBe(0);
-    expect((await get(id)).json()).toMatchObject({ status: "DRAFT", editable: true, notionUrl: null });
+    await post(`/api/reports/${id}/viewer/publish`, c.admin);
+    const res = await post(`/api/reports/${id}/viewer/unpublish`, c.admin);
+    expect(res.statusCode).toBe(200);
+    expect(revokeCalls).toHaveLength(4);
+    expect(await prisma.reportItem.count({ where: { reportId: id, shareUrl: { not: null } } })).toBe(0);
+    expect((await get(id)).json()).toMatchObject({ published: false });
     linkCalls = [];
-    expect((await post(`/api/reports/${id}/publish`, c.admin)).statusCode).toBe(200);
+    expect((await post(`/api/reports/${id}/viewer/publish`, c.admin)).statusCode).toBe(200);
     expect(linkCalls).toHaveLength(4); // a new publish starts over
   });
 });

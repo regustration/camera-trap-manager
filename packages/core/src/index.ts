@@ -19,3 +19,5 @@ export * from "./jpeg.ts";
 export * from "./batch.ts";
 export * from "./report.ts";
 export * from "./report-charts.ts";
+export * from "./report-markdown.ts";
+export * from "./report-public.ts";

@@ -5,3 +5,4 @@ declare module "*.vue" {
   const component: DefineComponent<object, object, unknown>;
   export default component;
 }
+declare module "@ctm/report-view/report.css";

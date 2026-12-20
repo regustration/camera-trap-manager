@@ -26,6 +26,8 @@
     "db:restore": "node scripts/db-backup.ts restore",
     "cli": "pnpm --filter @ctm/api cli",
     "dev:worker": "pnpm --filter @ctm/worker dev",
-    "worker": "pnpm --filter @ctm/worker start"
+    "worker": "pnpm --filter @ctm/worker start",
+    "dev:viewer": "pnpm --filter @ctm/report-viewer dev",
+    "report:deploy-viewer": "node apps/report-viewer/scripts/deploy.mjs"
   }
 }

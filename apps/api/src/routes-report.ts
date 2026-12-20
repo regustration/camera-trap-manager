@@ -1,10 +1,9 @@
-// "製作報告": build a report on this machine, edit it, then publish it to Notion.
+// "製作報告": build a report on this machine, edit it, then publish it as a report website (routes-report-viewer.ts).
 //
 //   POST /api/projects/:id/reports   draft: stats snapshot + text + the best-rated media of each species
 //   GET/PATCH /api/reports/:id       read / edit title and text
 //   PUT /api/reports/:id/items       replace the featured media
-//   POST /api/reports/:id/publish    pCloud public links for the originals -> upload thumbnails and charts -> Notion page
-//   POST /api/reports/:id/unshare    take the publish back: revoke the pCloud links, trash the Notion page, back to DRAFT
+//   GET/PUT /api/reports/:id/viewer, POST .../viewer/publish|unpublish|rotate   the report website (see routes-report-viewer.ts)
 //   DELETE /api/reports/:id          delete a report (a published one is taken back first)
 //
 // Local only: these routes are not registered on a public server (PUBLIC_MODE), and every handler also refuses a
@@ -16,7 +15,6 @@ import {
   REPORT_CHART_KEYS,
   type FeaturedCandidate,
   type ProjectStats,
-  buildNotionBlocks,
   buildReportText,
   defaultReportTitle,
   pickFeatured,
@@ -24,19 +22,19 @@ import {
   speciesTableRows,
 } from "@ctm/core";
 import type { Prisma, PrismaClient } from "@ctm/db";
-import type { NotionPublisher } from "@ctm/services";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
 import { dayParam, dayStart, nextDay } from "./dates.ts";
 import { loadProjectStats } from "./routes-stats.ts";
+import { clearedPublication, registerReportViewerRoutes } from "./routes-report-viewer.ts";
 import type { ShareProvider } from "./services/report-share.ts";
 
 export interface ReportDeps {
-  /** null = Notion is not configured (NOTION_TOKEN / NOTION_PARENT_PAGE_ID): drafts work, publishing answers 503. */
-  notion: NotionPublisher | null;
   /** null = pCloud sharing is not configured (PCLOUD_ACCESS_TOKEN / PCLOUD_STORAGE_PATH). */
   share: ShareProvider | null;
+  /** Where the static report viewer is hosted (REPORT_VIEWER_URL); null = not set, the report website has no address to show. */
+  viewerUrl?: string | null;
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -73,7 +71,6 @@ const itemsBody = z.object({
   items: z.array(z.object({ mediaId: z.uuid(), speciesId: z.uuid().nullable() })).max(200),
 });
 
-const EDITABLE = ["DRAFT", "FAILED"];
 
 export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient, deps: ReportDeps) {
   /** Refuses anything not from this machine. Returns true when the request may go on. */
@@ -190,7 +187,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
   }
 
   const summaryFields = {
-    id: true, title: true, status: true, notionUrl: true, createdAt: true, publishedAt: true,
+    id: true, title: true, publicToken: true, createdAt: true,
     periodFrom: true, periodTo: true,
   } as const;
 
@@ -198,7 +195,11 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!local(req, reply)) return reply;
     if (!(await authorize(prisma, req, reply, req.params.id, "EDITOR"))) return reply;
     const reports = await prisma.report.findMany({ where: { projectId: req.params.id }, select: summaryFields, orderBy: { createdAt: "desc" }, take: 100 });
-    return { reports, notionReady: !!deps.notion, shareReady: !!deps.share, chartCatalog: REPORT_CHART_CATALOG };
+    return {
+      reports: reports.map(({ publicToken, ...r }) => ({ ...r, published: publicToken !== null })),
+      shareReady: !!deps.share,
+      chartCatalog: REPORT_CHART_CATALOG,
+    };
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/reports", async (req, reply) => {
@@ -238,8 +239,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     if (!(await authorize(prisma, req, reply, report?.projectId, "EDITOR"))) return reply;
     const stats = report!.snapshot as unknown as ReportSnapshot;
-    const editable = EDITABLE.includes(report!.status);
-    const renderedKeys = editable && req.query.includeUnselectedCharts === "1" ? REPORT_CHART_KEYS : report!.chartKeys;
+    const renderedKeys = req.query.includeUnselectedCharts === "1" ? REPORT_CHART_KEYS : report!.chartKeys;
     const lastRefresh = stats.snapshotAt ? null : await prisma.auditLog.findFirst({
       where: { entity: "Report", entityId: report!.id, action: "report.refresh" },
       orderBy: { createdAt: "desc" }, select: { createdAt: true },
@@ -247,18 +247,14 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return {
       id: report!.id,
       title: report!.title,
-      status: report!.status,
-      notionUrl: report!.notionUrl,
+      published: report!.publicToken !== null,
       createdAt: report!.createdAt,
-      publishedAt: report!.publishedAt,
       snapshotAt: stats.snapshotAt ?? lastRefresh?.createdAt ?? report!.createdAt,
       needsReview: stats.reviewedMetric !== report!.metric,
       projectId: report!.projectId,
       periodFrom: report!.periodFrom,
       periodTo: report!.periodTo,
       bodyText: report!.bodyText,
-      error: report!.error,
-      editable,
       summary: stats.summary,
       chartKeys: report!.chartKeys,
       metric: report!.metric,
@@ -267,7 +263,6 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       speciesTable: renderedKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
       chartCatalog: REPORT_CHART_CATALOG,
       items: await describeItems(report!),
-      notionReady: !!deps.notion,
       shareReady: !!deps.share,
     };
   });
@@ -345,7 +340,6 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
     if (!who) return reply;
-    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
     const parsed = patchBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "標題 1-200 字，內文最多 20000 字" });
     const { charts, metric, reviewed, ...rest } = parsed.data;
@@ -354,7 +348,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (reviewed) {
       data.snapshot = { ...(report!.snapshot as Prisma.JsonObject), reviewedMetric: metric ?? report!.metric };
     }
-    const result = await prisma.report.updateMany({ where: { id: report!.id, updatedAt: report!.updatedAt, status: report!.status }, data });
+    const result = await prisma.report.updateMany({ where: { id: report!.id, updatedAt: report!.updatedAt }, data });
     if (!result.count) return reply.code(409).send({ error: "changed", message: "報告已變更，請重新開啟後再試。" });
     return { ok: true, chartKeys };
   });
@@ -366,7 +360,6 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
     if (!who) return reply;
-    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再重算" });
     const parsed = z.object({ regenerateText: z.boolean().optional() }).safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "欄位不正確" });
     const old = report!.snapshot as unknown as ProjectStats;
@@ -390,18 +383,17 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
   });
 
   type LoadedReport = NonNullable<Awaited<ReturnType<typeof loadReport>>>;
-  /** Anything this report put outside the database: public pCloud links or a Notion page. */
-  const hasRemnants = (r: LoadedReport) => !!r.notionPageId || r.items.some((i) => i.pcloudLinkId !== null || !!i.shareUrl);
+  /** Anything this report put outside the database: public pCloud links or a website address. */
+  const hasRemnants = (r: LoadedReport) => !!r.publicToken || r.items.some((i) => i.pcloudLinkId !== null || !!i.shareUrl);
 
   /**
-   * Takes back everything a publish created: revokes the pCloud links, then moves the Notion page to the trash.
+   * Takes back everything a publish created: revokes the pCloud links and clears the website address.
    * Each finished step is recorded as it goes, so a failure leaves a state that can simply be retried.
    * On success the report is a clean draft again (nothing of the old publish is kept, so a new publish starts over).
    */
-  async function teardown(report: LoadedReport): Promise<{ ok: true; revoked: number; trashed: boolean } | { ok: false; status: number; message: string; revoked: number }> {
+  async function teardown(report: LoadedReport): Promise<{ ok: true; revoked: number } | { ok: false; status: number; message: string; revoked: number }> {
     const links = report.items.filter((i) => i.pcloudLinkId !== null);
     if (links.length && !deps.share) return { ok: false, status: 503, message: "尚未設定 pCloud 分享，無法撤銷連結", revoked: 0 };
-    if (report.notionPageId && !deps.notion) return { ok: false, status: 503, message: "尚未設定 Notion，無法刪除 Notion 頁面", revoked: 0 };
     let revoked = 0;
     const failed: string[] = [];
     for (const i of links) {
@@ -414,32 +406,22 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       }
     }
     if (failed.length) return { ok: false, status: 502, message: `已撤銷 ${revoked} 個連結，${failed.length} 個失敗（${failed[0]}），可再試一次`, revoked };
-    let trashed = false;
-    if (report.notionPageId) {
-      try {
-        await deps.notion!.trashPage(report.notionPageId);
-        trashed = true;
-      } catch (e) {
-        return { ok: false, status: 502, message: `連結已撤銷，但 Notion 頁面刪除失敗：${e instanceof Error ? e.message : String(e)}，可再試一次`, revoked };
-      }
-    }
     await prisma.$transaction([
-      prisma.reportItem.updateMany({ where: { reportId: report.id }, data: { shareUrl: null, pcloudLinkId: null, notionUploadId: null } }),
-      prisma.report.update({ where: { id: report.id }, data: { status: "DRAFT", error: null, notionPageId: null, notionUrl: null, publishedAt: null } }),
+      prisma.reportItem.updateMany({ where: { reportId: report.id }, data: { shareUrl: null, pcloudLinkId: null } }),
+      prisma.report.update({ where: { id: report.id }, data: clearedPublication }),
     ]);
-    return { ok: true, revoked, trashed };
+    return { ok: true, revoked };
   }
 
   /**
    * Deletes a report. A draft with nothing outside needs EDITOR; one that was published (or got part-way) is first
-   * taken back (links revoked, Notion page trashed) and needs ADMIN, like publishing does.
+   * taken back (links revoked, website address cleared) and needs ADMIN, like publishing does.
    */
   app.delete<{ Params: { id: string } }>("/api/reports/:id", async (req, reply) => {
     if (!local(req, reply)) return reply;
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
-    const who = await authorize(prisma, req, reply, report?.projectId, report && (report.status === "PUBLISHED" || hasRemnants(report)) ? "ADMIN" : "EDITOR");
+    const who = await authorize(prisma, req, reply, report?.projectId, report && hasRemnants(report) ? "ADMIN" : "EDITOR");
     if (!who) return reply;
-    if (report!.status === "PUBLISHING") return reply.code(409).send({ error: "not_deletable", message: "正在發佈中，請稍後再試" });
     const taken = hasRemnants(report!) ? await teardown(report!) : null;
     if (taken && !taken.ok) return reply.code(taken.status).send({ error: "teardown_failed", message: taken.message });
     await prisma.report.delete({ where: { id: report!.id } });
@@ -449,7 +431,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         action: "report.delete",
         entity: "Report",
         entityId: report!.id,
-        detail: { title: report!.title, status: report!.status, revoked: taken?.revoked ?? 0, notionTrashed: taken?.trashed ?? false },
+        detail: { title: report!.title, revoked: taken?.revoked ?? 0 },
       },
     });
     return { ok: true };
@@ -460,7 +442,6 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
     const who = await authorize(prisma, req, reply, report?.projectId, "EDITOR");
     if (!who) return reply;
-    if (!EDITABLE.includes(report!.status)) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈，不能再修改" });
     const parsed = itemsBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "精選清單格式不正確（最多 200 筆）" });
 
@@ -488,122 +469,5 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return { count: items.length };
   });
 
-  app.post<{ Params: { id: string } }>("/api/reports/:id/publish", async (req, reply) => {
-    if (!local(req, reply)) return reply;
-    const found = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
-    const who = await authorize(prisma, req, reply, found?.projectId, "ADMIN");
-    if (!who) return reply;
-    if (!deps.notion || !deps.share) {
-      return reply.code(503).send({
-        error: "not_configured",
-        message: "尚未設定發佈：需要 NOTION_TOKEN、NOTION_PARENT_PAGE_ID、PCLOUD_ACCESS_TOKEN 與 PCLOUD_STORAGE_PATH",
-      });
-    }
-    // Claim it: two clicks must not publish twice.
-    const claimed = await prisma.report.updateMany({ where: { id: found!.id, status: { in: ["DRAFT", "FAILED"] } }, data: { status: "PUBLISHING", error: null } });
-    if (claimed.count === 0) return reply.code(409).send({ error: "not_editable", message: "這份報告已發佈或正在發佈" });
-
-    const { notion, share } = deps;
-    try {
-      const report = (await loadReport(found!.id))!;
-      const stats = report.snapshot as unknown as ProjectStats;
-      const media = await prisma.media.findMany({
-        where: { id: { in: report.items.map((i) => i.mediaId) } },
-        select: { id: true, originalFilename: true, type: true, takenAt: true, rating: true, sizeBytes: true, pcloudFileId: true, pcloudPath: true, deletedAt: true },
-      });
-      const mediaOf = new Map(media.map((m) => [m.id, m]));
-      for (const i of report.items) {
-        if (!mediaOf.get(i.mediaId) || mediaOf.get(i.mediaId)!.deletedAt) throw new Error("精選清單中有已刪除的檔案，請先移除");
-      }
-
-      // 1. pCloud public links (resumes: items that already have one are skipped).
-      for (const i of report.items) {
-        if (i.shareUrl) continue;
-        const link = await share.link(mediaOf.get(i.mediaId)!);
-        await prisma.reportItem.update({ where: { id: i.id }, data: { shareUrl: link.url, pcloudLinkId: BigInt(link.linkId) } });
-        i.shareUrl = link.url;
-      }
-
-      // 2. Thumbnails and charts into Notion.
-      const thumbIds = new Map<string, string | null>();
-      for (const i of report.items) {
-        if (i.notionUploadId) {
-          thumbIds.set(i.id, i.notionUploadId);
-          continue;
-        }
-        const t = await prisma.mediaThumbnail.findUnique({ where: { mediaId: i.mediaId } });
-        if (!t) {
-          thumbIds.set(i.id, null);
-          continue;
-        }
-        const uploadId = await notion.uploadFile(`${i.mediaId}.jpg`, t.contentType, t.bytes);
-        await prisma.reportItem.update({ where: { id: i.id }, data: { notionUploadId: uploadId } });
-        thumbIds.set(i.id, uploadId);
-      }
-      const charts: Array<{ uploadId: string; caption: string }> = [];
-      for (const c of reportCharts(stats, report.chartKeys, report.metric as AbundanceMetric)) {
-        charts.push({ uploadId: await notion.uploadFile(`${c.key}.svg`, "image/svg+xml", new TextEncoder().encode(c.svg)), caption: c.caption });
-      }
-
-      // 3. The page.
-      const speciesRows = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true } });
-      const nameOf = new Map(speciesRows.map((s) => [s.id, s.commonName]));
-      const others = await otherMediaIds(report.items.map((i) => i.mediaId));
-      const blocks = buildNotionBlocks({
-        title: report.title,
-        bodyText: report.bodyText,
-        speciesTable: report.chartKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report.metric as AbundanceMetric) : [],
-        metric: report.metric as AbundanceMetric,
-        charts,
-        items: report.items.map((i) => {
-          const m = mediaOf.get(i.mediaId)!;
-          return {
-            speciesId: i.speciesId,
-            speciesName: speciesLabel(i.speciesId, nameOf, others.has(i.mediaId)),
-            filename: m.originalFilename,
-            type: m.type,
-            takenAt: m.takenAt,
-            rating: m.rating,
-            sizeBytes: Number(m.sizeBytes),
-            thumbUploadId: thumbIds.get(i.id) ?? null,
-            shareUrl: i.shareUrl,
-          };
-        }),
-      });
-      const page = await notion.createPage(report.title, blocks);
-      await prisma.report.update({
-        where: { id: report.id },
-        data: { status: "PUBLISHED", notionPageId: page.id, notionUrl: page.url, publishedAt: new Date(), error: null },
-      });
-      await prisma.auditLog.create({
-        data: { userId: who.userId, action: "report.publish", entity: "Report", entityId: report.id, detail: { items: report.items.length, notionPageId: page.id } },
-      });
-      return { status: "PUBLISHED", notionUrl: page.url };
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      await prisma.report.update({ where: { id: found!.id }, data: { status: "FAILED", error: message.slice(0, 500) } });
-      return reply.code(502).send({ error: "publish_failed", message: `發佈失敗：${message}（可再按一次重試，已完成的步驟會跳過）` });
-    }
-  });
-
-  app.post<{ Params: { id: string } }>("/api/reports/:id/unshare", async (req, reply) => {
-    if (!local(req, reply)) return reply;
-    const report = z.uuid().safeParse(req.params.id).success ? await loadReport(req.params.id) : null;
-    const who = await authorize(prisma, req, reply, report?.projectId, "ADMIN");
-    if (!who) return reply;
-    if (report!.status === "PUBLISHING") return reply.code(409).send({ error: "publishing", message: "正在發佈中，請稍後再試" });
-    // Takes back the whole publish: links revoked, Notion page trashed, and the report is a draft again.
-    const taken = await teardown(report!);
-    await prisma.auditLog.create({
-      data: {
-        userId: who.userId,
-        action: "report.unshare",
-        entity: "Report",
-        entityId: report!.id,
-        detail: taken.ok ? { revoked: taken.revoked, notionTrashed: taken.trashed } : { revoked: taken.revoked, error: taken.message },
-      },
-    });
-    if (!taken.ok) return reply.code(taken.status).send({ error: "unshare_failed", message: taken.message, revoked: taken.revoked });
-    return { revoked: taken.revoked, notionTrashed: taken.trashed, status: "DRAFT" };
-  });
+  registerReportViewerRoutes(app, prisma, { share: deps.share, viewerUrl: deps.viewerUrl }, { local, loadReport, speciesLabel, otherMediaIds, teardown });
 }

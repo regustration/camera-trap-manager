@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FeaturedCandidate, batchBlocks, buildNotionBlocks, buildReportText, pickFeatured } from "../src/report.ts";
+import { type FeaturedCandidate, buildReportText, pickFeatured } from "../src/report.ts";
 import { computeStats } from "../src/stats.ts";
 
 const c = (mediaId: string, speciesId: string | null, rating: number | null, day: number, deleted = false): FeaturedCandidate => ({
@@ -25,28 +25,10 @@ describe("pickFeatured", () => {
   });
 });
 
-describe("report text and blocks", () => {
+describe("report text", () => {
   const stats = computeStats({ deployments: [], events: [], species: new Map() });
   it("builds a draft from an empty snapshot without crashing", () => {
     expect(buildReportText(stats, "測試專案")).toContain("測試專案");
-  });
-  it("shows a download link and falls back to text when there is none", () => {
-    const blocks = buildNotionBlocks({
-      title: "t",
-      bodyText: "第一段\n\n第二段",
-      charts: [{ uploadId: "u1", caption: "月份" }],
-      items: [
-        { speciesId: "s1", speciesName: "山羌", filename: "a.mp4", type: "VIDEO", takenAt: new Date(0), rating: 5, sizeBytes: 5_000_000, thumbUploadId: "u2", shareUrl: "https://u.pcloud.link/x" },
-        { speciesId: "s1", speciesName: "山羌", filename: "b.jpg", type: "PHOTO", takenAt: new Date(0), rating: null, sizeBytes: 1000, thumbUploadId: null, shareUrl: null },
-      ],
-    });
-    const json = JSON.stringify(blocks);
-    expect(json).toContain("https://u.pcloud.link/x");
-    expect(json).toContain("無下載連結");
-    expect(blocks.filter((b) => b.type === "image")).toHaveLength(2);
-  });
-  it("splits into batches of at most 100", () => {
-    expect(batchBlocks(Array.from({ length: 250 }, (_, i) => i)).map((b) => b.length)).toEqual([100, 100, 50]);
   });
 });
 

@@ -85,42 +85,35 @@ SD 卡 → INBOX_DIR → scanner → adopt（改名進 STORAGE_DIR，P:）
 
 ### 3.3 報告
 
-> **2026-12-10 修訂：「製作報告」改走 Notion，已實作（本機限定）。** 流程：本機產生草稿（統計快照＋自動文字＋每物種評星最高 3 個檔案）→ 人工修改文字與精選 → 管理員確認發佈：精選原始檔建立 **pCloud 公開連結**供下載，縮圖與圖表（SVG）上傳 Notion，建立 Notion 頁面當分享載體。Notion API 無法把頁面發佈到網路，要由人在 Notion 按 Share → Publish。路由只在本機註冊（`PUBLIC_MODE` 下不存在），程式在 `apps/api/src/routes-report.ts`、`packages/core/src/report*.ts`、`packages/services/src/notion.ts`。下面的流程圖是新做法；原本自架 `/s/:token` 與 R2 簽章影片的規劃收在最後的摺疊區。設定見 `.env.example`（`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID`、`PCLOUD_STORAGE_PATH`）。
+> **2026-12-20 修訂：「製作報告」改發佈成報告網站，Notion 已移除。** 內容是自訂 markdown，讀者開的是放在 pCloud Public Folder 的靜態 viewer，資料由公開平台的 `/public/reports/:token` 提供（只讀、不能列舉，發佈時凍結內容，可撤下或換網址）。精選原始檔仍用 **pCloud 公開連結**下載。路由只在本機註冊（`PUBLIC_MODE` 下不存在），程式在 `apps/api/src/routes-report.ts`、`routes-report-viewer.ts`、`routes-public-report.ts`、`packages/core/src/report*.ts`、`packages/report-view`、`apps/report-viewer`。設計與驗證記錄見 [report-viewer-design.md](report-viewer-design.md)。2026-12-10 至 12-20 間曾用 Notion 頁面當分享載體，該流程已拆除（資料庫的 notion 欄位保留但不再使用）。
 
 ```
 編輯者（專案編輯者以上，只在本機）選專案／期間／每物種精選數
    │
-   ▼ POST /api/projects/:id/reports → 狀態 DRAFT
-   │   統計快照（獨立偵測、RAI、物種表、活動時段、每月趨勢）寫入 Report.snapshot
-   │   報告文字由統計自動產生（不送任何外部服務）
+   ▼ POST /api/projects/:id/reports
+   │   統計快照寫入 Report.snapshot；報告文字由統計自動產生（不送任何外部服務）
    │   每物種挑評星最高 3 個檔案（未評星、已刪除不選）→ ReportItem
    ▼
-預覽頁：圖表（SVG）、可改標題與文字、可移除或從其他已評星檔案加入精選
-   │   精選與候選可點開預覽（影片用現有串流路由播瀏覽版）
-   │   統計是快照：POST /api/reports/:id/refresh（草稿才行，否則 409）用同期間與同獨立偵測間隔重算
-   │   Report.snapshot；文字預設不動（regenerateText: true 才重新產生），精選不動
+編輯頁：圖表（SVG）、文字、精選；統計是快照：POST /api/reports/:id/refresh 重算，文字與精選預設不動
    │
-   ▼ 專案管理員按「確認內容並發佈」（會列出將公開的原始檔與總大小）→ 狀態 PUBLISHING
-   │   ① 每個精選原始檔：pCloud getfilepublink → 永久公開連結（存 ReportItem.shareUrl）
-   │   ② 縮圖（取自資料庫）與圖表 SVG 上傳 Notion（file upload）
-   │   ③ 建立 Notion 頁面（每次最多 100 個 block，其餘分批附加）
-   │   任一步失敗 → FAILED，可重試；已完成的連結與上傳會跳過
-   ▼ PUBLISHED（存 notionUrl）
-
-人在 Notion 按 Share → Publish（API 做不到）
+   ▼ 「報告網站」分頁：markdown 編輯（PUT /api/reports/:id/viewer）與即時預覽
    │
-   ▼ 讀者開 Notion 頁面 → 看縮圖與圖表 → 點「下載原始檔」從 pCloud 下載
+   ▼ 專案管理員按「發佈」POST /api/reports/:id/viewer/publish
+   │   ① 內容檢查（錯誤會擋下，發佈前不建立任何連結）
+   │   ② 每個精選原始檔：pCloud getfilepublink → 永久公開連結（存 ReportItem.shareUrl，已有的沿用）
+   │   ③ 凍結內容 Report.publicPayload、產生 publicToken；再次發佈 = 發佈更新（publicRev + 1）
+   │   任一步失敗 → 回 502，報告維持原狀，可再按一次；已建立的連結會沿用
+   ▼
+讀者開 viewer#<token> → GET /public/reports/:token → 看圖表與縮圖 → 點「下載原始檔」從 pCloud 下載
 
-撤銷：POST /api/reports/:id/unshare（管理員）→ 刪除 pCloud 公開連結 → Notion 頁面移到垃圾桶
-      → 清掉 shareUrl／pcloudLinkId／notionUploadId 與 notionUrl，狀態退回 DRAFT（可再編輯、重新發佈）
-      任一步失敗 → 狀態不變、回 502，已完成的步驟不重做，可再按一次
-刪除：DELETE /api/reports/:id → 草稿（無連結、無 Notion 頁面）編輯者可刪；
-      已發佈或發佈到一半失敗而留下東西的報告，管理員先做上面的撤銷，成功才刪除；PUBLISHING 回 409
+撤下：POST .../viewer/unpublish（管理員）→ 撤銷 pCloud 連結、清掉網址與凍結內容
+換網址：POST .../viewer/rotate → 舊網址立即失效
+刪除：DELETE /api/reports/:id → 沒有公開東西的報告編輯者可刪；已發佈或留有連結的由管理員刪，先撤下成功才刪除
 ```
 
-- 影片**不放進 Notion 頁面播放**，只放縮圖與下載連結；Notion 只存小檔。
+- 影片**不在報告頁播放**，只放縮圖與下載連結。
 - 路由只在本機註冊：`PUBLIC_MODE=true` 時不存在（404），且每個請求都檢查來自本機位址。發佈需要專案管理員，因為會公開分享原始檔。
-- pCloud 公開連結的流量算在使用者的 pCloud 帳號；pCloud API 審核已通過。**應用程式設成「Specific folder only」，token 只看得到沙盒資料夾 `P:\Applications\camera-trap-manager\`，所以 `STORAGE_DIR` 必須放在它裡面（2026-12-10 已從 `P:\CameraTrapStorage\storage` 搬入），`PCLOUD_STORAGE_PATH=/storage`。** 收件匣不需要搬，留在沙盒外，token 碰不到尚未入庫的檔案。token 用 `pnpm p0:pcloud auth` 取得。2026-12-10 已用真實 Notion／pCloud 帳號實測發佈（使用者確認），連結建立與撤銷也單獨測過。**2026-12-16 變更（尚未用真實帳號驗證）**：Notion API 版本從 `2022-06-28` 升到 `2026-03-11`（垃圾桶請求改用 `in_trash`），並新增「撤銷時一併把 Notion 頁面移到垃圾桶」與「刪除報告」；這幾項只用模擬的 Notion／pCloud 測過，要在真實帳號走一次發佈、撤銷、再發佈、刪除。
+- pCloud 公開連結的流量算在使用者的 pCloud 帳號；pCloud API 審核已通過。**應用程式設成「Specific folder only」，token 只看得到沙盒資料夾 `P:\Applications\camera-trap-manager\`，所以 `STORAGE_DIR` 必須放在它裡面，`PCLOUD_STORAGE_PATH=/storage`。** 收件匣留在沙盒外。token 用 `pnpm p0:pcloud auth` 取得。
 
 <details><summary>原規劃（已不採用）：自架 /s/:token 報告頁與 R2 簽章影片</summary>
 

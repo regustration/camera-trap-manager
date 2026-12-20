@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish to Notion.
+// 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish as a report website.
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiError, api, type ReportCandidate, type ReportCandidateFilter, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
@@ -7,7 +7,9 @@ import ReportChartCarousel from "./ReportChartCarousel.vue";
 import ReportCandidatesPanel from "./ReportCandidatesPanel.vue";
 import ReportChartFigures from "./ReportChartFigures.vue";
 import ReportList from "./ReportList.vue";
-import { canDelete, day, period, statusLabels } from "./reportDisplay";
+import ReportPreview from "./ReportPreview.vue";
+import ReportPublish from "./ReportPublish.vue";
+import { canDelete, day, period } from "./reportDisplay";
 import { formatBytes } from "@/lib/format";
 import StarRating from "@/components/shared/StarRating.vue";
 import { askConfirm } from "@/lib/confirm";
@@ -44,7 +46,16 @@ const initial = ref(true);
 const saveFailed = ref(false);
 const filterSpecies = ref("");
 const chartKey = ref("");
-const preview = computed(() => tab.value === "preview");
+/** Changes whenever something the website is made from changes, so the preview and the publish bar reload. */
+const siteTick = ref(0);
+function onSiteChanged() {
+  siteTick.value++;
+  void loadList();
+}
+const version = computed(() => {
+  const r = report.value;
+  return r ? [siteTick.value, r.id, r.title, r.bodyText, r.chartKeys.join(), r.metric, r.snapshotAt, r.items.map((i) => i.mediaId).join()].join("|") : "";
+});
 
 function switchTab(key: TabKey) {
   tab.value = key;
@@ -52,7 +63,7 @@ function switchTab(key: TabKey) {
 }
 
 const list = ref<ReportSummary[]>([]);
-const ready = reactive({ notion: false, share: false });
+const ready = reactive({ share: false });
 const report = ref<ReportDetail | null>(null);
 const candidates = ref<ReportCandidate[]>([]);
 const candidateFilters = ref<ReportCandidateFilter[]>([]);
@@ -64,7 +75,6 @@ const loading = ref(false);
 const busy = ref(false);
 const error = ref<string | null>(null);
 const localOnly = ref(false);
-const confirming = ref(false);
 const catalog = ref<ReportChartOption[]>([]);
 const form = reactive({ title: "", from: "", to: "", perSpecies: 3, charts: [] as string[], metric: "RAI" as "RAI" | "OI", gap: 30 });
 // Taiwanese reports (OI) merge records within 1 hour; RAI work usually uses 30 minutes.
@@ -92,7 +102,6 @@ function warnLeaving(e: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener("beforeunload", warnLeaving));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", warnLeaving));
 
-const editable = computed(() => !!report.value?.editable);
 const totalBytes = computed(() => report.value?.items.reduce((s, i) => s + i.sizeBytes, 0) ?? 0);
 const groups = computed(() => {
   const m = new Map<string, { name: string; items: ReportDetail["items"] }>();
@@ -105,19 +114,14 @@ const groups = computed(() => {
   return [...m.values()];
 });
 const speciesNames = computed(() => groups.value.map((g) => g.name));
-const displayedGroups = computed(() => groups.value.filter((g) => preview.value || !filterSpecies.value || g.name === filterSpecies.value));
+const displayedGroups = computed(() => groups.value.filter((g) => !filterSpecies.value || g.name === filterSpecies.value));
 const chartOptions = computed(() => {
   const r = report.value;
   if (!r) return [];
-  return r.editable ? r.chartCatalog : r.chartCatalog.filter((c) => r.chartKeys.includes(c.key));
+  return r.chartCatalog;
 });
 const selectedChart = computed(() => chartOptions.value.find((c) => c.key === chartKey.value) ?? chartOptions.value[0]);
-const includedCharts = computed(() => {
-  const r = report.value;
-  return r?.charts.filter((c) => r.chartKeys.includes(c.key)) ?? [];
-});
 const chartToView = computed(() => report.value?.charts.filter((c) => c.key === selectedChart.value?.key) ?? []);
-const includedTable = computed(() => report.value?.chartKeys.includes("speciesTable") ? report.value.speciesTable : undefined);
 const stamp = new Intl.DateTimeFormat("zh-TW", {
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
@@ -128,28 +132,8 @@ const summaryCounts = computed(() => [
   { label: "圖表與統計表", n: report.value?.chartKeys.length, unit: "項" },
   { label: "精選影像", n: report.value?.items.length, unit: "個" },
 ]);
-/** Why publishing is not possible right now (shown under the header), or null when it is. */
-const publishBlock = computed(() => {
-  const r = report.value;
-  if (!r || !editable.value) return null;
-  if (!props.isAdmin) return "發佈會公開分享原始檔，只有專案管理員能執行。";
-  if (!r.notionReady || !r.shareReady) return "尚未設定 Notion 或 pCloud 分享，目前只能編輯草稿。";
-  if (!r.items.length) return "還沒有精選影像，無法發佈。";
-  if (r.items.some((i) => i.deleted)) return "請先移出已失效的精選影像。";
-  if (dirty.value) return "請先儲存文字再發佈。";
-  return null;
-});
-
-// The publish confirmation is a modal: it lists every original file that will be shared.
-const publishDlg = ref<HTMLDialogElement | null>(null);
-watch(confirming, (on) => {
-  const d = publishDlg.value;
-  if (!d) return;
-  if (on && !d.open) d.showModal();
-  else if (!on && d.open) d.close();
-});
-/** Escape does nothing while a publish is running. */
-function onPublishCancel(e: Event) {
+/** Escape does nothing while a request is running. */
+function onBusyCancel(e: Event) {
   if (busy.value) e.preventDefault();
 }
 
@@ -161,7 +145,6 @@ async function loadList() {
   try {
     const r = await api.reports(props.projectId);
     list.value = r.reports;
-    ready.notion = r.notionReady;
     ready.share = r.shareReady;
     // First load: everything is ticked; later loads keep what the person chose.
     if (!catalog.value.length) form.charts = r.chartCatalog.map((c) => c.key);
@@ -175,14 +158,14 @@ async function loadList() {
 async function open(id: string) {
   loading.value = true;
   error.value = null;
-  showCandidates.value = confirming.value = false;
+  showCandidates.value = false;
   filterSpecies.value = chartKey.value = "";
   candidates.value = [];
   saveFailed.value = false;
   try {
     const r = await api.report(id, true);
     report.value = r;
-    switchTab(r.editable ? "text" : "preview");
+    switchTab("text");
     title.value = r.title;
     body.value = r.bodyText;
   } catch (e) {
@@ -254,7 +237,7 @@ async function markReviewed() {
 }
 
 async function changeMetric(metric: "RAI" | "OI") {
-  if (!report.value || !editable.value || metric === report.value.metric) return;
+  if (!report.value || metric === report.value.metric) return;
   busy.value = true;
   error.value = null;
   try {
@@ -275,7 +258,7 @@ async function changeMetric(metric: "RAI" | "OI") {
 const regenText = ref(false);
 /** Re-run the statistics with today's data; the featured files and (by default) the text stay as they are. */
 async function refreshStats() {
-  if (!report.value || !editable.value) return;
+  if (!report.value) return;
   refreshDlg.value?.close();
   if (regenText.value) {
     const ok = await askConfirm({
@@ -313,7 +296,7 @@ async function refreshStats() {
 
 async function toggleChart(key: string, event: Event) {
   const r = report.value;
-  if (!r?.editable || busy.value) return;
+  if (!r || busy.value) return;
   const input = event.target as HTMLInputElement;
   const include = input.checked;
   // Keep both checkboxes aligned with the persisted value until the server accepts the change.
@@ -401,56 +384,11 @@ async function openCandidates() {
   }
 }
 
-async function publish() {
-  if (!report.value || !editable.value || busy.value || publishBlock.value) return;
-  const id = report.value.id;
-  busy.value = true;
-  error.value = null;
-  try {
-    await api.publishReport(id);
-    await open(id);
-    toast("已發佈到 Notion。請開啟頁面，用 Share → Publish 決定誰能看。");
-    await loadList();
-  } catch (e) {
-    fail(e);
-    const msg = error.value;
-    await open(id); // shows the FAILED state; keep the message
-    error.value = msg;
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function unshare() {
-  if (!report.value) return;
-  const ok = await askConfirm({
-    title: "撤銷分享並退回草稿？",
-    message: ["會撤銷所有 pCloud 分享連結，並把 Notion 上的頁面移到垃圾桶（Notion 垃圾桶可還原 30 天）。", "報告會退回草稿，可以再修改、重新發佈。"],
-    confirmLabel: "撤銷並退回草稿",
-    danger: true,
-  });
-  if (!ok) return;
-  const id = report.value.id;
-  busy.value = true;
-  error.value = null;
-  try {
-    const r = await api.unshareReport(id);
-    await open(id);
-    toast(`已撤銷 ${r.revoked} 個 pCloud 分享連結${r.notionTrashed ? "、Notion 頁面已移到垃圾桶" : ""}，報告已退回草稿`);
-  } catch (e) {
-    fail(e);
-    await open(id); // part of it may have been done: show the real state, keep the message
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = false;
-  }
-}
-
 async function removeReport(r: ReportSummary) {
-  const { id, title: name, status } = r;
+  const { id, title: name } = r;
   const fromEditor = !!report.value;
   const message = ["報告內容與精選清單會一併刪除，無法復原（原始檔案不受影響）。"];
-  if (status === "PUBLISHED") message.push("這份報告已發佈：會先撤銷所有 pCloud 分享連結，並把 Notion 頁面移到垃圾桶（可在 Notion 垃圾桶還原 30 天）。");
+  if (r.published) message.push("這份報告已發佈在報告網站：會先撤下網站，並撤銷所有 pCloud 分享連結。");
   if (!(await askConfirm({ title: `確定刪除「${name}」？`, message, confirmLabel: "刪除", danger: true }))) return;
   busy.value = true;
   error.value = null;
@@ -499,16 +437,14 @@ onMounted(async () => {
         .rhead__actions
           .actions
             button.link.back-btn(:disabled="busy" @click="back") ← 報告列表
-            span.badge(:class="report.status") {{ statusLabels[report.status] }}
-          .actions(v-if="editable")
+            span.badge(:class="report.published ? 'PUBLISHED' : 'DRAFT'") {{ report.published ? "已發佈" : "草稿" }}
+          .actions
             span.small(role="status" :class="saveFailed && dirty ? 'failure' : 'muted'") {{ dirty ? (saveFailed ? "儲存失敗" : "有未儲存變更") : "✓ 已儲存" }}
             button(:disabled="busy || !dirty || !title.trim()" @click="saveText") 儲存變更
-            button.primary(v-if="!preview" @click="switchTab('preview')") 預覽與發佈 →
-            button.primary(v-else :disabled="busy || !!publishBlock" :title="publishBlock ?? ''" @click="confirming = true") {{ report.status === "FAILED" ? "重新發佈…" : "確認發佈…" }}
-          .actions(v-else-if="report.status === 'PUBLISHED'")
-            a.btn.btn--primary(v-if="report.notionUrl" :href="report.notionUrl" target="_blank" rel="noopener noreferrer") 開啟 Notion 頁面 ↗
-            button(v-if="isAdmin" :disabled="busy" @click="unshare") 撤銷分享並退回草稿
-          button(v-else :disabled="busy || loading" @click="open(report.id)") 更新發佈狀態
+        label.title-field
+          span.sr 報告標題
+          input(v-model="title" maxlength="200" placeholder="報告標題" :readonly="busy" aria-label="報告標題")
+          span.failure.small(v-if="!title.trim()") 請填寫報告標題。
         .tabs(role="tablist" aria-label="報告內容" @keydown="onTabKey")
           button.tab(
             v-for="t in TABS"
@@ -539,7 +475,7 @@ onMounted(async () => {
       @open="open"
       @remove="removeReport"
     )
-    dialog.report-dialog.new-dialog(ref="createDlg" aria-labelledby="create-title" @cancel="onPublishCancel")
+    dialog.report-dialog.new-dialog(ref="createDlg" aria-labelledby="create-title" @cancel="onBusyCancel")
       form(@submit.prevent="create")
         h2#create-title 建立報告
         p.muted.small 以專案全部布設產生文字與統計，不套用側欄的批次篩選。建立後可繼續編輯。
@@ -583,38 +519,31 @@ onMounted(async () => {
             span
               strong {{ c.label }}
               span.muted.small  {{ c.description.replaceAll("RAI", form.metric) }}
-        p.muted.small(v-if="!ready.notion || !ready.share") 尚未設定 {{ [!ready.notion && "Notion", !ready.share && "pCloud 分享"].filter(Boolean).join("、") }}，仍可建立草稿。
+        p.muted.small(v-if="!ready.share") 尚未設定 pCloud 分享，仍可建立草稿，但發佈時無法建立原始檔下載連結。
         p.failure(v-if="error" role="alert") {{ error }}
         .dialog-actions
           button(type="button" :disabled="busy" @click="createDlg?.close()") 取消
           button.primary(type="submit" :disabled="busy || invalidPeriod || !form.gap || form.gap < 1 || form.gap > 1440") {{ busy ? "建立中…" : "建立草稿" }}
     template(v-if="report")
-      p.banner.failure(v-if="report.error && report.error !== error" role="alert") {{ report.error }}
-      p.muted.small(v-if="!editable") {{ report.status === "PUBLISHING" ? "正在發佈，暫時無法編輯。" : "已發佈的報告僅供檢視。專案管理員可撤銷分享並退回草稿。" }}
-      p.muted.small(v-else-if="publishBlock && (!dirty || preview)") {{ publishBlock }}
-      .review(v-if="report.needsReview && editable")
+      .review(v-if="report.needsReview")
         span 文字待核對，請確認內文與目前的 {{ report.metric }} 圖表及統計一致。
         button(v-if="tab !== 'text'" @click="switchTab('text')") 查看文字
         button(v-else :disabled="busy || dirty" @click="markReviewed") {{ dirty ? "請先儲存變更" : "已核對文字" }}
-      .workspace
+      .workspace(:class="{ full: tab === 'preview' }")
         .panel(:id="'rpanel-' + tab" role="tabpanel" :aria-labelledby="'rtab-' + tab")
           template(v-if="tab === 'text'")
             .section-head
               h2 報告文字
-              span.small.muted(v-if="editable") 由統計產生，可自由編輯
-            label.report__field
-              | 報告標題
-              input(v-model="title" maxlength="200" :readonly="!editable || busy")
-              span.failure(v-if="!title.trim()") 請填寫報告標題。
+              span.small.muted 由統計產生，可自由編輯
             label.report__field
               | 內文
-              textarea(v-model="body" rows="18" maxlength="20000" :readonly="!editable || busy")
-            p.small.muted(v-if="editable") 更新統計時，預設會保留你編輯的文字。
+              textarea(v-model="body" rows="18" maxlength="20000" :readonly="busy")
+            p.small.muted 更新統計時，預設會保留你編輯的文字。
           template(v-else-if="tab === 'charts'")
             .section-head
               h2 圖表與統計
-              span.small.muted(v-if="editable" aria-live="polite") 已納入 {{ report.chartKeys.length }} / {{ report.chartCatalog.length }} 項
-            .options(v-if="editable")
+              span.small.muted(aria-live="polite") 已納入 {{ report.chartKeys.length }} / {{ report.chartCatalog.length }} 項
+            .options
               label.check
                 | 豐度指標
                 select(:value="report.metric" :disabled="busy" @change="changeMetric(($event.target as HTMLSelectElement).value as 'RAI' | 'OI')")
@@ -625,7 +554,7 @@ onMounted(async () => {
               v-if="selectedChart"
               :options="chartOptions"
               :model-value="selectedChart.key"
-              :editable="editable"
+              :editable="true"
               :included="report.chartKeys.includes(selectedChart.key)"
               :busy="busy"
               @update:model-value="chartKey = $event"
@@ -638,7 +567,7 @@ onMounted(async () => {
               )
               p.muted(v-if="selectedChart.key === 'speciesTable' && !report.speciesTable.length") 目前沒有物種統計資料。
             p.muted(v-else) 這份報告沒有納入圖表。
-            details.pick(v-if="editable")
+            details.pick
               summary 管理圖表
               label.check(v-for="c in report.chartCatalog" :key="c.key")
                 input(type="checkbox" :checked="report.chartKeys.includes(c.key)" :disabled="busy" @change="toggleChart(c.key, $event)")
@@ -648,28 +577,20 @@ onMounted(async () => {
           template(v-else-if="tab === 'media'")
             .section-head
               h2 精選影像
-              button(v-if="editable" :disabled="busy" aria-haspopup="dialog" @click="openCandidates") ＋ 加入影像
+              button(:disabled="busy" aria-haspopup="dialog" @click="openCandidates") ＋ 加入影像
             p.muted.small {{ report.items.length }} 個原始檔，共 {{ formatBytes(totalBytes) }}。發佈時會公開分享原始檔。
             label.check(v-if="speciesNames.length")
               | 篩選物種
               select(v-model="filterSpecies")
                 option(value="") 全部物種
                 option(v-for="name in speciesNames" :key="name" :value="name") {{ name }}
-            p.muted.small(v-if="editable") 變更會立即儲存。移出報告不會刪除原始檔。
+            p.muted.small 變更會立即儲存。移出報告不會刪除原始檔。
             p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入（不是動物的影片會列在「其他」），或到「標記事件」評星。
-          .section-head(v-else)
-            h2 整份預覽
-            span.small.muted Notion 排版可能略有差異
-          .report-content(v-if="preview || tab === 'media'" :class="{ paper: preview }")
-            template(v-if="preview")
-              h2 {{ title }}
-              h3 調查摘要
-              p.prose {{ body }}
-              h3(v-if="includedCharts.length") 統計圖表
-              ReportChartFigures(v-if="includedCharts.length || includedTable?.length" :charts="includedCharts" :rows="includedTable" :metric="report.metric" paper)
-            template(v-if="preview || tab === 'media'")
-              h3(v-if="preview && report.items.length") 精選影像
-              p.small(v-if="preview && report.items.length") 發佈後每筆影像會附上 pCloud 原始檔下載連結。
+          template(v-else-if="tab === 'preview'")
+            ReportPreview(:report-id="report.id" :version="version")
+            ReportPublish(:report="report" :is-admin="isAdmin" :dirty="dirty" :version="version" @changed="onSiteChanged")
+          .report-content(v-if="tab === 'media'")
+            template(v-if="tab === 'media'")
               .group(v-for="g in displayedGroups" :key="g.name")
                 h4 {{ g.name }}（{{ g.items.length }}）
                 .report__grid
@@ -690,9 +611,9 @@ onMounted(async () => {
                       span.badge.FAILED(v-if="i.deleted") 檔案已失效
                       StarRating(:model-value="i.rating" readonly)
                       span.muted.small {{ i.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(i.sizeBytes) }}
-                      button.link.danger(v-if="editable && !preview" :disabled="busy" @click="remove(i.mediaId)") 移出報告
+                      button.link.danger(:disabled="busy" @click="remove(i.mediaId)") 移出報告
                       span.badge.OK(v-if="i.shared") 已分享
-        aside.report-summary(aria-label="報告摘要")
+        aside.report-summary(v-if="tab !== 'preview'" aria-label="報告摘要")
           h2 報告摘要
           dl
             dt 調查範圍
@@ -713,12 +634,12 @@ onMounted(async () => {
           .summary-part
             .stamp 統計資料快照
               .muted.small {{ snapshotTime }}
-            button.refresh-btn(v-if="editable" :disabled="busy || dirty" @click="regenText = false; refreshDlg?.showModal()") ↻ 更新統計
+            button.refresh-btn(:disabled="busy || dirty" @click="regenText = false; refreshDlg?.showModal()") ↻ 更新統計
             p.small.muted(v-if="dirty") 請先儲存文字再更新統計。
             p.small.muted 報告涵蓋全專案，不套用側欄的批次篩選。
           details.summary-part(v-if="canDelete(report, isAdmin)")
             summary 更多操作
-            button.link.danger(:disabled="busy" @click="removeReport(report)") {{ report.status === "DRAFT" ? "刪除這份草稿" : "刪除這份報告" }}
+            button.link.danger(:disabled="busy" @click="removeReport(report)") {{ report.published ? "刪除這份報告" : "刪除這份草稿" }}
     dialog.report-dialog(ref="refreshDlg" aria-labelledby="refresh-title")
       h2#refresh-title 更新報告統計
       p.muted.small 使用最新標記重算，保留原調查期間、偵測間隔與精選影像。
@@ -731,28 +652,8 @@ onMounted(async () => {
       .dialog-actions
         button(@click="refreshDlg?.close()") 取消
         button.primary(:disabled="busy || dirty" @click="refreshStats") {{ regenText ? "下一步，確認覆蓋…" : "更新統計" }}
-    //- publishing shares the ORIGINAL files, so the confirmation lists exactly what goes out
-    dialog.report-dialog.pubdlg(
-      v-if="report"
-      ref="publishDlg"
-      aria-labelledby="pub-title"
-      @cancel="onPublishCancel"
-      @close="confirming = false"
-      @click.self="!busy && (confirming = false)"
-    )
-      h2#pub-title 確認發佈與原始檔分享
-      p 會在 Notion 建立「{{ report.title }}」，頁面可見性依 Notion 分享設定而定。
-      p.warning(v-if="report.needsReview") 報告文字尚未核對。
-      p
-        strong 即將公開分享 {{ report.items.length }} 個原始檔（共 {{ formatBytes(totalBytes) }}）
-        | ： 每個檔案會建立一個 pCloud 公開連結，知道連結的人都能下載，流量算在你的 pCloud 帳號。之後可以撤銷。
-      ul.small
-        li(v-for="i in report.items" :key="i.id") {{ i.speciesName }} · {{ i.filename }}（{{ formatBytes(i.sizeBytes) }}）
-      .dialog-actions
-        button(autofocus :disabled="busy" @click="confirming = false") 取消
-        button.primary(:disabled="busy || !!publishBlock" @click="publish") {{ busy ? "發佈中…（檔案多時需要幾分鐘）" : "確定發佈" }}
     ReportCandidatesPanel(
-      v-if="showCandidates && tab === 'media' && editable"
+      v-if="showCandidates && tab === 'media'"
       :candidates="candidates" :filters="candidateFilters" :species="candidateSpecies" :loading="loadingCandidates" :busy="busy"
       @close="showCandidates = false" @pick-species="pickCandidateSpecies" @add="add" @remove="remove" @play="playing = $event"
     )
@@ -843,6 +744,10 @@ h2, h3, h4 { font-size: 1rem; }
   background: var(--suspect);
 }
 
+.title-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.title-field input { font-size: 1.25rem; font-weight: 600; padding: 8px 10px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workspace.full { grid-template-columns: minmax(0, 1fr); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 216px; align-items: start; gap: 16px; }
 .report-summary { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 dt { font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
@@ -875,21 +780,13 @@ summary { cursor: pointer; font-weight: 600; }
 .report-dialog > * + * { margin-top: 12px; }
 .report-dialog h2 { font-size: 1.05rem; }
 .report-dialog p { line-height: 1.5; }
-.new-dialog, .pubdlg { width: min(580px,92vw); }
+.new-dialog { width: min(580px,92vw); }
 .dialog-actions { justify-content: flex-end; gap: 8px; }
-.pubdlg ul { max-height: 220px; overflow: auto; padding-left: 20px; line-height: 1.6; }
-.paper { background: #fff; color: #19211d; padding: 24px; border-radius: 8px; overflow-wrap: anywhere; gap: 16px; }
-.paper h2 { font-size: 1.5rem; }
-.paper h3 { font-size: 1.125rem; }
-.paper .prose { font-size: .9rem; line-height: 1.6; white-space: pre-wrap; }
-.paper .item { background: #fff; border-color: #dde3df; }
-.paper .muted { color: #5d6962; }
 .group h4 { margin-bottom: 12px; }
 @container report (max-width: 610px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .report-summary dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; margin-top: 12px; }
   dt { margin: 0; }
-  .paper { padding: 14px; }
 }
 @container report (max-width: 475px) {
   .rhead { position: static; }

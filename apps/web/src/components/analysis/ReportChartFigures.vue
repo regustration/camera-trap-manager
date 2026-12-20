@@ -1,5 +1,9 @@
 <script setup lang="ts">
+// The charts of one report, drawn from the SVG the server made. Hovering a mark shows its numbers, like on the report website.
+import { onMounted, ref } from "vue";
+import { themedChartSvg } from "@ctm/core/report";
 import type { ReportDetail } from "@/api";
+import "@ctm/report-view/report.css";
 
 defineProps<{
   charts: ReportDetail["charts"];
@@ -7,12 +11,27 @@ defineProps<{
   metric: ReportDetail["metric"];
   paper?: boolean;
 }>();
+
+const root = ref<HTMLElement | null>(null);
+const tips = ref<HTMLElement | null>(null);
+onMounted(async () => {
+  if (!root.value || !tips.value) return;
+  const theme = document.documentElement.dataset.theme;
+  for (const el of [root.value, tips.value]) {
+    if (theme) el.setAttribute("data-theme", theme);
+    else el.removeAttribute("data-theme");
+  }
+  const { attachTips } = await import("@ctm/report-view");
+  attachTips(root.value, tips.value);
+});
 </script>
 
 <template lang="pug">
-  .report-figures(:class="{ 'on-paper': paper }")
-    //- These SVGs come from the same renderer as the Notion output.
-    figure(v-for="chart in charts" :key="chart.key" data-chart-scroll :aria-label="chart.caption" v-html="chart.svg")
+  .report-figures.rv(ref="root" :class="{ 'on-paper': paper }")
+    //- These SVGs come from the same renderer as the report website.
+    //- the tooltip lives in this element, which Vue never redraws; .rv gives it the report colours
+    .tipbox(ref="tips")
+    figure(v-for="chart in charts" :key="chart.key" data-chart-scroll :aria-label="chart.caption" v-html="themedChartSvg(chart.svg)")
     template(v-if="rows?.length")
       .tablecard(data-chart-scroll)
         h4 物種統計表
@@ -34,6 +53,7 @@ defineProps<{
               td.num {{ row.rai ?? "—" }}
               td.num {{ row.deployments }}
       p {{ metric === "OI" ? "OI（出現指數）＝ 獨立偵測次數 ÷ 相機工作小時 × 1000" : "RAI（相對豐度指數）＝ 獨立偵測次數 ÷ 調查努力量（台日）× 100" }}，用來比較不同物種或點位的相對活動量。
+
 </template>
 
 <style scoped>
@@ -46,7 +66,7 @@ figure, .tablecard {
   margin: 0;
   overflow-x: auto;
   border-radius: 12px;
-  background: #fff;
+  background: var(--chart-surface);
   box-shadow: 0 1px 2px #0f172a14, 0 4px 14px #0f172a0f;
 }
 figure :deep(svg) {
@@ -55,7 +75,8 @@ figure :deep(svg) {
   height: auto;
   min-width: 560px;
 }
-.tablecard { color: #1f2933; padding: 14px 18px; }
+.tipbox { display: contents; }
+.tablecard { color: var(--ink); padding: 14px 18px; }
 .tablecard h4 { margin: 0 0 8px; font-size: 1rem; }
 .tablecard table {
   min-width: 470px;
@@ -63,10 +84,10 @@ figure :deep(svg) {
   border-collapse: collapse;
   font-size: .9rem;
 }
-.tablecard th { background: #f3f8f5; text-align: left; }
-.tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid #e6ebf0; }
+.tablecard th { background: var(--chart-head); text-align: left; }
+.tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid var(--chart-grid); }
 .tablecard th.num, .tablecard td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #f6e3ef; color: #a3306f; font-size: .72rem; font-weight: 600; }
+.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--alien) 16%, transparent); color: var(--alien); font-size: .72rem; font-weight: 600; }
 p { margin: 0; font-size: .85rem; }
-.on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid #dde3df; }
+.on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid var(--chart-grid); }
 </style>

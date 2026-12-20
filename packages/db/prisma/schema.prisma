@@ -551,7 +551,9 @@ enum ReportStatus {
 }
 
 // A report made on this machine (see docs/deployment-plan.md §3.3): stats snapshot + editable text + featured media,
-// then published to Notion. Originals are shared through pCloud public links, one per ReportItem.
+// then published as a report website (public* fields below). Originals are shared through pCloud public links, one per
+// ReportItem. status, error, publishedAt, notionPageId, notionUrl and ReportItem.notionUploadId are left over from the
+// removed Notion publish: nothing reads or writes them any more (kept so the old Notion page addresses are not lost).
 model Report {
   id           String       @id @default(uuid(7)) @db.Uuid
   projectId    String       @db.Uuid
@@ -568,6 +570,17 @@ model Report {
   error        String?
   notionPageId String?
   notionUrl    String?
+  // The report website (docs/report-viewer-design.md): custom markdown (null = made from bodyText), and what readers get.
+  bodyMd            String?
+  anonymizeSites    Boolean   @default(false) // legacy: the "hide site names" option was removed, always false
+  // Public address token (128 bits, base64url). Not derived from id. Null = not published on the report website.
+  publicToken       String?   @unique
+  publicRev         Int       @default(0)
+  // The payload as it was when published; editing the draft changes nothing here until the next publish.
+  publicPayload     Json?
+  // Media ids behind the payload's items, in order: the thumbnail route /thumb/<n> reads the n-th.
+  publicMediaIds    String[]  @default([])
+  publicPublishedAt DateTime?
   createdById  String?      @db.Uuid
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @default(now()) @updatedAt

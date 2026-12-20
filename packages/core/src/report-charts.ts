@@ -1,5 +1,5 @@
-// Static SVG charts for the report. Pure strings: the web preview shows the very same SVG that is uploaded to Notion
-// (Notion image blocks accept .svg), so what the person approves is what gets published.
+// Static SVG charts for the report. Pure strings: the web preview shows the very same SVG that the report website draws
+// so what the person previews is what readers get.
 //
 // Every chart is a card: title + one-line subtitle (what the numbers mean), labelled axes with units, light grid,
 // value labels on the bars, the highest bar in an accent colour, and a footer with the counting rule.
@@ -14,13 +14,23 @@ const BAR_TOP = "#3f9c74";
 const BAR_BOTTOM = "#2a6f52";
 const ACCENT_TOP = "#f4a340";
 const ACCENT_BOTTOM = "#d9822b";
-const CARD_BG = "#ffffff";
+// Not pure white: themedChartSvg tells the card background from the white text and markers by its exact value.
+const CARD_BG = "#fefefe";
 const HEAD_BG = "#f3f8f5";
 
 const W = 760;
 
 export const escapeXml = (s: string) =>
   s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
+
+/**
+ * Hover text of a mark, as a data-tip attribute (lines separated by a line feed; the first line is the heading). The
+ * report viewer shows it in a tooltip; anywhere else the attribute does nothing.
+ */
+const tip = (...lines: Array<string | number>) => ` data-tip="${escapeXml(lines.join("\n")).replace(/\n/g, "&#10;")}"`;
+/** An invisible rectangle over a mark (or a whole row or column), so it is easy to point at. */
+const hit = (x: number, y: number, w: number, h: number, t: string) =>
+  `<rect x="${num(x)}" y="${num(y)}" width="${num(Math.max(1, w))}" height="${num(h)}" fill="transparent"${t}/>`;
 
 /** Axis maximum and ticks (whole numbers). */
 function scale(max: number): { top: number; ticks: number[] } {
@@ -140,7 +150,8 @@ export function speciesChartSvg(stats: ProjectStats, limit = Number.POSITIVE_INF
     body +=
       `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>` +
       `<rect x="${left}" y="${y + 5}" width="${len}" height="20" rx="4" fill="url(#species-${hot ? "hith" : "barh"})"/>` +
-      `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${r.detections} 次<tspan font-weight="400" fill="${MUTED}" font-size="12" dx="14">${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}</tspan></text>`;
+      `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${r.detections} 次<tspan font-weight="400" fill="${MUTED}" font-size="12" dx="14">${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}</tspan></text>` +
+      hit(24, y, W - 48, rowH, tip(r.name, `獨立偵測 ${r.detections} 次`, `${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}（${METRIC_LABEL[metric].unit}）`, `出現於 ${r.deployments} 個點位`));
   });
   body += xTitle(left + plotW / 2, plotBottom + 42, "獨立偵測次數（次）");
   return frame("species", h, title, sub, body, rule(stats));
@@ -178,6 +189,7 @@ export function monthlyChartSvg(stats: ProjectStats): string {
     const hot = d.detections === peak && peak > 0 && !peakDone;
     if (hot) peakDone = true;
     body += `<rect x="${num(cx - bw / 2)}" y="${num(t + ph - bh)}" width="${num(bw)}" height="${num(bh)}" rx="3" fill="url(#monthly-${hot ? "hot" : "bar"})"/>`;
+    body += hit(l + slot * i, t, slot, ph, tip(d.month.replace("-", "/"), `獨立偵測 ${d.detections} 次`));
     if (d.detections > 0 && (data.length <= 14 || hot)) {
       body += `<text x="${num(cx)}" y="${num(t + ph - bh - 6)}" font-size="11.5" font-weight="600" text-anchor="middle" fill="${INK}">${d.detections}</text>`;
     }
@@ -233,7 +245,8 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
       // Per-species scale: the pattern of a rare species stays readable next to a common one.
       const t = v / max;
       const fill = v === 0 ? "#f1f4f6" : `rgb(${Math.round(222 - t * 180)},${Math.round(240 - t * 128)},${Math.round(230 - t * 148)})`;
-      body += `<rect x="${num(x + 1)}" y="${y + 2}" width="${num(cw - 2)}" height="${rowH - 4}" rx="3" fill="${fill}"/>`;
+      const hh = (n: number) => String(n % 24).padStart(2, "0");
+      body += `<rect x="${num(x + 1)}" y="${y + 2}" width="${num(cw - 2)}" height="${rowH - 4}" rx="3" fill="${fill}"${tip(r.name, `${hh(i)}:00–${hh(i + 1)}:00`, `獨立偵測 ${v} 次`)}/>`;
     });
     // Shades show when; the total says how much data the pattern rests on.
     body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${total}</tspan> 次</text>`;
@@ -281,7 +294,8 @@ export function deploymentChartSvg(stats: ProjectStats, metric: AbundanceMetric 
       `<text x="${left - 10}" y="${y + 19}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>` +
       `<rect x="${left}" y="${y + 5}" width="${len}" height="20" rx="4" fill="url(#deployments-${i === 0 ? "hith" : "barh"})"/>` +
       `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${v === null ? "—" : v}</text>` +
-      `<text x="${W - right + 14}" y="${y + 20}" font-size="12" fill="${MUTED}">${d.speciesCount} 種 · ${d.cameraDays} 台日</text>`;
+      `<text x="${W - right + 14}" y="${y + 20}" font-size="12" fill="${MUTED}">${d.speciesCount} 種 · ${d.cameraDays} 台日</text>` +
+      hit(24, y, W - 48, rowH, tip(depLabel(d), `${METRIC_LABEL[metric].short} ${v ?? "—"}（${METRIC_LABEL[metric].unit}）`, `獨立偵測 ${d.detections} 次`, `${d.speciesCount} 種 · ${d.cameraDays} 台日`));
   });
   body += xTitle(left + plotW / 2, plotBottom + 42, metricTitle(metric));
   return frame("deployments", h, title, sub, body, rule(stats));
@@ -321,6 +335,7 @@ export function accumulationChartSvg(stats: ProjectStats): string {
   body += `<polygon points="${[...upper, ...lower].join(" ")}" fill="${BAR_TOP}" opacity="0.18"/>`;
   body += `<polyline points="${acc.map((p) => `${num(x(p.samples))},${num(y(p.mean))}`).join(" ")}" fill="none" stroke="${BAR_BOTTOM}" stroke-width="2.5" stroke-linejoin="round"/>`;
   for (const p of acc) body += `<circle cx="${num(x(p.samples))}" cy="${num(y(p.mean))}" r="3.5" fill="#ffffff" stroke="${BAR_BOTTOM}" stroke-width="2"/>`;
+  for (const p of acc) body += `<circle cx="${num(x(p.samples))}" cy="${num(y(p.mean))}" r="12" fill="transparent"${tip(`納入 ${p.samples} 個點位`, `平均 ${Math.round(p.mean * 10) / 10} 種`, `最少 ${p.min} 種，最多 ${p.max} 種`)}/>`;
   const last = acc[n - 1]!;
   body += `<text x="${num(x(n))}" y="${num(y(last.mean) - 10)}" font-size="12.5" font-weight="700" text-anchor="end" fill="${INK}">${last.max} 種</text>`;
   body += xTitle(l + pw / 2, h - b + 44, "納入的相機點位數（個）") + yTitle(20, t + ph / 2, "累積物種數（種）");
@@ -360,7 +375,7 @@ export function effortChartSvg(stats: ProjectStats, limit = 15): string {
     const w = Math.max(3, x(b) - x(a));
     body +=
       `<text x="${left - 10}" y="${y + 17}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>` +
-      `<rect x="${num(x(a))}" y="${y + 4}" width="${num(w)}" height="16" rx="4" fill="url(#effort-barh)"/>`;
+      `<rect x="${num(x(a))}" y="${y + 4}" width="${num(w)}" height="16" rx="4" fill="url(#effort-barh)"${tip(depLabel(d), `${day10(new Date(a))} – ${day10(new Date(b))}`, `${d.cameraDays} 台日`)}/>`;
     if (w > 70) body += `<text x="${num(x(a) + 8)}" y="${y + 16}" font-size="11" fill="#ffffff">${d.cameraDays} 台日</text>`;
   });
   return frame("effort", h, title, sub, body, `共 ${stats.summary.cameraDays} 台日（各相機運作天數加總）`);
@@ -415,6 +430,9 @@ export function trendChartSvg(stats: ProjectStats, metric: AbundanceMetric = "RA
     s.pts.forEach((v, i) => {
       if (v !== null) body += `<circle cx="${num(x(i))}" cy="${num(y(v))}" r="3.5" fill="#ffffff" stroke="${color}" stroke-width="2"/>`;
     });
+    s.pts.forEach((v, i) => {
+      if (v !== null) body += `<circle cx="${num(x(i))}" cy="${num(y(v))}" r="11" fill="transparent"${tip(s.name, tr.months[i]!.replace("-", "/"), `${METRIC_LABEL[metric].short} ${v}`, `獨立偵測 ${tr.species[si]!.detections[i] ?? 0} 次`)}/>`;
+    });
   });
   // Legend under the x axis title.
   let lx = l;
@@ -427,6 +445,42 @@ export function trendChartSvg(stats: ProjectStats, metric: AbundanceMetric = "RA
   });
   body += xTitle(l + pw / 2, h - b + 44, "月份（年/月）") + yTitle(20, t + ph / 2, metricTitle(metric));
   return frame("trend", h, title, sub, body, "當月調查努力量不足 1 台日時不畫點（線會中斷）");
+}
+
+/**
+ * The same chart with its main colours as CSS custom properties with the original colour as fallback, so a page can
+ * recolour it for dark mode: `fill="var(--chart-ink,#1f2933)"`. Only the named palette is replaced; white text on bars,
+ * heat-map cells and the series colours stay as drawn. The editor preview uses the plain SVG.
+ */
+export const CHART_CSS_VARS = [
+  ["--chart-ink", INK],
+  ["--chart-muted", MUTED],
+  ["--chart-grid", GRID],
+  ["--chart-axis", AXIS],
+  ["--chart-surface", CARD_BG],
+  ["--chart-head", HEAD_BG],
+  ["--chart-tile", "#f7faf8"],
+  ["--chart-bar-top", BAR_TOP],
+  ["--chart-bar-bottom", BAR_BOTTOM],
+  ["--chart-hot-top", ACCENT_TOP],
+  ["--chart-hot-bottom", ACCENT_BOTTOM],
+  // Heat-map cells: nothing seen, and the ramp from a little (lo) to the most for that species (hi).
+  ["--chart-cell-empty", "#f1f4f6"],
+] as const;
+
+/** Ends of the heat-map ramp as drawn in hourlyChartSvg (rgb(222,240,230) -> rgb(42,128,82)). */
+const HEAT_LO = "rgb(222,240,230)";
+const HEAT_HI = "rgb(42,128,82)";
+
+export function themedChartSvg(svg: string): string {
+  let out = svg;
+  for (const [name, hex] of CHART_CSS_VARS) out = out.split(`="${hex}"`).join(`="var(${name},${hex === CARD_BG ? "#ffffff" : hex})"`);
+  // The ramp goes light -> dark on a white card; on a dark card the style sheet turns it around by redefining the two ends.
+  out = out.replace(/fill="rgb\((\d+),(\d+),(\d+)\)"/g, (m, r) => {
+    const t = Math.min(1, Math.max(0, (222 - Number(r)) / 180));
+    return `fill="color-mix(in srgb, var(--chart-heat-hi,${HEAT_HI}) ${Math.round(t * 100)}%, var(--chart-heat-lo,${HEAT_LO}))"`;
+  });
+  return out;
 }
 
 /** Everything a report can contain besides the text and the featured media. */

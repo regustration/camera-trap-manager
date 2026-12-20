@@ -12,6 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ctm/core": "workspace:*",
+    "@ctm/report-view": "workspace:*",
     "@floating-ui/dom": "^1.8.1",
     "leaflet": "^1.9.4",
     "vue": "^3.5.47",

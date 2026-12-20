@@ -1,15 +1,14 @@
 import { json, request } from "./client";
 import type { PlayableMedia } from "./media";
 import type { ProjectStats } from "./stats";
+import type { ReportPayload } from "@ctm/core/report";
 
-export type ReportStatus = "DRAFT" | "PUBLISHING" | "PUBLISHED" | "FAILED";
 export interface ReportSummary {
   id: string;
   title: string;
-  status: ReportStatus;
-  notionUrl: string | null;
+  /** On the report website right now. */
+  published: boolean;
   createdAt: string;
-  publishedAt: string | null;
   periodFrom: string | null;
   periodTo: string | null;
 }
@@ -38,8 +37,6 @@ export interface ReportDetail extends ReportSummary {
   snapshotAt: string;
   needsReview: boolean;
   bodyText: string;
-  error: string | null;
-  editable: boolean;
   summary: ProjectStats["summary"];
   chartKeys: string[];
   metric: "RAI" | "OI";
@@ -48,7 +45,6 @@ export interface ReportDetail extends ReportSummary {
   speciesTable: ReportSpeciesRow[];
   chartCatalog: ReportChartOption[];
   items: ReportItemView[];
-  notionReady: boolean;
   shareReady: boolean;
 }
 export interface ReportChartOption {
@@ -89,9 +85,36 @@ export interface ReportCandidate {
   status: PlayableMedia["status"];
 }
 
+/** A problem in the report website's markdown. */
+export interface ViewerIssue {
+  line: number;
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+}
+export interface ViewerState {
+  published: boolean;
+  token: string | null;
+  /** Address to hand out (REPORT_VIEWER_URL#token); null when the viewer's address is not configured. */
+  url: string | null;
+  rev: number;
+  publishedAt: string | null;
+  viewerConfigured: boolean;
+}
+export interface ReportViewerDetail {
+  markdown: string;
+  /** false = still the generated draft, not saved yet. */
+  isCustom: boolean;
+  issues: ViewerIssue[];
+  goneItems: number;
+  state: ViewerState;
+  /** The published page already matches what is shown now. */
+  upToDate: boolean;
+}
+
 export const reportsApi = {
   reports: (projectId: string) =>
-    request<{ reports: ReportSummary[]; notionReady: boolean; shareReady: boolean; chartCatalog: ReportChartOption[] }>(`/api/projects/${projectId}/reports`),
+    request<{ reports: ReportSummary[]; shareReady: boolean; chartCatalog: ReportChartOption[] }>(`/api/projects/${projectId}/reports`),
   createReport: (projectId: string, body: { title?: string; from?: string; to?: string; perSpecies?: number; charts?: string[]; metric?: "RAI" | "OI"; gap?: number }) =>
     request<{ id: string }>(`/api/projects/${projectId}/reports`, json("POST", body)),
   report: (id: string, includeUnselectedCharts = false) =>
@@ -107,6 +130,11 @@ export const reportsApi = {
   deleteReport: (id: string) => request<{ ok: true }>(`/api/reports/${id}`, json("DELETE")),
   setReportItems: (id: string, items: Array<{ mediaId: string; speciesId: string | null }>) =>
     request<{ count: number }>(`/api/reports/${id}/items`, json("PUT", { items })),
-  publishReport: (id: string) => request<{ status: string; notionUrl: string }>(`/api/reports/${id}/publish`, json("POST")),
-  unshareReport: (id: string) => request<{ revoked: number; notionTrashed: boolean; status: "DRAFT" }>(`/api/reports/${id}/unshare`, json("POST")),
+  reportViewer: (id: string) => request<ReportViewerDetail>(`/api/reports/${id}/viewer`),
+  saveReportViewer: (id: string, body: { markdown?: string }) =>
+    request<{ ok: true; issues: ViewerIssue[] }>(`/api/reports/${id}/viewer`, json("PUT", body)),
+  reportViewerPreview: (id: string) => request<{ payload: ReportPayload; issues: ViewerIssue[] }>(`/api/reports/${id}/viewer/preview`),
+  publishReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/publish`, json("POST")),
+  unpublishReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/unpublish`, json("POST")),
+  rotateReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/rotate`, json("POST")),
 };

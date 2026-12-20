@@ -4,6 +4,7 @@ import { ALL_FEATURES, type ImportFeatures } from "@ctm/services";
 import Fastify from "fastify";
 import { authPlugin } from "./auth/plugin.ts";
 import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
+import { type PublicReportOptions, registerPublicReportRoutes } from "./routes-public-report.ts";
 import { type ReportDeps, registerReportRoutes } from "./routes-report.ts";
 import { registerExportRoutes } from "./routes-export.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
@@ -26,12 +27,14 @@ export interface AppDeps {
   storage: Storage;
   /** GET a JSON document from a public API (GBIF). Tests pass a fake; the default does the real request. */
   fetchJson?: (url: string) => Promise<unknown>;
-  /** Report publishing (Notion + pCloud). Left out = the report routes do not exist (404): a public server never gets it. */
+  /** Report publishing (the report website + pCloud links). Left out = the report routes do not exist (404): a public server never gets it. */
   reports?: ReportDeps;
 }
 
 export interface AppOptions extends AuthRouteOptions {
   allowedOrigins?: string[];
+  /** Who may read /public/reports/* from a browser page (see routes-public-report.ts). */
+  reportViewer?: PublicReportOptions;
   /** Largest single upload in bytes (default 2 GB, or UPLOAD_MAX_BYTES). */
   uploadMaxBytes?: number;
   /** Which import features this server runs (default: all, for tests). The real server derives it from the environment. */
@@ -93,6 +96,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerTaxaRoutes(app, deps.prisma);
     registerSpeciesLinkRoutes(app, deps.prisma, deps.fetchJson);
     if (deps.reports) registerReportRoutes(app, deps.prisma, deps.reports);
+    registerPublicReportRoutes(app, deps.prisma, opts.reportViewer);
   }
   return app;
 }
