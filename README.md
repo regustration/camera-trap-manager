@@ -98,19 +98,19 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 
 1. 在**報告列表**依名稱搜尋、依「草稿／已發佈」篩選，或按「繼續編輯」開啟最近的草稿。
 2. 按「＋ 建立報告」，選擇「全部調查期間」或「自訂日期」。報告涵蓋本專案全部布設，不套用側欄的批次篩選。可調整每物種精選數，並展開設定選擇 RAI／OI、獨立偵測間隔與要納入的圖表。按「建立草稿」後，系統會建立統計快照、自動產生文字，並依評星挑選精選影像（每種預設 3 個，限已評星的影片或照片）。
-3. 在編輯頁切換**文字、圖表、精選影像、整份預覽、報告網站**頁籤。右側的報告摘要顯示調查範圍、統計設定、快照時間和內容數量。
+3. 在編輯頁切換**文字、圖表、精選影像、整份預覽**頁籤；標題在頁籤上方。右側的報告摘要（整份預覽頁不顯示）列出調查範圍、統計設定、快照時間和內容數量。
    - 在「文字」修改標題或內文後，按「儲存變更」。離開時會提醒尚未儲存的內容。
    - 在「圖表」每次檢視一張圖，並勾選或取消「納入報告」。草稿可瀏覽全部圖表與物種統計表，未納入的項目也能預覽。
    - 在「精選影像」可依物種篩選、從已評星候選加入，或把影像移出報告。移出報告會保留原始檔。點縮圖可開啟影片播放視窗。
 4. 新增或修改標記後，可在報告摘要按「更新統計」，依原調查期間和偵測間隔重算快照。精選清單與原有文字預設保留。只更新統計或更換豐度指標後，請確認文字和圖表一致，再按「已核對文字」。
-5. 在「報告網站」分頁用自訂 markdown 編輯網頁內容（可插入圖表、物種表、精選影像、提示框與統計數字），旁邊即時預覽。專案管理員按「發佈」後，系統會為精選原始檔建立 pCloud 公開連結，並凍結內容、產生網址；之後再編輯不影響公開頁，按「發佈更新」才換。可「撤下」（同時撤銷 pCloud 連結）或「更換網址」。設計與驗證見 [docs/report-viewer-design.md](docs/report-viewer-design.md)。
+5. 「整份預覽」頁顯示讀者會看到的樣子（已儲存的內容；圖表可放大，滑鼠移到圖表標記會顯示數值，物種表可排序）。專案管理員按頁面底部固定列的「發佈網站」後，系統會為精選原始檔建立 pCloud 公開連結，並凍結內容、產生網址；之後再編輯不影響公開頁，按「發佈更新」才換。可「撤下」（同時撤銷 pCloud 連結）或「更換網址」。設計與驗證見 [docs/report-viewer-design.md](docs/report-viewer-design.md)。
 6. 可在報告列表或編輯頁的「更多操作」刪除報告。刪除草稿會一起移除精選清單，原始檔仍會保留。已發佈或留有分享連結的報告由專案管理員刪除，系統會先撤下網站並撤銷連結。
 
 **設定**（`.env`，範例見 `.env.example`）：`PCLOUD_ACCESS_TOKEN`（`pnpm p0:pcloud auth` 取得）、`PCLOUD_STORAGE_PATH`、`REPORT_VIEWER_URL`（viewer 的公開網址）。pCloud 應用程式若是「Specific folder only」，`STORAGE_DIR` 必須放在它的沙盒資料夾內（`P:\Applications\<應用程式名稱>\storage`，`PCLOUD_STORAGE_PATH=/storage`）。沒設齊時草稿照常可用，只有發佈不能按。
 
 **已移除的 Notion 發佈**（2026-12-20）：報告不再上傳到 Notion，`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID` 已不使用，可從 `.env` 刪掉。之前發佈的 Notion 頁面不會自動刪除，需要時請在 Notion 自行刪除。
 
-**費用與限制**：pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。
+**費用與限制**：pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。viewer 的設定檔目前指向 `http://localhost:3000`，只有這台電腦能讀到資料；要給別人看，需先讓 API 有對外網址再重新部署 viewer。
 
 ## 搜尋全專案
 
@@ -367,14 +367,18 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 | 文件 | 內容 |
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | 整個計畫與目前進度、還沒做的事、已知限制 |
-| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開）：程式分工、匯入流程、現在與規劃中的部署（R2）、規劃中的播放與報告流程 |
-| [docs/deployment-plan.md](docs/deployment-plan.md) | **部署與報告規劃（2026-12-02，尚未實作）**：API／資料庫上雲、影片走 Cloudflare R2、分析報告分享、R2 容量與費用推估、Cloudflare 官方資料查證、決策記錄 |
-| [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計、待辦清單（2026-12-02 方向已修訂：公開平台改走 R2，rclone 掛載降為備案） |
+| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開）：程式分工、匯入流程、現在與規劃中的部署（R2）、製作報告流程（已實作）與規劃中的播放流程 |
+| [docs/report-viewer-design.md](docs/report-viewer-design.md) | 報告網站設計：pCloud 靜態 viewer、公開唯讀 API、公開資料的白名單、發佈流程與驗證記錄 |
+| [docs/batch-plan.md](docs/batch-plan.md) | 批次整理的設計（SD 卡批次、整理狀態與歸檔、事件分組）；已實作 |
 | [docs/inbox-design.md](docs/inbox-design.md) | 收件匣匯入的設計與實作時的調整 |
+| [docs/deployment-plan.md](docs/deployment-plan.md) | **上雲規劃（尚未實作，先不排工）**：API／資料庫上雲、影片走 Cloudflare R2、容量與費用推估、決策記錄；§3.3 是報告網站的流程 |
+| [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計 |
 | [docs/backup.md](docs/backup.md) | 資料庫與關鍵影片備份 |
 | [docs/lan-serve.md](docs/lan-serve.md) | 暫時對區網開放（`pnpm serve:lan`）：啟動步驟、防火牆、帳號、worker、風險與疑難排解 |
 | [docs/sample-analysis.md](docs/sample-analysis.md) | 樣本影片分析（為什麼時間要當牆上時鐘、為什麼要做瀏覽版） |
-| [docs/pcloud-setup.md](docs/pcloud-setup.md) | pCloud API（OAuth App）申請記錄；**目前不使用**，檔案走 pCloud Drive |
+| [docs/pcloud-setup.md](docs/pcloud-setup.md) | pCloud OAuth App 申請與驗證（只用於製作報告的公開連結；儲存走 pCloud Drive） |
+| [docs/species-catalog-maintenance-plan.md](docs/species-catalog-maintenance-plan.md) | 物種名錄與保育等級的維護方式 |
+| [docs/styling.md](docs/styling.md) | 前端樣式慣例（Tailwind 與既有 CSS 的分工） |
 | [data/taxa/README.md](data/taxa/README.md) | 物種參考名錄的出處與授權 |
 
 ## 設計原則

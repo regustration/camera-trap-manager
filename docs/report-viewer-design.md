@@ -1,10 +1,10 @@
 # 報告網站設計稿：pCloud 靜態 viewer + 公開唯讀 API + markdown 報告
 
-狀態（2026-12-20）：**P1–P6 已實作，並已在本機用真實資料驗證（§13）；尚未部署到公開平台。** 取代原本的 Notion 發佈流程，**Notion 已於 2026-12-20 移除**。使用者 2026-12-20 決定走 **API 版**（報告之間要彼此隔離）。§2 是用真實 pCloud 帳號與使用者自己的 Chrome 量到的結果。
+狀態（2026-12-21）：**P1–P6 已實作，並已在本機用真實資料驗證（§13）；viewer 已部署到 pCloud Public Folder，但它讀的是 `http://localhost:3000`，公開 API 尚未對外。** 取代原本的 Notion 發佈流程，**Notion 已於 2026-12-20 移除**。使用者 2026-12-20 決定走 **API 版**（報告之間要彼此隔離）。§2 是用真實 pCloud 帳號與使用者自己的 Chrome 量到的結果。
 
 ## 1. 目標與結論
 
-目標：報告在 APP 內編輯、儲存；讀者用一個網址打開圖表豐富的網頁；內容是**自訂 markdown**，圖表由快照資料即時畫，不受 Notion 免費版限制（Notion 發佈已移除）。
+目標：報告在 APP 內編輯、儲存；讀者用一個網址打開圖表豐富的網頁；內容是 markdown（由報告文字與圖表清單自動產生，APP 介面不提供手動編輯 markdown），圖表由快照資料即時畫。
 
 - **viewer**：一支靜態網頁（HTML + 打包好的 JS），放在 pCloud Public Folder。它只負責顯示，**不含任何報告內容**。
 - **資料**：viewer 依網址上的 token 呼叫公開平台的 `GET /public/reports/:token`，取得 `ReportPayload`（含 markdown、統計快照、精選媒體清單）。
@@ -39,7 +39,7 @@
 ```
 本機 APP（編輯、預覽、發佈）                    公開平台（PUBLIC_MODE，唯讀）
 ┌─────────────────────────────┐   共用資料庫    ┌──────────────────────────────┐
-│ 報告編輯器（markdown）       │ ◀────────────▶ │ GET /public/reports/:token    │
+│ 報告編輯頁（文字、圖表、精選）│ ◀────────────▶ │ GET /public/reports/:token    │
 │ 預覽 = 同一份 viewer 元件    │  (Tailscale)   │ GET /public/reports/:token/   │
 │ 發佈：凍結 payload、發 token │                │       thumb/:n  （縮圖，取自DB）│
 └─────────────────────────────┘                └───────────────▲──────────────┘
@@ -208,7 +208,7 @@ interface ReportPayload {
 
 1. **P1 payload 與 markdown 規格**（`packages/core`）：`report-markdown.ts`、`report-public.ts`、`report-browser.ts`（瀏覽器可載入的子集，匯入路徑 `@ctm/core/report`）。
 2. **P2 viewer**：`packages/report-view`（渲染函式與樣式，viewer 與 APP 預覽共用）、`apps/report-viewer`（Vite，輸出 index.html、viewer.js、viewer.css、config.json，約 130 KB）。圖表換色用 `themedChartSvg`（見 §9.1 實作註記）。
-3. **P3 APP 編輯器**：`ReportSitePanel.vue`，「製作報告」多一個「報告網站」分頁：markdown 編輯（停手 0.9 秒自動儲存）、插入圖表／表格／影像／提示框／統計數字、錯誤與提醒清單（點「第 N 行」跳到該行）、隱藏點位名稱、即時預覽、發佈／發佈更新／更換網址／撤下。
+3. **P3 APP 編輯頁**：「整份預覽」分頁用 `packages/report-view` 畫出與公開網站相同的頁面，頁面底部有固定的發佈列（發佈網站／發佈更新、網址、更換網址、撤下）；標題在頁籤上方。圖表的滑鼠提示與深色主題在編輯頁的「圖表」分頁與預覽都一樣。API 仍接受自訂 markdown（`PUT /api/reports/:id/viewer`），但介面沒有編輯入口，也沒有「隱藏點位名稱」這類選項。
 4. **P4 資料庫與端點**：`routes-report-viewer.ts`（本機）、`routes-public-report.ts`（公開）。
 5. **P5 部署與驗證**：`pnpm report:deploy-viewer`；驗證結果見 §13。
 6. **P6 文件**：本文、[deployment-plan.md](deployment-plan.md) §3.3、`architecture.html` 與已發佈的 artifact 已更新。
@@ -229,13 +229,13 @@ interface ReportPayload {
 - **自動測試**：core 207、report-view 7、API 381（含新增 `report-viewer.integration.test.ts` 17 項）、web 等其餘套件全部通過；所有套件型別檢查與 `pnpm check:css` 通過。
 - **用現有資料建立報告**：用開發資料庫的「峨眉-宗凡果園」（428 個檔案、9 個物種、12 個精選影片）建立一份報告並發佈。原始檔的下載連結用占位網址，**沒有為你的原始影片建立真實的 pCloud 公開連結**。
 - **本機 viewer → 本機 API**：Vite 開發伺服器（5174）讀本機 API，深色、淺色、手機寬度（400px）都正常；圖表隨主題換色；縮圖顯示；物種表可排序；找不到報告時顯示說明。
-- **APP 編輯器**：在你的 APP 內編輯，自動儲存；故意打錯圖表名稱時，錯誤清單顯示「第 48 行」、發佈按鈕停用、預覽提示修正；點行號會選取該行；修正後發佈更新，第 2 版內容立即成為公開版本。
+- **APP 編輯器**（2026-12-20 當時的版本，含手動編輯 markdown 的面板，之後已拿掉）：故意打錯圖表名稱時錯誤清單與發佈按鈕停用的行為仍由 API 測試保證（發佈前會檢查內容）。
 - **pCloud 上的 viewer → localhost API（你的 Chrome）**：viewer 部署在 `P:\Public Folder\report`，從 `https://filedn.com/…/report/index.html#<token>` 讀 `http://localhost:3000` 的資料，整份報告（圖表、物種表、影像、提示框）正確顯示。靜態檔的 Content-Type 都正確。
 - **公開資料檢查**：實際回應中找不到座標、時區與資料庫編號（這個資料集的點位沒有座標；座標不外洩由單元測試與 API 測試用有座標的資料保證）。
 - **清理**：驗證用報告、暫時使用者與暫時伺服器都已移除；viewer 仍留在 Public Folder，`config.json` 指向 `http://localhost:3000`，部署到公開平台時要重新執行部署指令。
 
 ### 還沒做
-- 公開平台尚未部署，viewer 目前只能由你的電腦讀到資料。
+- 公開 API 尚未對外，viewer 目前只能由你的電腦讀到資料。viewer 在 2026-12-21 重新部署過（含圖表提示與深色熱度圖）。
 - `CameraTrapStorage` 仍在 Public Folder 內（§10），需你自己移出。
 - 沒有用真實 pCloud 帳號走過「發佈時建立下載連結」與「撤下時撤銷連結」（測試用的是假的提供者）。
 - 手機實機、列印預覽沒看（瀏覽器模擬手機寬度已看）。
