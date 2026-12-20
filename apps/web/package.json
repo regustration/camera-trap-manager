@@ -16,6 +16,7 @@
     "@ctm/report-view": "workspace:*",
     "@floating-ui/dom": "^1.8.1",
     "leaflet": "^1.9.4",
+    "naive-ui": "2.45.3",
     "vue": "^3.5.47",
     "vue-router": "^5.7.1"
   },
