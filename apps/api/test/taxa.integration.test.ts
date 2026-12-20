@@ -103,6 +103,23 @@ describe.skipIf(!up)("species reference list", () => {
       expect((await prisma.taxonCatalog.findUniqueOrThrow({ where: { taicolId: "t1" } })).sourceVersion).toBe("v2");
     });
 
+    it("reports level changes (and writes nothing on a dry run)", async () => {
+      const snap = await collectTaxa(["Mammalia"], { fetchJson: fakeFetch });
+      const withLevel = (id: string, level: string | null) => ({ ...snap, taxa: snap.taxa.map((x) => (x.entry.taicolId === id ? { ...x, entry: { ...x.entry, protectedLevel: level } } : x)) });
+      const first = await importSnapshot(prisma, withLevel("t1", "III"), "v1");
+      expect(first.changes).toEqual([expect.objectContaining({ kind: "NEW_PROTECTED", taicolId: "t1", from: null, to: "III" })]);
+
+      const project = await prisma.project.findFirstOrThrow();
+      await prisma.species.create({ data: { projectId: project.id, commonName: "山羌", taicolId: "t1" } });
+
+      const dry = await importSnapshot(prisma, withLevel("t1", "II"), "v2", { dryRun: true });
+      expect(dry.changes).toEqual([expect.objectContaining({ kind: "LEVEL_CHANGED", taicolId: "t1", from: "III", to: "II", projectsUsing: 1 })]);
+      expect((await prisma.taxonCatalog.findUniqueOrThrow({ where: { taicolId: "t1" } })).protectedLevel).toBe("III"); // untouched
+
+      await importSnapshot(prisma, withLevel("t1", "II"), "v2");
+      expect((await prisma.taxonCatalog.findUniqueOrThrow({ where: { taicolId: "t1" } })).protectedLevel).toBe("II");
+    });
+
     it("a failed GBIF request leaves the entry without a key instead of stopping the import", async () => {
       const flaky = async (url: string) => {
         if (url.includes("api.gbif.org")) throw new Error("network down");

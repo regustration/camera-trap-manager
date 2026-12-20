@@ -132,10 +132,33 @@ export interface ImportReport {
   byOutcome: Record<GbifOutcome, number>;
   /** Entries without a safe GBIF key, for a person to look at. */
   review: Array<{ taicolId: string; scientificName: string; commonNameZh: string | null; rank: string; outcome: GbifOutcome; gbifRank: string | null; gbifMatchType: string | null }>;
+  /** What this import changes about protection level, IUCN category and scientific name, for a person to check against the official notice. */
+  changes: CatalogChange[];
 }
 
-export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, sourceVersion: string): Promise<ImportReport> {
-  const existing = new Set((await prisma.taxonCatalog.findMany({ select: { taicolId: true } })).map((r) => r.taicolId));
+export type ChangeKind = "LEVEL_CHANGED" | "IUCN_CHANGED" | "NAME_CHANGED" | "NEW_PROTECTED" | "REMOVED" | "KEPT_IN_USE";
+
+// a type alias (not an interface) so it can be handed to toCsv
+export type CatalogChange = {
+  kind: ChangeKind;
+  taicolId: string;
+  scientificName: string;
+  commonNameZh: string | null;
+  from: string | null;
+  to: string | null;
+  /** How many project species point at this entry (their displayed level changes with it). */
+  projectsUsing: number;
+};
+
+export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, sourceVersion: string, opts: { dryRun?: boolean } = {}): Promise<ImportReport> {
+  const dry = opts.dryRun === true;
+  const before = new Map(
+    (await prisma.taxonCatalog.findMany({ select: { taicolId: true, scientificName: true, commonNameZh: true, protectedLevel: true, iucn: true } })).map((r) => [r.taicolId, r]),
+  );
+  const existing = new Set(before.keys());
+  const usage = new Map<string, number>();
+  for (const g of await prisma.species.groupBy({ by: ["taicolId"], where: { taicolId: { not: null } }, _count: { _all: true } })) usage.set(g.taicolId!, g._count._all);
+  const changes: CatalogChange[] = [];
   const report: ImportReport = {
     total: snap.taxa.length,
     created: 0,
@@ -144,6 +167,7 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
     keptInUse: 0,
     byOutcome: { EXACT: 0, SYNONYM: 0, REVIEW: 0, NONE: 0 },
     review: [],
+    changes,
   };
   const inSnapshot = new Set<string>();
 
@@ -162,10 +186,18 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
         gbifMatchType: gbif?.matchType ?? null,
       });
     }
+    const old = before.get(entry.taicolId);
+    const note = (kind: ChangeKind, from: string | null, to: string | null) =>
+      changes.push({ kind, taicolId: entry.taicolId, scientificName: entry.scientificName, commonNameZh: entry.commonNameZh, from, to, projectsUsing: usage.get(entry.taicolId) ?? 0 });
+    if (old) {
+      if ((old.protectedLevel ?? null) !== (entry.protectedLevel ?? null)) note("LEVEL_CHANGED", old.protectedLevel, entry.protectedLevel);
+      if ((old.iucn ?? null) !== (entry.iucn ?? null)) note("IUCN_CHANGED", old.iucn, entry.iucn);
+      if (old.scientificName !== entry.scientificName) note("NAME_CHANGED", old.scientificName, entry.scientificName);
+    } else if (entry.protectedLevel) note("NEW_PROTECTED", null, entry.protectedLevel);
     // the search text is rebuilt here, so a change to the normalising rules reaches an old snapshot too
     const data = { ...entry, searchKey: buildSearchKey(entry), gbifKey, gbifMatch, sourceVersion };
     const { taicolId, ...update } = data;
-    await prisma.taxonCatalog.upsert({ where: { taicolId }, create: data, update: { ...update, importedAt: new Date() } });
+    if (!dry) await prisma.taxonCatalog.upsert({ where: { taicolId }, create: data, update: { ...update, importedAt: new Date() } });
     if (existing.has(taicolId)) report.updated++;
     else report.created++;
   }
@@ -173,9 +205,13 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
   if (gone.length) {
     const used = new Set((await prisma.species.findMany({ where: { taicolId: { in: gone } }, select: { taicolId: true } })).map((s) => s.taicolId!));
     const unused = gone.filter((id) => !used.has(id));
-    await prisma.taxonCatalog.deleteMany({ where: { taicolId: { in: unused } } });
+    if (!dry) await prisma.taxonCatalog.deleteMany({ where: { taicolId: { in: unused } } });
     report.removed = unused.length;
     report.keptInUse = used.size;
+    for (const id of gone) {
+      const o = before.get(id)!;
+      changes.push({ kind: used.has(id) ? "KEPT_IN_USE" : "REMOVED", taicolId: id, scientificName: o.scientificName, commonNameZh: o.commonNameZh, from: o.protectedLevel, to: null, projectsUsing: usage.get(id) ?? 0 });
+    }
   }
   return report;
 }

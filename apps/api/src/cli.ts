@@ -220,12 +220,22 @@ try {
     } else {
       snap = JSON.parse(await readFile(file, "utf8")) as TaxaSnapshot;
     }
-    const r = await importSnapshot(prisma, snap, `TaiCOL ${snap.fetchedAt.slice(0, 10)}`);
+    const dry = args.includes("--dry-run");
+    const r = await importSnapshot(prisma, snap, `TaiCOL ${snap.fetchedAt.slice(0, 10)}`, { dryRun: dry });
+    if (dry) console.log("--dry-run: nothing was written to the database");
     console.log(`${r.total} taxa: ${r.created} new, ${r.updated} updated, ${r.removed} removed (no longer listed), ${r.keptInUse} no longer listed but kept (a project uses them)`);
     console.log(`GBIF key: ${r.byOutcome.EXACT} exact, ${r.byOutcome.SYNONYM} via accepted name, ${r.byOutcome.REVIEW} to review, ${r.byOutcome.NONE} none`);
     const reviewFile = join(dirname(file), "review.csv");
     await writeFile(reviewFile, toCsv(["taicolId", "scientificName", "commonNameZh", "rank", "outcome", "gbifRank", "gbifMatchType"], r.review), "utf8");
     console.log(`no GBIF key for ${r.review.length} (listed in ${reviewFile})`);
+    // Level / IUCN / name changes, to check against the official notice before (or after) the import.
+    const changesFile = join(dirname(file), `changes-${snap.fetchedAt.slice(0, 10)}.csv`);
+    await writeFile(changesFile, toCsv(["kind", "taicolId", "scientificName", "commonNameZh", "from", "to", "projectsUsing"], r.changes), "utf8");
+    const count = (k: string) => r.changes.filter((c) => c.kind === k).length;
+    console.log(`changes: ${count("LEVEL_CHANGED")} level, ${count("IUCN_CHANGED")} IUCN, ${count("NAME_CHANGED")} name, ${count("NEW_PROTECTED")} new protected, ${count("REMOVED")} removed, ${count("KEPT_IN_USE")} kept in use (listed in ${changesFile})`);
+    for (const c of r.changes.filter((c) => c.kind === "LEVEL_CHANGED" || c.kind === "NEW_PROTECTED")) {
+      console.log(`  ${c.commonNameZh ?? c.scientificName}: ${c.from ?? "-"} -> ${c.to ?? "-"}${c.projectsUsing ? `  (used by ${c.projectsUsing} project species)` : ""}`);
+    }
   } else if (cmd === "recompute" && args[0]) {
     // Re-derive takenAt/status/events from raw times + corrections (e.g. after the rules changed).
     console.log(`recomputed ${await recomputeDeploymentTimes(prisma, args[0])} media`);
@@ -235,7 +245,7 @@ try {
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
         "       inbox scan | inbox status\n" +
         "       jobs | enqueue-missing [deploymentId] | migrate-thumbnails | requeue-failed | backup-videos [dir] [--dry-run]\n" +
-        "       import-taxa [--fetch] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
+        "       import-taxa [--fetch] [--dry-run] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );
     process.exitCode = 2;
   }
