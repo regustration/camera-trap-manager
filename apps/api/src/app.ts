@@ -21,6 +21,7 @@ import { registerTaxaRoutes } from "./routes-taxa.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
 import { registerTripRoutes } from "./routes-trips.ts";
 import { registerRecoveryRoutes } from "./routes-recovery.ts";
+import { registerEventCardRoutes } from "./routes-event-cards.ts";
 import { registerDataRoutes } from "./routes.ts";
 import { previewBody } from "./schemas.ts";
 
@@ -95,6 +96,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerBatchRoutes(app, deps.prisma);
     registerTripRoutes(app, deps);
     registerRecoveryRoutes(app, deps.prisma);
+    registerEventCardRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);

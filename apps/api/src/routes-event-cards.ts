@@ -1,0 +1,130 @@
+// Events as cards (P10): the same filters as the media search, answered one event at a time.
+//
+//   GET /api/projects/:id/event-cards?deployment=&batch=&q=&tagged=&from=&to=&…&limit=&offset=
+//
+// An event is listed when at least one of its files passes the filters, and then it is listed whole: a file name
+// that hits one clip of an event shows the full event once, with the matching clips marked. Order and paging are on
+// events (newest first, id as the tie-break), and the per-event summary is read only for the page being returned.
+import type { PrismaClient } from "@ctm/db";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+import { filterShape, mediaScope } from "./search-filter.ts";
+
+const query = z.object({
+  ...filterShape,
+  order: z.enum(["asc", "desc"]).default("desc"),
+  limit: z.coerce.number().int().min(1).max(100).default(48),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+
+const FILES_PER_EVENT = 200;
+
+export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClient) {
+  app.get<{ Params: { id: string } }>("/api/projects/:id/event-cards", async (req, reply) => {
+    if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
+    const parsed = query.safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_query", message: parsed.error.issues[0]?.message ?? "查詢條件不正確" });
+    const { order, limit, offset, ...f } = parsed.data;
+    if (f.from && f.to && f.from > f.to) return reply.code(400).send({ error: "invalid_query", message: "起始日期不能晚於結束日期" });
+
+    const { where, info, deploymentIds } = await mediaScope(prisma, req.params.id, f);
+    const eventWhere = { deploymentId: { in: deploymentIds }, media: { some: where } };
+    const [total, events] = await Promise.all([
+      prisma.event.count({ where: eventWhere }),
+      prisma.event.findMany({
+        where: eventWhere,
+        orderBy: [{ startAt: order }, { id: order }],
+        skip: offset,
+        take: limit,
+        select: {
+          id: true,
+          deploymentId: true,
+          batchId: true,
+          startAt: true,
+          endAt: true,
+          keepBackup: true,
+          batch: { select: { name: true, curation: true } },
+          observations: {
+            orderBy: { createdAt: "asc" },
+            select: { observationType: true, count: true, species: { select: { commonName: true } } },
+          },
+          media: {
+            where: { deletedAt: null },
+            orderBy: [{ takenAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              type: true,
+              originalFilename: true,
+              takenAt: true,
+              durationSec: true,
+              rating: true,
+              note: true,
+              backedUpAt: true,
+              proxyPath: true,
+              thumbnail: { select: { mediaId: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    // Which files of these events passed the filters (the rest are shown as part of the event only).
+    const hits = new Set(
+      (
+        await prisma.media.findMany({
+          where: { AND: [where, { eventId: { in: events.map((e) => e.id) } }] },
+          select: { id: true },
+        })
+      ).map((m) => m.id),
+    );
+
+    return {
+      total,
+      offset,
+      items: events.map((e) => {
+        const d = info.get(e.deploymentId)!;
+        const videos = e.media.filter((m) => m.type === "VIDEO").length;
+        const stars = e.media.map((m) => m.rating ?? 0);
+        const real = e.observations.filter((o) => o.observationType !== "unclassified");
+        const preview = e.media.find((m) => m.thumbnail !== null) ?? e.media[0] ?? null;
+        return {
+          id: e.id,
+          deploymentId: e.deploymentId,
+          batchId: e.batchId,
+          batchName: e.batch?.name ?? null,
+          archived: e.batch?.curation === "ARCHIVED",
+          cameraName: d.camera.name,
+          locationName: d.locationName,
+          timezone: d.timezone,
+          startAt: e.startAt,
+          endAt: e.endAt,
+          fileCount: e.media.length,
+          videoCount: videos,
+          photoCount: e.media.length - videos,
+          maxRating: stars.length ? Math.max(...stars) || null : null,
+          tagged: real.length > 0,
+          observations: real.map((o) => ({ type: o.observationType, speciesName: o.species?.commonName ?? null, count: o.count })),
+          keepBackup: e.keepBackup,
+          // "備份中" until every original of a flagged event has its second copy
+          backup: !e.keepBackup ? null : e.media.every((m) => m.backedUpAt !== null) ? ("done" as const) : ("pending" as const),
+          previewMediaId: preview?.id ?? null,
+          previewHasThumb: preview?.thumbnail != null,
+          files: e.media.slice(0, FILES_PER_EVENT).map((m) => ({
+            id: m.id,
+            filename: m.originalFilename,
+            type: m.type,
+            takenAt: m.takenAt,
+            durationSec: m.durationSec,
+            rating: m.rating,
+            note: m.note,
+            hasThumb: m.thumbnail !== null,
+            hasProxy: m.proxyPath !== null,
+            matched: hits.has(m.id),
+          })),
+          moreFiles: Math.max(0, e.media.length - FILES_PER_EVENT),
+        };
+      }),
+    };
+  });
+}
