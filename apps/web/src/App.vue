@@ -47,6 +47,8 @@ import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overl
 import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
 import { toast } from "@/lib/toast";
 import { askConfirm } from "@/lib/confirm";
+import { createLatest } from "@/lib/latest";
+import { confirmLeave, dirtyDrafts } from "@/lib/leaveGuard";
 import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
@@ -230,11 +232,14 @@ const playingReadonly = computed(
 );
 /** After the dialog saved something: refresh the lists without the loading state, so the dialog stays as it is. */
 async function refreshQuiet() {
+  const key = scopeKey();
+  if (loadedKey !== key) return; // nothing of this scope is on screen to refresh
   try {
     const [m, e] = await Promise.all([
       api.media(deploymentId.value, batchId.value),
       api.events(deploymentId.value, batchId.value),
     ]);
+    if (scopeKey() !== key) return; // the scope moved on while this was on its way
     media.value = m.media;
     events.value = e.events;
   } catch {
@@ -310,6 +315,8 @@ function switchProject(id: string) {
   tagging.value = null;
   correcting.value = null;
   tagNote.value = null;
+  deploymentLoad.invalidate(); // whatever the old project still has on its way is not for this one
+  loadedKey = null;
   activeProjectId.value = id;
   const next = deploymentFor(id);
   if (panel.value === "members") membersProjectId.value = id;
@@ -330,19 +337,40 @@ async function loadDeployment() {
     showPendingEvent();
   }
 }
+/**
+ * Each load takes a ticket and remembers the project, deployment and batch it was for. An answer that arrives after a newer
+ * load began, or after the person moved to another project, deployment or batch, is dropped whole: rows, numbers, errors.
+ * Files, events and corrections are fetched only for the pages that show them (files, events); the other pages need the
+ * batch list alone, so a project page does not pull a whole batch of files.
+ */
+const deploymentLoad = createLatest();
+let loadedKey: string | null = null; // "deployment:batch" the media / events on screen belong to
+const scopeKey = () => `${deploymentId.value}:${batchId.value}`;
+async function ensureData() {
+  if (needsData.value && loadedKey !== scopeKey() && deploymentId.value) await run(loadDeployment);
+}
 async function loadDeploymentNow() {
-  if (!deploymentId.value) {
+  const ticket = deploymentLoad.begin();
+  const projectAtStart = activeProjectId.value;
+  const deploymentAtStart = deploymentId.value;
+  const stale = () => !deploymentLoad.isCurrent(ticket) || activeProjectId.value !== projectAtStart || deploymentId.value !== deploymentAtStart;
+  if (!deploymentAtStart) {
     // The last deployment was deleted: do not leave its rows on screen.
     media.value = [];
     corrections.value = [];
     events.value = [];
     batches.value = [];
     batchId.value = ALL_BATCHES;
+    loadedKey = null;
     return;
   }
   // Batches first: the chosen batch decides which media and events are fetched.
   const pid = current.value?.projectId;
-  if (pid) batches.value = (await api.batches(pid)).batches;
+  if (pid) {
+    const fresh = (await api.batches(pid)).batches;
+    if (stale()) return;
+    batches.value = fresh;
+  }
   if (pendingBatch !== null) {
     batchId.value = pendingBatch; // from the address; kept by validBatchId while it belongs to the deployment
     pickDefaultBatch = false;
@@ -352,11 +380,21 @@ async function loadDeploymentNow() {
     ? defaultBatchId(batches.value, deploymentId.value)
     : validBatchId(batches.value, deploymentId.value, batchId.value);
   pickDefaultBatch = false;
+  if (!needsData.value) {
+    media.value = [];
+    corrections.value = [];
+    events.value = [];
+    loadedKey = null;
+    return;
+  }
+  const batchAtStart = batchId.value;
   const [m, c, e] = await Promise.all([
-    api.media(deploymentId.value, batchId.value),
-    api.corrections(deploymentId.value),
-    api.events(deploymentId.value, batchId.value),
+    api.media(deploymentAtStart, batchAtStart),
+    api.corrections(deploymentAtStart),
+    api.events(deploymentAtStart, batchAtStart),
   ]);
+  if (stale() || batchId.value !== batchAtStart) return;
+  loadedKey = `${deploymentAtStart}:${batchAtStart}`;
   tz.value = m.timezone;
   media.value = m.media;
   corrections.value = c;
@@ -366,7 +404,9 @@ async function loadDeploymentNow() {
 }
 
 async function loadSpecies() {
-  species.value = projectId.value ? await api.species(projectId.value) : [];
+  const pid = projectId.value;
+  const list = pid ? await api.species(pid) : [];
+  if (projectId.value === pid) species.value = list; // not for a project the person has already left
 }
 
 async function run(fn: () => Promise<void>) {
@@ -487,7 +527,7 @@ function onTripsTab(t: TripsTab) {
   go("trips");
 }
 /** The inspection an upload was started from (its day pre-fills the collection day and the link is made with the batch). */
-const uploadVisit = ref<{ id: string; day: string | null; label: string; retryBatchId: string | null } | null>(null);
+const uploadVisit = ref<{ id: string; deploymentId: string; day: string | null; label: string; retryBatchId: string | null } | null>(null);
 /** Bumped for every new card so the upload panel starts from nothing (no visit, no batch, no earlier file list). */
 const uploadRound = ref(0);
 function onUploadNewCard() {
@@ -496,7 +536,7 @@ function onUploadNewCard() {
 }
 async function startVisitImport(v: RecoveryItem) {
   uploadRound.value++;
-  uploadVisit.value = { id: v.id, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
+  uploadVisit.value = { id: v.id, deploymentId: v.deploymentId, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
   const why = await openTarget(v.deploymentId, "", "upload");
   if (why) {
     uploadVisit.value = null;
@@ -507,6 +547,13 @@ async function startVisitImport(v: RecoveryItem) {
 // the panel for a moment) must not, or the upload would silently lose its visit and start an unlinked batch.
 watch(panel, (p, was) => {
   if (was === "upload" && p !== "upload") uploadVisit.value = null;
+});
+// The visit belongs to one deployment: choosing another on the upload page must not carry it along.
+watch(deploymentId, (id) => {
+  if (uploadVisit.value && uploadVisit.value.deploymentId !== id) {
+    uploadVisit.value = null;
+    uploadRound.value++;
+  }
 });
 
 // ---- 開始標記: the batch picker first, then the focused tagging workspace.
@@ -526,22 +573,13 @@ function toggleFullscreen() {
   else void document.documentElement.requestFullscreen?.().catch(() => toast("這個瀏覽器不能進入全螢幕。", "error"));
 }
 
-/** An unsaved tag in the form must not vanish silently when the person leaves the batch. */
-async function keepDraft(): Promise<boolean> {
-  if (!tagPanelRef.value?.hasDraft()) return true;
-  return askConfirm({
-    title: "還有沒儲存的標記",
-    message: ["表單裡的內容還沒加入標記，離開後會消失。"],
-    confirmLabel: "放棄並離開",
-    cancelLabel: "繼續標記",
-    danger: true,
-  });
-}
 async function refreshPicker() {
+  const pid = activeProjectId.value;
   pickerLoading.value = true;
   pickerError.value = null;
   try {
-    batches.value = (await api.batches(activeProjectId.value)).batches;
+    const fresh = (await api.batches(pid)).batches;
+    if (activeProjectId.value === pid) batches.value = fresh;
   } catch (e) {
     pickerError.value = `無法讀取批次：${(e as Error).message}`;
   } finally {
@@ -554,9 +592,10 @@ async function startTagging() {
   pickerOpen.value = true;
   await refreshPicker();
 }
+/** Choosing the target is the moment something is thrown away (a tag draft, report text): one question here, none for opening the menu. */
 async function pickBatch(b: ProjectBatch) {
-  if (focusMode.value && !(await keepDraft())) {
-    pickerOpen.value = true;
+  if (!(await confirmLeave())) {
+    pickerOpen.value = true; // cancelled: the draft, the event and the page stay as they were
     return;
   }
   const why = await openTarget(b.deploymentId, b.id, "events");
@@ -572,14 +611,13 @@ async function goFirstUntagged() {
   else tagNote.value = events.value.length ? "這一批的事件都標記完了。" : "這一批還沒有事件。";
 }
 async function exitTagging() {
-  if (!(await keepDraft())) return;
+  if (!(await confirmLeave())) return;
   tagging.value = null;
   tagNote.value = null;
   go(tagReturn === "events" ? "dashboard" : tagReturn);
 }
 async function switchBatchFromBar() {
-  if (!(await keepDraft())) return;
-  await startTagging();
+  await startTagging(); // opening the menu keeps the draft; pickBatch asks once when a target is chosen
 }
 async function unlockFromPicker(b: ProjectBatch) {
   if (!(await askConfirm({ title: "解除歸檔？", message: [`${b.cameraName} ${batchTitle(b)} 會回到「整理中」，標記與校正可以再修改。`], confirmLabel: "解除歸檔" }))) return;
@@ -705,7 +743,14 @@ function showEvent(ev: EventRow) {
   tagNote.value = null;
   revealDetail();
 }
-const selectEvent = showEvent;
+/** A click in the list or the keyboard: another event replaces this one, so a draft is asked about first. */
+async function selectEvent(ev: EventRow) {
+  if (tagging.value && tagging.value.id !== ev.id && !(await confirmLeave())) return;
+  showEvent(ev);
+}
+async function closeTagging() {
+  if (await confirmLeave()) tagging.value = null;
+}
 
 /**
  * The tagging panel saved something. Reload first, then (for the first tag of an event) move on to the next
@@ -732,9 +777,10 @@ async function onTagChanged(opts?: { advance?: boolean; goto?: string }) {
 }
 
 /** ← / → in the tagging panel: the previous event, or the next one that still needs tagging. */
-function onTagGo(direction: "next" | "prev") {
+async function onTagGo(direction: "next" | "prev") {
   const id = tagging.value?.id;
   if (!id) return;
+  if (!(await confirmLeave())) return;
   if (direction === "prev") {
     const prev = neighbour(events.value, id, -1);
     if (prev) showEvent(prev);
@@ -806,6 +852,11 @@ const ANALYSIS_PAGES: PageKey[] = ["search", "stats", "map"];
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 
 const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
+// only the file list and event pages read the per-deployment media / events
+const needsData = computed(() => page.value === "files" || page.value === "events");
+watch(needsData, (on) => {
+  if (on && !loadingCount.value) void ensureData();
+});
 const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
 const focusPanel = computed(() => panel.value !== null || showAccount.value);
@@ -814,7 +865,9 @@ let tagReturn: PageKey = "dashboard";
 watch(page, (now, before) => {
   if (now === "events" && before !== "events" && before !== "overview" && !SETTINGS_PAGES.includes(before)) tagReturn = before;
 });
-const focusMode = computed(() => page.value === "events" && !!current.value && !inSettings.value);
+// A focused workspace exists only for a batch that is known: an address that names none (or a stale one) never lands in a
+// page without the bar, it is resolved to a batch or sent back to a page that can be left (see resolveTaggingTarget).
+const focusMode = computed(() => page.value === "events" && !!current.value && !!currentBatch.value && !inSettings.value);
 watch(focusMode, (on) => {
   if (!on && document.fullscreenElement) void document.exitFullscreen();
 });
@@ -846,8 +899,9 @@ function go(key: PageKey) {
 }
 
 const reportEditor = ref<InstanceType<typeof ReportView> | null>(null);
+/** Run an action that leaves the page after asking once about anything unsaved (a tag draft, report text). */
 async function leaveReport(action: () => void) {
-  if (!reportEditor.value || await reportEditor.value.confirmLeave()) action();
+  if (await confirmLeave()) action();
 }
 
 // ---- sidebar: full, or a narrow icon rail. The tagging page starts as a rail so the video gets the room.
@@ -927,7 +981,11 @@ function toggleSidebar() {
     localStorage.setItem(COLLAPSE_KEY, String(userCollapsed.value));
   }
 }
-const navBadges = computed(() => ({ events: untaggedEvents.value, files: counts.value.SUSPECT }));
+// Project-wide numbers from the batch list (no file or event rows needed): events still to tag, files whose time is suspect.
+const navBadges = computed(() => {
+  const mine = batches.value.filter((b) => projectDeployments.value.some((d) => d.id === b.deploymentId));
+  return { events: mine.reduce((n, b) => n + b.untaggedEventCount, 0), files: mine.reduce((n, b) => n + (b.suspectCount ?? 0), 0) };
+});
 
 const membersProjectId = ref("");
 const membersProject = computed(() => me.value?.projects.find((p) => p.id === membersProjectId.value) ?? null);
@@ -1002,6 +1060,7 @@ watch([view, deploymentId, batchId, panel], () => {
   nameRow.value = null;
 });
 async function startCorrection(row: MediaRow, button: HTMLElement) {
+  const depAtClick = deploymentId.value;
   editingOverlay.value = null;
   nameRow.value = null;
   if (correcting.value?.id === row.id) {
@@ -1012,8 +1071,10 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
   correctionAnchorEl.value = button;
   if (batchId.value) {
     await run(async () => {
-      correctionMedia.value = (await api.media(deploymentId.value)).media;
+      const all = (await api.media(depAtClick)).media;
+      if (deploymentId.value === depAtClick) correctionMedia.value = all;
     });
+    if (deploymentId.value !== depAtClick) return;
   } else correctionMedia.value = media.value;
   correcting.value = row;
 }
@@ -1106,6 +1167,7 @@ async function openTarget(depId: string, bId: string, key: PageKey, flt?: string
   } else await selectBatch(target.batchId);
   if (batchId.value !== target.batchId) return "目標批次載入失敗，沒有切換到其他批次。請稍後再試。";
   go(key);
+  await ensureData(); // the page that was just opened shows files / events: they are fetched now, not on every page
   if (flt && FILTERS.some((f) => f.key === flt)) filter.value = flt as Filter;
   return null;
 }
@@ -1122,12 +1184,19 @@ async function openReview(depId: string, bId: string) {
 const router = useRouter();
 const route = useRoute();
 // Sidebar actions change page state before the address changes. Browser history does the reverse.
-const stopReportGuard = router.beforeEach((to) => {
-  if (!reportEditor.value || page.value !== "report") return;
+// Addresses the app writes itself (state first, then the address) are not asked about: the question was asked when the
+// state changed. Everything else (back, forward, a pasted link) is asked once when something unsaved would be lost.
+let ownNavigation = false;
+const stopLeaveGuard = router.beforeEach(async (to) => {
+  if (ownNavigation) return;
+  const dirty = dirtyDrafts();
+  if (!dirty.length) return;
   const target = parsePath(to.fullPath);
-  if (target.page !== "report" || target.projectId !== activeProjectId.value) return reportEditor.value.confirmLeave();
+  // staying on the same project's report keeps the report text
+  if (dirty.every((d) => d.what === "報告文字") && target.page === "report" && target.projectId === activeProjectId.value) return;
+  return (await confirmLeave()) ? undefined : false;
 });
-onBeforeUnmount(stopReportGuard);
+onBeforeUnmount(stopLeaveGuard);
 const routeReady = ref(false);
 const routing = ref(false); // an address is being applied: the state is not written back yet
 let pendingBatch: string | null = null; // batch asked for by the address ("" = all), used by the next deployment load
@@ -1149,7 +1218,8 @@ watch(
   (path) => {
     if (!path || path === route.fullPath) return;
     const samePage = path.split("?")[0] === route.path;
-    void (samePage ? router.replace(path) : router.push(path));
+    ownNavigation = true;
+    void (samePage ? router.replace(path) : router.push(path)).finally(() => (ownNavigation = false));
   },
   { flush: "post" },
 );
@@ -1164,7 +1234,8 @@ watch(
 
 /** Open an event named by the address, once its list is there. */
 function showPendingEvent() {
-  if (!pendingEventId || loadingCount.value) return;
+  // the load that finishes first may land before the address has moved the page to events: keep the id for the next try
+  if (!pendingEventId || loadingCount.value || page.value !== "events" || loadedKey !== scopeKey()) return;
   const ev = events.value.find((e) => e.id === pendingEventId);
   pendingEventId = null;
   if (ev && page.value === "events") showEvent(ev);
@@ -1194,10 +1265,36 @@ async function applyRoute(r: RouteState) {
     go(r.page);
     if (r.page === "events" && !r.eventId) tagging.value = null; // back to the list: no event open
     if (r.filter && FILTERS.some((f) => f.key === r.filter)) filter.value = r.filter as Filter;
+    if (r.page === "events") await resolveTaggingTarget(r);
     showPendingEvent();
   } finally {
     routing.value = false;
   }
+}
+
+/**
+ * The tagging page needs one batch. The address may name an event, a batch, both, or neither (an old bookmark with no or
+ * "all" batches). Order: the named event (and the batch it belongs to), then the named batch, else ask which batch with
+ * the picker, leaving a page that can be left behind it. A named event that is not in the named batch says so.
+ */
+async function resolveTaggingTarget(r: RouteState) {
+  await ensureData();
+  if (!current.value) return;
+  if (r.eventId) {
+    const ev = events.value.find((e) => e.id === r.eventId);
+    if (ev && ev.batchId && batchId.value !== ev.batchId) {
+      await selectBatch(ev.batchId);
+      await ensureData();
+      return;
+    }
+    if (ev && batchId.value) return; // the open batch already holds it: showPendingEvent opens it
+    if (!ev) toast(r.batchId ? "這個事件不在網址指定的批次裡，請重新選擇批次。" : "找不到網址指定的事件，它可能已被刪除或重新分組。請選擇批次。", "error");
+  } else if (batchId.value) {
+    return; // a single valid batch: the workspace opens on it
+  }
+  pendingEventId = null;
+  go(tagReturn === "events" ? "dashboard" : tagReturn);
+  await startTagging();
 }
 
 /** From a map popup: jump to that deployment's files. */
@@ -1573,7 +1670,7 @@ function openDeployment(id: string) {
                     :readonly="!canEdit || taggingLocked"
                     :locked="taggingLocked"
                     :next-event="nextUntaggedInBatch(events, tagging.id)"
-                    @close="tagging = null"
+                    @close="closeTagging"
                     @changed="onTagChanged"
                     @go="onTagGo"
                   )
