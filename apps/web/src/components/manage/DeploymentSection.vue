@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch, defineAsyncComponent } from "vue";
 import DateTimeField from "@/components/shared/DateTimeField.vue";
 import FormDialog from "@/components/shared/FormDialog.vue";
 import CardMenu, { type CardMenuItem } from "@/components/shared/CardMenu.vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
 import { formatCoords, numOrNull, parseCoordinatePair, toInputValue } from "@/lib/format";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   projectId: string;
@@ -53,6 +54,12 @@ const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const copied = ref<string | null>(null);
 
+const cameraOptions = computed(() => props.cameras.map((c) => ({ value: c.id, label: `${c.name}（${c.brand}）` })));
+const baitOptions = [
+  { value: "", label: "未記錄" },
+  { value: "no", label: "無" },
+  { value: "yes", label: "有" },
+];
 const mine = computed(() => props.deployments.filter((d) => d.projectId === props.projectId));
 const pasteState = computed(() => (form.paste.trim() === "" ? "none" : parseCoordinatePair(form.paste) ? "ok" : "bad"));
 const timeWillChange = computed(
@@ -284,8 +291,7 @@ reset();
           .fields
             label
               | 相機&#32;
-              select(v-model="form.cameraId" required)
-                option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}（{{ c.brand }}）
+              UiSelect(v-model="form.cameraId" label="相機" :options="cameraOptions")
             label
               | 地點名稱&#32;
               input(v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔")
@@ -332,10 +338,7 @@ reset();
               input(v-model="form.detectionDistance" type="number" step="any" min="0" max="1000")
             label.num
               | 誘餌&#32;
-              select(v-model="form.baitUse")
-                option(value="") 未記錄
-                option(value="no") 無
-                option(value="yes") 有
+              UiSelect(v-model="form.baitUse" label="誘餌" :options="baitOptions")
             label
               | 棲地&#32;
               input(v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林")

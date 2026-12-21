@@ -189,7 +189,7 @@ function onKey(e: KeyboardEvent) {
     altKey: e.altKey,
     metaKey: e.metaKey,
     targetTag: t?.tagName,
-    editable: t?.isContentEditable,
+    editable: t?.isContentEditable || !!t?.closest(".n-select"),
   });
   if (!cmd) return;
   if (props.readonly && (cmd.kind === "type" || cmd.kind === "undo" || cmd.kind === "keep" || cmd.kind === "stars")) return;

@@ -34,7 +34,7 @@ const MapView = defineAsyncComponent(() => import("@/components/manage/MapView.v
 import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 const SearchView = defineAsyncComponent(() => import("@/components/analysis/SearchView.vue"));
-import ScopeBar from "@/components/layout/ScopeBar.vue";
+const ScopeBar = defineAsyncComponent(() => import("@/components/layout/ScopeBar.vue"));
 const BatchPicker = defineAsyncComponent(() => import("@/components/tagging/BatchPicker.vue"));
 const TaggingBar = defineAsyncComponent(() => import("@/components/tagging/TaggingBar.vue"));
 const StatsView = defineAsyncComponent(() => import("@/components/analysis/StatsView.vue"));
@@ -52,6 +52,7 @@ import { restore } from "@/lib/viewMemory";
 import { createLatest } from "@/lib/latest";
 import { confirmLeave, dirtyDrafts } from "@/lib/leaveGuard";
 import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
 const FILTERS: Array<{ key: Filter; label: string }> = [
@@ -177,6 +178,11 @@ const counts = computed(() => ({
 }));
 /** "" = any, "none" = not rated, "1".."3" = at least that many stars. */
 const ratingFilter = ref("");
+const ratingOptions = [
+  { value: "", label: "全部" },
+  ...[1, 2, 3].map((n) => ({ value: String(n), label: n === 3 ? "3 星" : `${n} 星以上` })),
+  { value: "none", label: "未評星" },
+];
 /** On a narrow window the files table shows thumbnail + time only; this opens the full wide table (scrolls sideways). */
 const fullTable = ref(false);
 const rows = computed(() => {
@@ -1640,10 +1646,7 @@ function openDeployment(id: string) {
                     button.link(v-if="narrow" type="button" :aria-pressed="fullTable" @click="fullTable = !fullTable") {{ fullTable ? "改回精簡檢視" : "顯示完整表格" }}
                     label.rating-filter
                       | 星等
-                      select(v-model="ratingFilter")
-                        option(value="") 全部
-                        option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
-                        option(value="none") 未評星
+                      UiSelect(v-model="ratingFilter" label="星等" :options="ratingOptions")
                 MediaTable(
                   :observations-by-media="observationsByMedia"
                   :highlight-id="highlightId"
@@ -1863,6 +1866,11 @@ h1 {
   align-items: center;
   gap: 6px;
   font-size: 0.9rem;
+  white-space: nowrap;
+}
+.rating-filter .ui-select {
+  width: 140px;
+  min-width: 0;
 }
 .filters button.on {
   background: var(--accent);

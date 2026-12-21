@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // 加入影像: the rated files that are not in the report yet, as a dialog with the same cards as the featured list.
 // It stays open while several are added; the parent reloads the list after each one.
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, defineAsyncComponent } from "vue";
 import { api, type ReportCandidate, type ReportCandidateFilter } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import { formatBytes } from "@/lib/format";
 import { lockPageScroll } from "@/lib/scroll-lock";
 import { day } from "./reportDisplay";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
+const speciesOptions = computed(() => [{ value: "", label: "全部物種" }, ...props.filters.map((f) => ({ value: f.key, label: `${f.name}（${f.count}）` }))]);
 const props = defineProps<{
   candidates: ReportCandidate[];
   /** Every species (and 其他) that has rated files, with the counts: the filter does not depend on which are shown. */
@@ -52,9 +54,7 @@ function onBackdrop(e: MouseEvent) {
     p.muted.small 全部已評星的檔案，評分高的在前面（最多 200 筆）。已在報告內的卡片有強調色外框，按鈕是「移出報告」。不是動物的影片列在「其他」。變更會立即儲存。
     label.sp-filter(v-if="filters.length > 1 || species")
       | 篩選物種
-      select(:value="species" :disabled="busy" @change="emit('pickSpecies', ($event.target as HTMLSelectElement).value)")
-        option(value="") 全部物種
-        option(v-for="f in filters" :key="f.key" :value="f.key") {{ f.name }}（{{ f.count }}）
+      UiSelect(:model-value="species" label="篩選物種" :options="speciesOptions" :disabled="busy" @update:model-value="emit('pickSpecies', $event)")
     .body
       p.muted(v-if="loading" role="status") 載入候選影像中…
       p.muted(v-else-if="!groups.length") 沒有已評星的檔案。請到「標記事件」評星。

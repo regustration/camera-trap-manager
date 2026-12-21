@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 收件匣: files the worker found in the inbox folder. A person says which deployment each batch (one SD card) belongs to;
 // after that the worker imports it. See docs/inbox-design.md.
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, defineAsyncComponent } from "vue";
 import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, type RecoveryItem, api } from "@/api";
 import { type DayClash, dayClashOf, waitingVisitFor } from "@/lib/trips";
 import { ago } from "@/lib/project/calendar";
@@ -10,6 +10,7 @@ import DateField from "@/components/shared/DateField.vue";
 import { dayUnfinished } from "@/lib/dateModel";
 import type { DateFieldState } from "@/lib/dates";
 import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, inboxOverview, scannerStale, syncNote, today } from "@/lib/upload/inbox";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   projectId: string;
@@ -177,9 +178,7 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
         .assign
           label
             | 這批檔案屬於哪個布設？ 
-            select(v-model="picked[b.id]" @change="onPick(b)")
-              option(value="" disabled) 選擇相機與布設
-              option(v-for="c in choicesFor(b)" :key="c.id" :value="c.id") {{ c.label }}{{ c.fits ? "（時間吻合）" : "" }}
+            UiSelect(:model-value="picked[b.id] ?? ''" label="這批檔案屬於哪個布設？" placeholder="選擇相機與布設" :options="choicesFor(b).map((c) => ({ value: c.id, label: c.label + (c.fits ? '（時間吻合）' : '') }))" @update:model-value="(v: string) => { picked[b.id] = v; onPick(b); }")
           .inbox__day
             span 回收日
             DateField(:key="b.id" :model-value="retrievedOn[b.id] || null" label="回收日" :invalid="dayUnfinished(dayState[b.id] ?? 'valid')" @update:model-value="(v: string | null) => (retrievedOn[b.id] = v ?? '')" @state="dayState[b.id] = $event")
@@ -301,9 +300,6 @@ label {
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
-}
-select {
-  min-width: 260px;
 }
 .progress {
   height: 6px;

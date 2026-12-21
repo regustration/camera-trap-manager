@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch, defineAsyncComponent } from "vue";
 import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "@/api";
 import { lacksCoordinates, remember, restore } from "@/lib/viewMemory";
 import { CONTRIBUTOR_ROLE_LABEL, SAMPLING_LABEL } from "@/lib/format";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   projectId: string;
@@ -15,6 +16,10 @@ const props = defineProps<{
 const emit = defineEmits<{ "fix-coordinates": [deploymentId: string] }>();
 
 const LICENSES = ["CC0-1.0", "CC-BY-4.0", "CC-BY-NC-4.0", "CC-BY-SA-4.0"];
+const toOptions = (m: Record<string, string>) => Object.entries(m).map(([value, label]) => ({ value, label }));
+const roleOptions = toOptions(CONTRIBUTOR_ROLE_LABEL);
+const samplingOptions = toOptions(SAMPLING_LABEL);
+const licenseOptions = [{ value: "", label: "不指定" }, ...LICENSES.map((l) => ({ value: l, label: l }))];
 
 // Coming back from fixing a coordinate: the picked deployments are as they were left.
 const kept = restore<string[]>("export:" + props.projectId);
@@ -132,25 +137,19 @@ async function download() {
         input(v-model="contributor" type="text" maxlength="200" placeholder="姓名")
       label
         | 角色 
-        select(v-model="role")
-          option(v-for="(label, k) in CONTRIBUTOR_ROLE_LABEL" :key="k" :value="k") {{ label }}
+        UiSelect(v-model="role" label="角色" :options="roleOptions")
       label
         | 取樣設計 
-        select(v-model="sampling")
-          option(v-for="(label, k) in SAMPLING_LABEL" :key="k" :value="k") {{ label }}
+        UiSelect(v-model="sampling" label="取樣設計" :options="samplingOptions")
       label.wide
         | 說明（選填） 
         input(v-model="description" type="text" maxlength="2000")
       label
         | 資料授權 
-        select(v-model="dataLicense")
-          option(value="") 不指定
-          option(v-for="l in LICENSES" :key="l" :value="l") {{ l }}
+        UiSelect(v-model="dataLicense" label="資料授權" :options="licenseOptions")
       label
         | 影像授權 
-        select(v-model="mediaLicense")
-          option(value="") 不指定
-          option(v-for="l in LICENSES" :key="l" :value="l") {{ l }}
+        UiSelect(v-model="mediaLicense" label="影像授權" :options="licenseOptions")
     p.warn(v-if="licenseMismatch" role="status") 資料與影像的授權要一起設定，或兩個都選「不指定」（匯出檔才不會寫入授權）。
     label.check
       input(v-model="includeUnclassified" type="checkbox")

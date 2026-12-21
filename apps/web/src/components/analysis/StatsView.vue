@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch, defineAsyncComponent } from "vue";
 import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
 import { HOUR_EDGE_TICKS, hourBars, monthLabel } from "@/lib/analysis/charts";
 import { formatInstant } from "@/lib/format";
@@ -13,6 +13,7 @@ import DeploymentBars from "./DeploymentBars.vue";
 import EffortTimeline from "./EffortTimeline.vue";
 import SpeciesBars from "./SpeciesBars.vue";
 import TrendChart from "./TrendChart.vue";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[] }>();
 
@@ -32,6 +33,11 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 const dateProblem = computed(() => (f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null));
 const gapOk = computed(() => Number.isInteger(f.gap) && f.gap >= 1 && f.gap <= 1440);
+const metricOptions = [
+  { value: "RAI", label: "RAI（次 / 100 台日）" },
+  { value: "OI", label: "OI 出現指數（次 / 1000 小時）" },
+];
+const deploymentOptions = computed(() => [{ value: "", label: "全部" }, ...props.deployments.map((d) => ({ value: d.id, label: label(d) }))]);
 const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
 
 async function load() {
@@ -93,17 +99,13 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
         DateField(v-model="toModel" label="到")
       label
         | 布設 
-        select(v-model="f.deployment")
-          option(value="") 全部
-          option(v-for="d in deployments" :key="d.id" :value="d.id") {{ label(d) }}
+        UiSelect(v-model="f.deployment" label="布設" :options="deploymentOptions")
       label(title="同一個布設、同一個物種的紀錄，彼此間隔在這段時間內就算同一次偵測")
         | 獨立偵測間隔（分鐘） 
         input(v-model.number="f.gap" type="number" min="1" max="1440" step="1" required)
       label(title="RAI：每 100 個攝影日；OI（台灣常用）：每 1000 個相機工作小時。選 OI 時間隔會自動改成 60 分鐘")
         | 豐度指標 
-        select(v-model="metric")
-          option(value="RAI") RAI（次 / 100 台日）
-          option(value="OI") OI 出現指數（次 / 1000 小時）
+        UiSelect(v-model="metric" label="豐度指標" :options="metricOptions")
       button.link(type="button" :disabled="!filtered" @click="clear") 還原預設
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="!gapOk" role="alert") 間隔請填 1 到 1440 分鐘

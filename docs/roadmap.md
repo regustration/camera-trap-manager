@@ -239,7 +239,7 @@ Codex 審核（[codex-review-4e9149d.md](codex-review-4e9149d.md)）將 P7.1–P
 | R3 | 14 工作範圍隔離、05 離開確認、06 標記入口 | 已修待複驗（標記批次尚未和全域 batchId 完全分離，見交付紀錄偏離說明） |
 | R4 | 07 單一媒體頁、08 返回位置、09 Esc、13 分頁 | 已修待複驗（07 為「單一入口＋切換＋校時捷徑」，校時工作區仍在佈設檔案頁，見偏離說明） |
 | R5 | 12 出勤提醒、10 匯出一致性 | 已修待複驗 |
-| R6 | 15 Naive UI 遷移 | 部分完成：媒體篩選、事件匯出、上傳與收件匣回收日、統計與地圖日期已換；`FormDialog`（NModal）、`CardMenu`（NDropdown）、`FloatingPanel`（NCard＋NModal，寬螢幕定位仍用 Floating UI）已遷移，使用端不變；報告自訂日期（DateField）與 `datetime-local`（新元件 `DateTimeField`：布設起訖時間、校正時間）也已遷移，專案內已無原生日期欄位（`p7/` 試作頁除外） |
+| R6 | 15 Naive UI 遷移 | 部分完成：媒體篩選、事件匯出、上傳與收件匣回收日、統計與地圖日期已換；`FormDialog`（NModal）、`CardMenu`（NDropdown）、`FloatingPanel`（NCard＋NModal，寬螢幕定位仍用 Floating UI）已遷移，使用端不變；報告自訂日期（DateField）與 `datetime-local`（新元件 `DateTimeField`：布設起訖時間、校正時間）也已遷移，專案內已無原生日期欄位、原生下拉（新元件 `UiSelect`，`p7/` 試作頁除外） |
 | R7 | 跨功能實機驗收與交付 | 已完成交付紀錄；各角色逐頁登入、A03/A04 畫面流程、15 項中 06/07/08/15 的部分項目未驗（見交付紀錄）|
 
 #### P12 驗收紀錄（2026-12-21）

@@ -2,7 +2,7 @@
 import { useLeaveCheck } from "@/lib/leaveGuard";
 // 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish as a report website.
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, defineAsyncComponent } from "vue";
 import { ApiError, api, type ReportCandidate, type ReportCandidateFilter, type ReportChartOption, type ReportDetail, type ReportSummary } from "@/api";
 import ReportChartCarousel from "./ReportChartCarousel.vue";
 import ReportCandidatesPanel from "./ReportCandidatesPanel.vue";
@@ -18,6 +18,7 @@ import StarRating from "@/components/shared/StarRating.vue";
 import { askConfirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{ projectId: string; projectName: string; roleLabel: string; isAdmin: boolean }>();
 /** The page header is ours, so the app's ☰ (narrow screens) is too. */
@@ -135,6 +136,11 @@ const toState = ref<DateFieldState>("empty");
 const fromDay = computed({ get: () => form.from || null, set: (v: string | null) => (form.from = v ?? "") });
 const toDay = computed({ get: () => form.to || null, set: (v: string | null) => (form.to = v ?? "") });
 const unfinishedDay = computed(() => customPeriod.value && [fromState.value, toState.value].some((s) => s === "partial" || s === "invalid"));
+const metricOptions = [
+  { value: "RAI", label: "RAI（次 / 100 台日）" },
+  { value: "OI", label: "OI（次 / 1000 工作小時）" },
+];
+const speciesOptions = computed(() => [{ value: "", label: "全部物種" }, ...speciesNames.value.map((name) => ({ value: name, label: name }))]);
 const invalidPeriod = computed(() => customPeriod.value && (unfinishedDay.value || (!form.from && !form.to) || (!!form.to && form.from > form.to)));
 const summaryCounts = computed(() => [
   { label: "報告文字", n: body.value.trim() ? 1 : 0, unit: "篇" },
@@ -514,9 +520,7 @@ onMounted(async () => {
           .fields
             label
               | 豐度指標
-              select(v-model="form.metric")
-                option(value="RAI") RAI（次 / 100 台日）
-                option(value="OI") OI（次 / 1000 工作小時）
+              UiSelect(v-model="form.metric" label="豐度指標" :options="metricOptions")
             label
               | 獨立偵測間隔（分鐘）
               input(v-model.number="form.gap" required type="number" min="1" max="1440")
@@ -555,9 +559,7 @@ onMounted(async () => {
             .options
               label.check
                 | 豐度指標
-                select(:value="report.metric" :disabled="busy" @change="changeMetric(($event.target as HTMLSelectElement).value as 'RAI' | 'OI')")
-                  option(value="RAI") RAI（次 / 100 台日）
-                  option(value="OI") OI（次 / 1000 工作小時）
+                UiSelect(:model-value="report.metric" label="豐度指標" :options="metricOptions" :disabled="busy" @update:model-value="changeMetric($event as 'RAI' | 'OI')")
               span.muted.small 獨立偵測間隔 {{ report.independenceMin }} 分鐘（建立時決定）
             ReportChartCarousel(
               v-if="selectedChart"
@@ -590,9 +592,7 @@ onMounted(async () => {
             p.muted.small {{ report.items.length }} 個原始檔，共 {{ formatBytes(totalBytes) }}。發佈時會公開分享原始檔。
             label.check(v-if="speciesNames.length")
               | 篩選物種
-              select(v-model="filterSpecies")
-                option(value="") 全部物種
-                option(v-for="name in speciesNames" :key="name" :value="name") {{ name }}
+              UiSelect(v-model="filterSpecies" label="篩選物種" :options="speciesOptions")
             p.muted.small 變更會立即儲存。移出報告不會刪除原始檔。
             p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入（不是動物的影片會列在「其他」），或到「標記事件」評星。
           template(v-else-if="tab === 'preview'")

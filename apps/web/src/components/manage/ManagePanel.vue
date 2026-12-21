@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, defineAsyncComponent } from "vue";
 import { api, type Camera, type DeploymentSummary, type MeResponse } from "@/api";
 import { ROLE_LABEL, canEditRole } from "@/lib/format";
 import CameraSection from "./CameraSection.vue";
 import DeploymentSection from "./DeploymentSection.vue";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   projects: MeResponse["projects"];
@@ -24,6 +25,7 @@ const tab = ref<"cameras" | "deployments">(props.startTab ?? "deployments");
 const cameras = ref<Camera[]>([]);
 const error = ref<string | null>(null);
 
+const projectOptions = computed(() => props.projects.map((p) => ({ value: p.id, label: `${p.name}（${ROLE_LABEL[p.role]}）` })));
 const project = computed(() => props.projects.find((p) => p.id === projectId.value));
 const canEdit = computed(() => canEditRole(project.value?.role));
 
@@ -64,8 +66,7 @@ async function afterFixed() {
       | 是「某台相機在某個地點、某段期間」的一次架設，影片都歸屬於某個布設。 時區決定相機的時鐘怎麼換算成真實時間，Camtrap DP 匯出也需要座標與起訖時間。
     label.projectpick(v-if="projects.length > 1")
       | 專案 
-      select(v-model="projectId")
-        option(v-for="p in projects" :key="p.id" :value="p.id") {{ p.name }}（{{ ROLE_LABEL[p.role] }}）
+      UiSelect(v-model="projectId" label="專案" :options="projectOptions")
     .tabs(role="tablist")
       button(
         role="tab"
