@@ -51,6 +51,8 @@ const visitBody = z.object({
   clockOffsetSec: z.number().int().min(-31_536_000).max(31_536_000).nullable().optional(),
   scheduleAfter: scheduleStatus.default("ACTIVE"),
   nextRetrievalOn: day.nullable().optional(),
+  /** The cycle chosen on the form; kept on the deployment when this visit sets the schedule. */
+  retrievalMonths: z.number().int().min(1).max(12).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
@@ -298,7 +300,8 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     const reached = b.result !== "NOT_REACHED";
     let next: string | null = null;
     if (reached && b.scheduleAfter === "ACTIVE") {
-      next = b.nextRetrievalOn ?? (dep.retrievalMonths ? suggestNext(b.actualOn, dep.retrievalMonths) : null);
+      const months = b.retrievalMonths === undefined ? dep.retrievalMonths : b.retrievalMonths;
+      next = b.nextRetrievalOn ?? (months ? suggestNext(b.actualOn, months) : null);
       if (!next) return reply.code(400).send({ error: "invalid_body", message: "請填寫下次回收日（或先設定這個佈設的回收週期）" });
       if (next <= b.actualOn) return reply.code(400).send({ error: "invalid_body", message: "下次回收日必須晚於本次出勤日期" });
     }
@@ -315,7 +318,12 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
         const was = toDay(fresh.nextRetrievalOn);
         await tx.deployment.update({
           where: { id: dep.id },
-          data: { lastVisitOn: fromDay(b.actualOn), scheduleStatus: b.scheduleAfter, nextRetrievalOn: next ? fromDay(next) : null },
+          data: {
+            lastVisitOn: fromDay(b.actualOn),
+            scheduleStatus: b.scheduleAfter,
+            nextRetrievalOn: next ? fromDay(next) : null,
+            ...(b.retrievalMonths === undefined ? {} : { retrievalMonths: b.retrievalMonths }),
+          },
         });
         const reason = b.scheduleAfter === "PAUSED" ? "PAUSE" : b.scheduleAfter === "ENDED" ? "END" : "VISIT";
         await tx.scheduleChange.create({

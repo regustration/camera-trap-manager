@@ -75,6 +75,7 @@ export interface VisitInput {
   clockOffsetSec?: number | null;
   scheduleAfter: ScheduleStatus;
   nextRetrievalOn?: string | null;
+  retrievalMonths?: number | null;
   notes?: string | null;
 }
 

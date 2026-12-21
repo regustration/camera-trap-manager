@@ -114,6 +114,7 @@ export function toInput(d: VisitDraft): VisitInput {
     clockOffsetSec: d.clockOffsetSec,
     scheduleAfter: d.scheduleAfter,
     nextRetrievalOn: needsNext(d) ? d.nextRetrievalOn : null,
+    retrievalMonths: d.months,
     notes: d.notes.trim() || null,
   };
 }

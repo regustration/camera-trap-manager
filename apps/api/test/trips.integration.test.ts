@@ -118,6 +118,15 @@ describe.skipIf(!up)("field trips, schedule and inspections", () => {
     expect(await nextOf(ids[0]!)).toBe("2028-02-29");
   });
 
+  it("keeps the cycle chosen on the form when the visit sets the schedule", async () => {
+    await prisma.deployment.update({ where: { id: ids[0]! }, data: { retrievalMonths: null } });
+    const t = await trip("2026-05-10", [ids[0]!]);
+    const res = await call(c.admin, "PUT", `/api/visits/${t.visits[0]!.id}`, body({ retrievalMonths: 1 }));
+    expect(res.statusCode).toBe(200);
+    expect(await nextOf(ids[0]!)).toBe("2026-06-10");
+    expect((await prisma.deployment.findUniqueOrThrow({ where: { id: ids[0]! } })).retrievalMonths).toBe(1);
+  });
+
   it("refuses a next day that is not after the visit, and a missing next day without a cycle", async () => {
     const t = await trip("2026-05-10", [ids[0]!]);
     const v = t.visits[0]!;
