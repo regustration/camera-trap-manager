@@ -15,6 +15,7 @@ import { reportsApi } from "./reports";
 import { searchApi } from "./search";
 import { speciesApi } from "./species";
 import { statsApi } from "./stats";
+import { tripsApi } from "./trips";
 import { usersApi } from "./users";
 
 export { ApiError, setUnauthorizedHandler } from "./client";
@@ -33,6 +34,7 @@ export type * from "./reports";
 export type * from "./search";
 export type * from "./species";
 export type * from "./stats";
+export type * from "./trips";
 export type * from "./users";
 
 export const api = {
@@ -52,4 +54,5 @@ export const api = {
   ...reportsApi,
   ...importsApi,
   ...exportApi,
+  ...tripsApi,
 };

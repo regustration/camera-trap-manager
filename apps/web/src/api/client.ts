@@ -5,6 +5,8 @@ export class ApiError extends Error {
   /** Extra detail some errors carry (e.g. export problems). */
   issues?: ExportIssue[];
   status: number;
+  /** The parsed error body, for callers that need more than the message (a stale save returns the current record). */
+  body?: unknown;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
@@ -31,7 +33,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     // Wrong credentials on the login form are a normal 401, not an expired session.
     if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/me") onUnauthorized();
-    throw new ApiError(res.status, body?.message ?? body?.error ?? `HTTP ${res.status}`);
+    const err = new ApiError(res.status, body?.message ?? body?.error ?? `HTTP ${res.status}`);
+    err.body = body;
+    throw err;
   }
   return body as T;
 }
