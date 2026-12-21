@@ -26,19 +26,16 @@ import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
-import MembersPanel from "@/components/project/MembersPanel.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 import SearchView from "@/components/analysis/SearchView.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
-import ProjectsPanel from "@/components/project/ProjectsPanel.vue";
 import ReportView from "@/components/analysis/ReportView.vue";
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
 import SpeciesPanel from "@/components/species/SpeciesPanel.vue";
 import TagPanel from "@/components/tagging/TagPanel.vue";
 import UploadPanel from "@/components/upload/UploadPanel.vue";
-import UsersPanel from "@/components/project/UsersPanel.vue";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "@/lib/format";
 import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
@@ -63,6 +60,9 @@ const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/Con
 const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
 const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
 const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
+const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
+const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
+const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
 const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
 import { onMounted, ref, watch } from "vue";
+import { NButton, NCheckbox, NInput, NSelect } from "naive-ui";
 import { api, type Member, type Role } from "@/api";
 import { ROLE_ABILITY, ROLE_LABEL } from "@/lib/format";
 
@@ -12,6 +13,7 @@ const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const newEmail = ref("");
 const newRole = ref<Role>("VIEWER");
+const roleOptions = ROLES.map((value) => ({ value, label: ROLE_LABEL[value] }));
 const confirmRemove = ref<string | null>(null);
 const busy = ref(false);
 
@@ -85,44 +87,40 @@ watch(() => props.projectId, () => act(async () => {}));
             span.muted(v-if="m.userId === currentUserId") （你）
           td {{ m.name ?? "—" }}
           td
-            select(
+            NSelect(
               :value="m.role"
+              :options="roleOptions"
               :disabled="busy"
               :aria-label="`${m.email} 的角色`"
-              @change="setRole(m, ($event.target as HTMLSelectElement).value as Role)"
+              size="small"
+              class="members-panel__role"
+              @update:value="(role) => setRole(m, role as Role)"
             )
-              option(v-for="r in ROLES" :key="r" :value="r") {{ ROLE_LABEL[r] }}
           td.end
             template(v-if="confirmRemove === m.userId")
-              button.danger(:disabled="busy" @click="remove(m)") 確定移除
-              button.link(@click="confirmRemove = null") 取消
-            button(v-else :disabled="busy" @click="confirmRemove = m.userId") 移除
+              NButton(type="error" size="small" :disabled="busy" @click="remove(m)") 確定移除
+              NButton(text type="primary" @click="confirmRemove = null") 取消
+            NButton(v-else size="small" :disabled="busy" @click="confirmRemove = m.userId") 移除
     form.add(@submit.prevent="add")
       label
         | 加入成員（Email） 
-        input(v-model="newEmail" type="email" required placeholder="name@example.com")
+        NInput(v-model:value="newEmail" placeholder="name@example.com" :input-props="{ type: 'email', required: true }")
       label
         | 角色 
-        select(v-model="newRole")
-          option(v-for="r in ROLES" :key="r" :value="r") {{ ROLE_LABEL[r] }}
-      label.check
-        input(v-model="createAccount" type="checkbox")
-        |  對方還沒有帳號，幫他建立
+        NSelect(v-model:value="newRole" :options="roleOptions" class="members-panel__role")
+      NCheckbox.members-panel__create(v-model:checked="createAccount") 對方還沒有帳號，幫他建立
       template(v-if="createAccount")
         label
           | 名稱（選填） 
-          input(v-model="newName" type="text" maxlength="100" autocomplete="off")
+          NInput(v-model:value="newName" placeholder="" :input-props="{ maxlength: 100, autocomplete: 'off' }")
         label
           | 初始密碼（至少 10 個字元） 
-          input(
-            v-model="newPassword"
-            type="password"
-            minlength="10"
-            maxlength="500"
-            required
-            autocomplete="new-password"
+          NInput(
+            v-model:value="newPassword"
+            placeholder=""
+            :input-props="{ type: 'password', minlength: 10, maxlength: 500, required: true, autocomplete: 'new-password' }"
           )
-      button.primary(type="submit" :disabled="busy || !newEmail || (createAccount && newPassword.length < 10)") {{ createAccount ? "建立並加入" : "加入" }}
+      NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || !newEmail || (createAccount && newPassword.length < 10)") {{ createAccount ? "建立並加入" : "加入" }}
     p.err(v-reveal v-if="error" role="alert") {{ error }}
     p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
@@ -167,11 +165,12 @@ label {
   gap: 4px;
   font-size: 0.9rem;
 }
-label.check {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
+.members-panel__create {
   align-self: center;
+  height: var(--ui-control-h);
+}
+.members-panel__role {
+  min-width: 9em;
 }
 .err {
   color: var(--danger);
