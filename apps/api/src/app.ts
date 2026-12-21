@@ -7,6 +7,7 @@ import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
 import { type PublicReportOptions, registerPublicReportRoutes } from "./routes-public-report.ts";
 import { type ReportDeps, registerReportRoutes } from "./routes-report.ts";
 import { registerExportRoutes } from "./routes-export.ts";
+import { registerEventSheetRoutes } from "./routes-event-sheet.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
 import { registerProjectRoutes } from "./routes-projects.ts";
 import { registerSearchRoutes } from "./routes-search.ts";
@@ -85,6 +86,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerDataRoutes(app, deps);
     registerTaggingRoutes(app, deps.prisma);
     registerExportRoutes(app, deps.prisma);
+    registerEventSheetRoutes(app, deps.prisma);
     registerManageRoutes(app, deps.prisma);
     registerProjectRoutes(app, deps.prisma);
     // Import features that are off are not registered (404), not merely hidden: the database is shared with the
