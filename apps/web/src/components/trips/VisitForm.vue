@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // The inspection form of one visit (one deployment on one trip). The server owns the data: this component edits a draft
 // and sends it; a stale screen gets the current record back and chooses what to do.
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { NButton, NCollapse, NCollapseItem, NFormItem, NInput, NInputNumber, NSelect, NSwitch, NTag } from "naive-ui";
-import { ApiError, type TripVisit, type Visit, api } from "@/api";
+import { ApiError, type TripVisit, type Visit, type VisitPhoto, api } from "@/api";
 import DateField from "@/components/shared/DateField.vue";
 import Glyph from "@/components/shared/Glyph.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
@@ -32,9 +32,17 @@ const props = defineProps<{
   /** Is there another station still to record after this one? Only changes the button label. */
   hasNext: boolean;
 }>();
-const emit = defineEmits<{ saved: [visit: Visit]; stale: [visit: Visit]; changed: [] }>();
+/** photos: the attachment list of one visit changed. The parent patches that visit in place: nothing is reloaded, no draft is touched. */
+const emit = defineEmits<{ saved: [visit: Visit]; stale: [visit: Visit]; photos: [visitId: string, photos: VisitPhoto[]] }>();
 
 const draft = reactive<VisitDraft>(draftFor(props.visit, props.plannedOn, props.months));
+const snapshot = () => JSON.stringify(draft);
+let baseline = snapshot();
+/** Typed but not saved. The parent asks before leaving a dirty form (another station, another tab, closing). */
+const dirty = computed(() => snapshot() !== baseline);
+/** The record changed elsewhere while this draft has unsaved input: the input stays, the person decides. */
+const remote = ref<TripVisit | null>(null);
+defineExpose({ isDirty: () => dirty.value });
 const state = reactive<{ actual: DateFieldState; next: DateFieldState }>({ actual: "valid", next: "valid" });
 const tried = ref(false);
 const busy = ref(false);
@@ -52,16 +60,49 @@ const recorded = computed(() => props.visit.status === "DONE");
 const hint = computed(() => (draft.nextByHand ? "手動調整" : "依週期建議"));
 const disabled = computed(() => !props.canEdit || busy.value);
 
-// A different visit (or a refreshed one) starts from its own values, never from the previous draft.
+function resetDraft() {
+  Object.assign(draft, draftFor(props.visit, props.plannedOn, props.months));
+  baseline = snapshot();
+  tried.value = false;
+  failure.value = null;
+  staleVisit.value = null;
+  remote.value = null;
+}
+// A different visit starts from its own values. The same visit at a new version (saved elsewhere) only replaces the
+// draft when nothing was typed; otherwise the input stays and the conflict is shown. Same id and version (for example
+// after a photo was added and the list was patched) never touches the draft. Two separate sources, so a new array
+// of the same two values does not count as a change.
 watch(
-  () => [props.visit.id, props.visit.version],
-  () => {
-    Object.assign(draft, draftFor(props.visit, props.plannedOn, props.months));
-    tried.value = false;
-    failure.value = null;
-    staleVisit.value = null;
+  () => props.visit.id,
+  () => resetDraft(),
+);
+let forceNext = false; // "載入最新內容" was asked for: the next version replaces the draft even though it holds input
+watch(
+  () => props.visit.version,
+  (now, was) => {
+    if (now === was) return;
+    if (forceNext || !dirty.value) {
+      forceNext = false;
+      return resetDraft();
+    }
+    remote.value = props.visit;
   },
 );
+function loadStale() {
+  forceNext = true;
+  emit("stale", staleVisit.value!);
+}
+function loadLatest() {
+  resetDraft();
+}
+watch(dirty, (d) => {
+  if (d) window.addEventListener("beforeunload", warnLeaving);
+  else window.removeEventListener("beforeunload", warnLeaving);
+});
+function warnLeaving(e: BeforeUnloadEvent) {
+  e.preventDefault();
+}
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnLeaving));
 
 function changed() {
   resuggest(draft);
@@ -94,8 +135,10 @@ async function save() {
   if (problem.value) return;
   busy.value = true;
   try {
-    emit("saved", await api.saveVisit(props.visit.id, toInput(draft)));
+    const saved = await api.saveVisit(props.visit.id, toInput(draft));
+    baseline = snapshot(); // what was sent is no longer "unsaved"; the parent reloads and the new version resets the draft
     tried.value = false;
+    emit("saved", saved);
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && (e.body as { visit?: Visit })?.visit) {
       staleVisit.value = (e.body as { visit: Visit }).visit;
@@ -111,25 +154,31 @@ async function addPhotos(e: Event) {
   const files = Array.from(input.files ?? []);
   input.value = "";
   if (!files.length || photoBusy.value) return;
+  const target = props.visit.id; // fixed when the upload starts: a late answer never lands on another station
+  let list = [...props.visit.photos];
   photoBusy.value = true;
   photoError.value = null;
-  try {
-    for (const f of files) await api.uploadVisitPhoto(props.visit.id, f);
-  } catch (err) {
-    photoError.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    photoBusy.value = false;
-    emit("changed"); // the trip reloads and lists the photos that did arrive
+  const failed: string[] = [];
+  for (const f of files) {
+    try {
+      list = [...list, await api.uploadVisitPhoto(target, f)];
+      emit("photos", target, list);
+    } catch (err) {
+      failed.push(`${f.name}：${err instanceof Error ? err.message : String(err)}`);
+    }
   }
+  photoBusy.value = false;
+  if (failed.length && props.visit.id === target) photoError.value = `${failed.length} 張沒有上傳成功（已上傳的保留）。${failed.join("；")}`;
 }
 async function removePhoto(id: string) {
+  const target = props.visit.id;
   photoError.value = null;
   try {
     await api.removeVisitPhoto(id);
+    emit("photos", target, props.visit.photos.filter((p) => p.id !== id));
   } catch (err) {
-    photoError.value = err instanceof Error ? err.message : String(err);
+    if (props.visit.id === target) photoError.value = err instanceof Error ? err.message : String(err);
   }
-  emit("changed");
 }
 </script>
 
@@ -234,9 +283,13 @@ async function removePhoto(id: string) {
       </NFormItem>
 
       <p v-if="shownProblem" class="err" role="alert">{{ shownProblem }}</p>
+      <div v-if="remote" class="err" role="alert">
+        這筆巡檢在別處更新了（版本 {{ remote.version }}），你輸入的內容還沒儲存，已保留在畫面上。
+        <NButton text type="primary" @click="loadLatest">放棄我的輸入，載入最新內容</NButton>
+      </div>
       <div v-if="failure" class="err" role="alert">
         {{ failure }}
-        <NButton v-if="staleVisit" text type="primary" @click="emit('stale', staleVisit!)">載入最新內容</NButton>
+        <NButton v-if="staleVisit" text type="primary" @click="loadStale">載入最新內容</NButton>
       </div>
       <footer v-if="canEdit" class="visit-form__foot">
         <small v-if="recorded && visit.savedAt" class="muted">上次儲存 {{ new Date(visit.savedAt).toLocaleString("zh-TW", { hour12: false }) }}</small>

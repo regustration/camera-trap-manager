@@ -279,13 +279,30 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     return tripView(fresh!);
   });
 
-  app.delete<{ Params: { id: string } }>("/api/visits/:id", async (req, reply) => {
+  // Removing a station that is still waiting. `version` (optional) is the one the screen saw: a visit saved in another
+  // window since then is no longer "waiting" and is not removed. Photos are deleted with it; their files are removed
+  // after the rows, and a file that cannot be removed is written to the audit log (action visit.photo-cleanup-failed)
+  // with its storage key, so it can be cleaned up later. A leftover file is harmless; a dangling row would not be.
+  app.delete<{ Params: { id: string }; Querystring: { version?: string } }>("/api/visits/:id", async (req, reply) => {
     const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id } });
     const who = await authorize(prisma, req, reply, visit?.projectId, "ADMIN");
     if (!who || !visit) return reply;
-    if (visit.status !== "PENDING") return reply.code(409).send({ error: "visit_recorded", message: "這個佈設已經登記巡檢，不能從出勤移除" });
-    await prisma.fieldVisit.delete({ where: { id: visit.id } });
-    await audit(prisma, who.userId, "visit.remove", "FieldVisit", visit.id, { tripId: visit.tripId, deploymentId: visit.deploymentId });
+    const seen = req.query.version === undefined ? null : Number(req.query.version);
+    if (seen !== null && !Number.isInteger(seen)) return reply.code(400).send({ error: "invalid_query", message: "版本格式不正確" });
+    const keys = await prisma
+      .$transaction(async (tx) => {
+        const row = await tx.fieldVisit.findUnique({ where: { id: visit.id }, include: { photos: { select: { storageKey: true } } } });
+        if (!row) return "gone" as const;
+        if (row.status !== "PENDING" || (seen !== null && row.version !== seen)) return "changed" as const;
+        await tx.fieldVisit.delete({ where: { id: visit.id } }); // photo rows cascade
+        await audit(tx, who.userId, "visit.remove", "FieldVisit", visit.id, { tripId: visit.tripId, deploymentId: visit.deploymentId, photos: row.photos.length });
+        return row.photos.map((p) => p.storageKey);
+      });
+    if (keys === "gone") return reply.code(204).send();
+    if (keys === "changed") return reply.code(409).send({ error: "visit_recorded", message: "這個佈設剛被登記或更新，不能從出勤移除。請重新整理後確認" });
+    for (const key of keys) {
+      await storage.remove(key).catch((e: Error) => audit(prisma, who.userId, "visit.photo-cleanup-failed", "FieldVisit", visit.id, { key, error: e.message }));
+    }
     return reply.code(204).send();
   });
 

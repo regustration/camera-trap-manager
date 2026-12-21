@@ -127,7 +127,7 @@ export const tripsApi = {
   createTrip: (projectId: string, body: { plannedOn: string; deploymentIds: string[]; note?: string }) =>
     request<Trip>(`/api/projects/${projectId}/trips`, json("POST", body)),
   addTripVisits: (tripId: string, deploymentIds: string[]) => request<Trip>(`/api/trips/${tripId}/visits`, json("POST", { deploymentIds })),
-  removeVisit: (visitId: string) => request<null>(`/api/visits/${visitId}`, { method: "DELETE" }),
+  removeVisit: (visitId: string, version: number) => request<null>(`/api/visits/${visitId}?version=${version}`, { method: "DELETE" }),
   saveVisit: (visitId: string, body: VisitInput) => request<Visit>(`/api/visits/${visitId}`, json("PUT", body)),
   uploadVisitPhoto: async (visitId: string, file: File): Promise<VisitPhoto> => {
     const res = await fetch(`/api/visits/${visitId}/photos?name=${encodeURIComponent(file.name)}`, {

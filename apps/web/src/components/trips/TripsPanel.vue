@@ -3,13 +3,14 @@
 // Everyone in the project can read it; only project administrators change it (the server checks again).
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { NButton, NCheckbox, NCheckboxGroup, NModal, NProgress, NSelect } from "naive-ui";
-import { ApiError, type ProjectBatch, type ProjectSchedule, type RecoveryItem, type ScheduleItem, type ScheduleStatus, type Trip, type Visit, api } from "@/api";
+import { ApiError, type ProjectBatch, type ProjectSchedule, type RecoveryItem, type ScheduleItem, type ScheduleStatus, type Trip, type Visit, type VisitPhoto, api } from "@/api";
 import DateField from "@/components/shared/DateField.vue";
 import Glyph from "@/components/shared/Glyph.vue";
 import IconLabel from "@/components/shared/IconLabel.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { type DateFieldState, isoDate } from "@/lib/dates";
+import { askConfirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import { CYCLE_OPTIONS, DUE_LABEL, IMPORT_LABEL, SCHEDULE_AFTER_OPTIONS, shortDay } from "@/lib/trips";
 import RecoveryList from "./RecoveryList.vue";
@@ -61,6 +62,31 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const tripId = ref<string | null>(null);
 const visitId = ref<string | null>(null);
+
+const visitForm = ref<InstanceType<typeof VisitForm> | null>(null);
+/** Anything typed in the inspection form and not saved yet: every way of leaving it asks once. */
+async function leaveOk(): Promise<boolean> {
+  if (!visitForm.value?.isDirty()) return true;
+  return askConfirm({ title: "放棄未儲存的巡檢內容？", message: ["這筆巡檢有輸入的內容還沒儲存，離開後會消失。"], confirmLabel: "放棄並離開", cancelLabel: "繼續編輯", danger: true });
+}
+async function pickVisit(id: string) {
+  if (id !== visitId.value && !(await leaveOk())) return;
+  visitId.value = id;
+}
+async function pickTrip(id: string) {
+  if (id !== tripId.value && !(await leaveOk())) return;
+  tripId.value = id;
+}
+async function leaveTo(action: () => void) {
+  if (await leaveOk()) action();
+}
+/** The photo list of one visit changed: patch that visit where it is. The form's draft is not touched. */
+function onPhotos(id: string, photos: VisitPhoto[]) {
+  for (const t of trips.value) {
+    const v = t.visits.find((x) => x.id === id);
+    if (v) v.photos = photos;
+  }
+}
 
 const trip = computed(() => trips.value.find((t) => t.id === tripId.value) ?? null);
 const itemOf = (id: string) => schedule.value?.items.find((i) => i.id === id) ?? null;
@@ -196,12 +222,21 @@ async function onSaved(v: Visit) {
 async function onStale() {
   await load();
 }
-async function removeVisit(id: string) {
+async function removeVisit(v: { id: string; version: number; photos: VisitPhoto[]; deployment: { cameraName: string } }) {
+  const photos = v.photos.length;
+  const yes = await askConfirm({
+    title: `從這趟移除 ${v.deployment.cameraName}？`,
+    message: [photos ? `這個佈設已附 ${photos} 張現場照片，移除後照片會一併刪除，無法復原。` : "這個佈設還沒登記巡檢，移除後可以再加回來。"],
+    confirmLabel: "移除",
+    danger: photos > 0,
+  });
+  if (!yes) return;
   try {
-    await api.removeVisit(id);
+    await api.removeVisit(v.id, v.version);
     await load();
   } catch (e) {
     error.value = e instanceof ApiError || e instanceof Error ? e.message : String(e);
+    await load(); // the visit may have changed since this screen was loaded: show what it is now
   }
 }
 const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status === "PENDING" && x.id !== v.id);
@@ -211,7 +246,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
   <section class="trips" aria-label="回收管理">
     <header class="trips__head">
       <h2>回收管理 <span class="muted">· {{ projectName }}</span></h2>
-      <NButton text type="primary" @click="emit('close')">關閉</NButton>
+      <NButton text type="primary" @click="leaveTo(() => emit('close'))">關閉</NButton>
     </header>
     <div class="trips__tabs" role="tablist" aria-label="回收管理分頁">
       <button
@@ -222,7 +257,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
         class="trips__tab"
         :aria-selected="tab === t.key"
         :tabindex="tab === t.key ? 0 : -1"
-        @click="emit('tab', t.key)"
+        @click="leaveTo(() => emit('tab', t.key))"
         @keydown.right.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + 1) % TABS.length]!.key)"
         @keydown.left.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + TABS.length - 1) % TABS.length]!.key)"
       >{{ t.label }}</button>
@@ -306,7 +341,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
         <p v-if="!trips.length" class="muted">還沒有安排過出勤。</p>
         <div v-else class="trips__layout">
           <aside class="trips__trips" aria-label="出勤清單">
-            <button v-for="t in trips" :key="t.id" type="button" class="trips__trip" :aria-pressed="t.id === tripId" @click="tripId = t.id">
+            <button v-for="t in trips" :key="t.id" type="button" class="trips__trip" :aria-pressed="t.id === tripId" @click="pickTrip(t.id)">
               <strong>{{ t.plannedOn }}</strong>
               <small>{{ t.visits.filter((v) => v.status === "DONE").length }} / {{ t.visits.length }} 站已登記</small>
             </button>
@@ -317,7 +352,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
             </div>
             <NProgress type="line" :height="6" :percentage="trip.visits.length ? (100 * doneCount) / trip.visits.length : 0" :show-indicator="false" />
             <nav class="trips__stations" aria-label="巡檢佈設">
-              <button v-for="v in trip.visits" :key="v.id" type="button" class="trips__station" :aria-pressed="v.id === visitId" @click="visitId = v.id">
+              <button v-for="v in trip.visits" :key="v.id" type="button" class="trips__station" :aria-pressed="v.id === visitId" @click="pickVisit(v.id)">
                 <Glyph :name="v.status === 'DONE' ? 'check' : 'camera'" :size="18" />
                 <span>
                   <strong>{{ v.deployment.cameraName }}</strong>
@@ -332,10 +367,11 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
             </nav>
             <div v-if="canManage" class="trips__trip-actions">
               <NButton size="small" @click="openAdd(trip)"><IconLabel><Glyph name="edit" :size="15" />調整佈設</IconLabel></NButton>
-              <NButton v-if="visit && visit.status === 'PENDING'" size="small" @click="removeVisit(visit.id)">從這趟移除 {{ visit.deployment.cameraName }}</NButton>
+              <NButton v-if="visit && visit.status === 'PENDING'" size="small" @click="removeVisit(visit)">從這趟移除 {{ visit.deployment.cameraName }}</NButton>
             </div>
             <VisitForm
               v-if="visit"
+              ref="visitForm"
               :key="visit.id"
               :visit="visit"
               :planned-on="trip.plannedOn"
@@ -344,7 +380,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
               :has-next="hasNext(visit)"
               @saved="onSaved"
               @stale="onStale"
-              @changed="load()"
+              @photos="onPhotos"
             />
           </div>
         </div>
