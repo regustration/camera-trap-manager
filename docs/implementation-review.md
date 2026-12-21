@@ -127,5 +127,6 @@
 - `CardMenu.vue` 改為 NDropdown（手動觸發、右下對齊；危險項目紅字、停用項目不可點且保留 title；Esc 與點外面關閉，焦點回到按鈕）。
 - `FloatingPanel.vue`：窄螢幕（≤1024）為 NModal，寬螢幕為 NCard 浮在按鈕旁；浮動定位仍由 Floating UI（`lib/floating`）負責，因 Naive UI 沒有「以任意按鈕為錨點並跟隨捲動」的元件。`lib/scroll-lock` 仍被 ReportCandidatesPanel、SpeciesCombobox 使用，沒有移除。
 - 驗證：`pnpm typecheck`、web 測試 182 項、`pnpm check:css`、`vite build` 通過。瀏覽器（QA 堆疊）：相機卡「⋯」選單顯示複製 ID／編輯／刪除（刪除紅字且停用），Esc 關閉後焦點回到按鈕；「編輯布設」與「新增布設」對話框寬 860px，連續開關 3 次游標都落在第一個欄位、點遮罩不關、取消後焦點回到「新增布設」；「校正時間」在 1024px 為對話框（真實點遮罩與 Esc 都能關、焦點回到按鈕），在 1400px 浮在按鈕旁（Esc、點外面都能關）。
-- **代價**：入口 JS gzip 由 275.9 增為 297.5 kB（+21.6 kB），NDropdown／NCard／NModal 進了入口；沒有做拆分或按需載入。
+- **入口大小**：換成 NModal／NDropdown／NCard 後入口 JS gzip 一度增為 297.5 kB（+21.6 kB），隨後把 `App.vue` 中用到 Naive UI 的元件（`CorrectionPanel`、`NameMismatchPanel`、`OverlayValuesPanel`、`InboxPanel`、`ManagePanel`、`SegmentedChoice`、`MapView`、`TaggingBar`、`StatsView`、`SpeciesPanel`、`UploadPanel`）改為 `defineAsyncComponent` 按需載入，入口降為 **491.6 kB 原始、164.3 kB gzip**（上輪基準 278.5 kB）。進入對應頁面時才多載一個小檔。
+- 按需載入後瀏覽器逐頁確認可開：媒體、地圖、物種清單、統計、校時與檔案、標記工作區（含 TaggingBar 與影片）、批次選單、回收管理、匯出頁、上傳頁、相機與布設。**收件匣頁沒有驗到**：QA 環境沒有啟用收件匣功能（`canInbox` 為假），面板不會顯示。
 - 未驗：窄螢幕（390px）下的表單對話框與選單、深色模式、輸入法組字、表單送出後的錯誤畫面。
