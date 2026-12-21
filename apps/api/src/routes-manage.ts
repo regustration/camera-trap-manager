@@ -2,7 +2,7 @@
 // Deployment start/end travel as LOCAL wall-clock strings in the deployment's own timezone
 // ("2026-07-01T08:00") because that is how people think about them; the database stores instants.
 import { wallFromInstant, wallToUtc } from "@ctm/core";
-import type { PrismaClient } from "@ctm/db";
+import type { Prisma, PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
@@ -198,15 +198,41 @@ export function registerManageRoutes(app: FastifyInstance, prisma: PrismaClient)
     const dep = await loadDeployment(req.params.id);
     const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
     if (!who) return reply;
-    const files = await prisma.media.count({ where: { deploymentId: dep!.id } });
-    if (files > 0) {
-      return reply.code(409).send({ error: "in_use", message: `這個布設還有 ${files} 個檔案，無法刪除` });
+    // R2: history is kept. The check and the delete run in one transaction, and a foreign key that still holds
+    // (a visit saved in another window a moment ago) turns into the same clear answer instead of a 500.
+    class InUse extends Error {}
+    const blockers = async (tx: Prisma.TransactionClient) => {
+      const [files, visits, photos, changes] = await Promise.all([
+        tx.media.count({ where: { deploymentId: dep!.id } }),
+        tx.fieldVisit.count({ where: { deploymentId: dep!.id } }),
+        tx.visitPhoto.count({ where: { visit: { deploymentId: dep!.id } } }),
+        tx.scheduleChange.count({ where: { deploymentId: dep!.id } }),
+      ]);
+      const parts = [
+        files && `${files} 個檔案`,
+        visits && `${visits} 筆出勤／巡檢紀錄`,
+        photos && `${photos} 張現場照片`,
+        changes && `${changes} 筆排程歷程`,
+      ].filter(Boolean);
+      return parts.length ? `這個布設還有${parts.join("、")}，無法刪除。要停止使用請改成「暫停」或「結束」（巡檢與歷史都會保留）` : null;
+    };
+    const why = await blockers(prisma);
+    if (why) return reply.code(409).send({ error: "in_use", message: why });
+    try {
+      await prisma.$transaction(async (tx) => {
+        const again = await blockers(tx);
+        if (again) throw Object.assign(new InUse(again));
+        await tx.timeCorrection.deleteMany({ where: { deploymentId: dep!.id } });
+        await tx.importBatch.deleteMany({ where: { deploymentId: dep!.id } });
+        await tx.deployment.delete({ where: { id: dep!.id } }); // events cascade
+      });
+    } catch (e) {
+      if (e instanceof InUse) return reply.code(409).send({ error: "in_use", message: e.message });
+      if ((e as { code?: string }).code === "P2003" || (e as { code?: string }).code === "P2014") {
+        return reply.code(409).send({ error: "in_use", message: "這個布設剛被其他畫面使用，無法刪除。請重新整理後確認它的巡檢與歷程" });
+      }
+      throw e;
     }
-    await prisma.$transaction([
-      prisma.timeCorrection.deleteMany({ where: { deploymentId: dep!.id } }),
-      prisma.importBatch.deleteMany({ where: { deploymentId: dep!.id } }),
-      prisma.deployment.delete({ where: { id: dep!.id } }), // events cascade
-    ]);
     await audit(who.userId, "deployment.delete", "Deployment", dep!.id);
     return { ok: true };
   });
