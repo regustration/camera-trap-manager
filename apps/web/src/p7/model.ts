@@ -1,17 +1,7 @@
-export function visitDate(year: string, month: string, day: string): string | null {
-  if (!/^[1-9]\d{3}$/.test(year) || !/^\d{1,2}$/.test(month) || !/^\d{1,2}$/.test(day)) return null;
-  const iso = [year, month.padStart(2, "0"), day.padStart(2, "0")].join("-");
-  const date = new Date(iso + "T00:00:00Z");
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : null;
-}
+import { afterMonths, isoDate } from "@/lib/dates";
 
-// Date-only arithmetic. Keep the local calendar date even at month ends and across DST.
-export function afterMonths(day: string, months: number): string {
-  const date = new Date(day + "T00:00:00Z");
-  const limit = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months + 1, 0));
-  limit.setUTCDate(Math.min(date.getUTCDate(), limit.getUTCDate()));
-  return limit.toISOString().slice(0, 10);
-}
+export { afterMonths };
+export const visitDate = isoDate;
 
 export const sites = [
   { id: "A01", name: "溪谷步道", camera: "Browning", last: "2026-03-10" },

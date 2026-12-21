@@ -4,7 +4,7 @@ import { NButton, NMessageProvider } from "naive-ui";
 import UiProvider from "@/components/shared/UiProvider.vue";
 import FieldTrip from "./FieldTrip.vue";
 import BatchPicker from "./BatchPicker.vue";
-import Glyph from "./Glyph.vue";
+import Glyph from "@/components/shared/Glyph.vue";
 import Ridge from "./Ridge.vue";
 import { batches, type Batch } from "./model";
 import "./preview.css";

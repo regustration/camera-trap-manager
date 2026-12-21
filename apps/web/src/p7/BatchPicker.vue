@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { NButton, NEmpty, NInput, NModal, NProgress, NSwitch, NTag, type InputInst } from "naive-ui";
 import { filterBatches, type Batch } from "./model";
-import Glyph from "./Glyph.vue";
+import Glyph from "@/components/shared/Glyph.vue";
 
 const props = defineProps<{ items: Batch[] }>();
 const show = defineModel<boolean>("show", { required: true });
