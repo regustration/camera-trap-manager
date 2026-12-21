@@ -48,6 +48,7 @@ import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overl
 import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
 import { toast } from "@/lib/toast";
 import { askConfirm } from "@/lib/confirm";
+import { restore } from "@/lib/viewMemory";
 import { createLatest } from "@/lib/latest";
 import { confirmLeave, dirtyDrafts } from "@/lib/leaveGuard";
 import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
@@ -856,6 +857,10 @@ const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.val
 // only the file list and event pages read the per-deployment media / events
 /** Where the media page opens when another page sent the reader there (the deployment's files page, 以事件顯示). */
 const mediaScope = ref<{ deployment: string; batch: string; mode: "files" | "events" } | null>(null);
+// A remembered media position is only for the way back from tagging: any other page drops it.
+watch(page, (now) => {
+  if (now !== "events" && now !== "search") restore(`ctm.media.position.${activeProjectId.value}`);
+});
 watch(view, (_v, was) => {
   if (was === "search") mediaScope.value = null; // the next visit from the sidebar starts from what was remembered
 });

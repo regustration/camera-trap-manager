@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { remember, restore } from "@/lib/viewMemory";
 import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData, type EventCardFile, type PlayableMedia, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
 import EventCard from "./EventCard.vue";
 import EventPreview from "./EventPreview.vue";
@@ -21,9 +22,11 @@ const MODES = [
 ];
 const cards = ref<EventCardData[]>([]);
 const previewing = ref<EventCardData | null>(null);
+const previewFilters = ref<SearchFilters>({} as SearchFilters); // the filters the card was found with: its hits stay marked
 let previewTrigger: HTMLElement | null = null;
 function openPreview(card: EventCardData, trigger: HTMLElement) {
   previewTrigger = trigger;
+  previewFilters.value = { ...f } as SearchFilters;
   previewing.value = card;
 }
 function closePreview() {
@@ -32,10 +35,28 @@ function closePreview() {
   previewTrigger = null;
   setTimeout(() => t?.focus(), 0); // after the layer has gone
 }
+/**
+ * Going to the tagging page unmounts this page. What was on screen is kept (how many cards were loaded, which one was
+ * opened, where the page was scrolled) so 退出 or the browser's back button comes back to the same card, not to the first 48.
+ */
+interface Position { f: Record<string, string>; mode: Mode; loaded: number; id: string; index: number; scroll: number }
+const POS = `ctm.media.position.${props.projectId}`;
+const root = ref<HTMLElement | null>(null);
+// the page scrolls either inside <main> (wide layout) or the window: use whichever one actually has room to scroll
+const scroller = () => {
+  const m = root.value?.closest("main");
+  return m && m.scrollHeight > m.clientHeight + 1 ? m : document.scrollingElement;
+};
+function tagEvent(card: EventCardData) {
+  remember(POS, { f: { ...f }, mode: mode.value, loaded: cards.value.length, id: card.id, index: cards.value.findIndex((c) => c.id === card.id), scroll: scroller()?.scrollTop ?? 0 } satisfies Position);
+  emit("tag-event", card);
+}
 const tagFromPreview = (card: EventCardData) => {
   closePreview();
-  emit("tag-event", card);
+  tagEvent(card);
 };
+let pendingPosition: Position | null = restore<Position>(POS) ?? null;
+const placeNote = ref<string | null>(null);
 const shown = computed(() => (mode.value === "files" ? items.value.length : cards.value.length));
 
 const PAGE = 48;
@@ -64,6 +85,10 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null") as { f?: Partial<Form>; mode?: string } | null;
   if (saved?.f) for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof saved.f[k] === "string") f[k] = saved.f[k]!;
   if (saved?.mode === "events") mode.value = "events";
+  if (pendingPosition) {
+    for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof pendingPosition.f[k] === "string") f[k] = pendingPosition.f[k]!;
+    mode.value = pendingPosition.mode;
+  }
   // an explicit scope (sent from another page) wins over what was remembered; a deployment that is gone is dropped
   if (props.scope && props.deployments.some((d) => d.id === props.scope!.deployment)) {
     f.deployment = props.scope.deployment;
@@ -135,10 +160,34 @@ watch(
     } catch {
       /* storage full or blocked: nothing to remember */
     }
-    timer = setTimeout(() => void load(false), typing ? 300 : 0);
+    timer = setTimeout(() => void (pendingPosition ? loadBack() : load(false)), typing ? 300 : 0);
   },
   { immediate: true },
 );
+
+/** Load again up to what was on screen (fresh data, same filters), then put the focus back on the card that was opened. */
+async function loadBack() {
+  const want = pendingPosition!;
+  pendingPosition = null;
+  await load(false);
+  while (shown.value < want.loaded && shown.value < total.value && !error.value) {
+    const before = shown.value;
+    await load(true);
+    if (shown.value === before) break; // nothing more arrived (the filters changed under it)
+  }
+  await nextTick();
+  let target = cards.value.find((c) => c.id === want.id);
+  if (!target && cards.value.length) {
+    // it no longer matches (tagged while "only untagged" is on, or regrouped): say so and land beside it
+    target = cards.value[Math.min(Math.max(want.index, 0), cards.value.length - 1)];
+    placeNote.value = "剛才開啟的事件已不在目前的結果裡（可能已標記完成或重新分組），已定位到相鄰的事件。";
+  }
+  if (!target) return;
+  const el = root.value?.querySelector<HTMLElement>(`[data-card="${target.id}"] .ecard__thumb`);
+  if (target.id === want.id && scroller()) scroller()!.scrollTop = want.scroll;
+  el?.scrollIntoView({ block: "nearest" });
+  el?.focus({ preventScroll: true });
+}
 onBeforeUnmount(() => {
   clearTimeout(timer);
   ticket++; // drop any answer still in flight
@@ -172,7 +221,7 @@ const chips = (i: SearchItem) =>
 </script>
 
 <template lang="pug">
-  div
+  div(ref="root")
     //- narrow screens: the 12 conditions fold away so the results are not pushed off the screen
     button.filters-toggle(type="button" :aria-expanded="showFilters" aria-controls="search-filters" @click="showFilters = !showFilters") {{ showFilters ? "收起搜尋條件" : "展開搜尋條件" }}{{ active ? `（已套用 ${active} 項）` : "" }}
     .modebar
@@ -241,6 +290,7 @@ const chips = (i: SearchItem) =>
     p.muted.correct-hint(v-else-if="canTag") 要校時請先選一個布設。
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="error" role="alert") {{ error }}
+    p.muted(v-if="placeNote" role="status") {{ placeNote }}
     p.count(role="status")
       template(v-if="loading && !shown") 搜尋中…
       template(v-else)
@@ -267,14 +317,14 @@ const chips = (i: SearchItem) =>
             span.chip(v-for="(c, n) in chips(i)" :key="n" :class="i.observations[n]?.type") {{ c }}
             span.chip.none(v-if="!i.observations.length") 未標記
     ul.search__grid(v-else-if="mode === 'events' && cards.length" aria-label="事件")
-      li.ev(v-for="c in cards" :key="c.id")
-        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="emit('tag-event', $event)")
+      li.ev(v-for="c in cards" :key="c.id" :data-card="c.id")
+        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="tagEvent")
     p.empty.muted(v-else-if="!loading && !error")
       | {{ mode === "events" ? "沒有符合的事件。" : "沒有符合的檔案。" }}
       button.link(v-if="active" @click="clear") 清除篩選
     .more(v-if="shown && shown < total")
       button(:disabled="loading" @click="load(true)") {{ loading ? "載入中…" : `載入更多（還有 ${total - shown} 個）` }}
-    EventPreview(:card="previewing" :can-tag="!!canTag" @close="closePreview" @play="(file: EventCardFile) => emit('play', file)" @tag="tagFromPreview")
+    EventPreview(:card="previewing" :project-id="projectId" :filters="previewFilters" :can-tag="!!canTag" @close="closePreview" @play="(file: EventCardFile) => emit('play', file)" @tag="tagFromPreview")
 </template>
 
 <style scoped>
