@@ -6,7 +6,7 @@
 <title>Camera Trap Manager 架構與流程</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <style>
-  /* Layout: one narrow reading column, three figures, each with a one-sentence claim above it.
+  /* Layout: one narrow reading column, each figure with a one-sentence claim above it.
      Palette: cool greige ground, moss for the programs we wrote, steel blue for data, brass for files that live in pCloud. */
   :root {
     --bg: #f4f6f3; --fg: #17211c; --muted: #56635b; --line: #c8d0ca; --surface: #ffffff;
@@ -80,6 +80,22 @@
   .todo li { border-top: 2px solid var(--accent); padding-top: 8px; min-width: 0; }
   .todo strong { display: block; font-weight: 600; }
   .todo span { color: var(--muted); font-size: 0.9rem; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  #field-work { scroll-margin-top: 24px; }
+  .trip { display: grid; gap: 14px; padding: clamp(12px, 3vw, 24px); background: var(--surface); border: 1px dashed var(--app-line); border-radius: 8px; }
+  .trip h3, .trip p { margin: 0; }
+  .trip h3 { font-size: 1rem; }
+  .trip p { font-size: .9rem; color: var(--muted); }
+  .trip ol { display: grid; list-style: none; margin: 0; padding: 0; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .trip li { background: var(--bg); border-radius: 6px; padding: 12px; border-top: 3px solid var(--app-line); }
+  .trip li:last-child { background: var(--store); border-color: var(--store-line); }
+  .trip li small { display: block; font: 500 .84rem var(--font-mono); margin-bottom: 6px; }
+  .trip li span { display: block; font-size: .88rem; margin-top: 6px; }
+  .trip-path { padding: 12px 16px; border-radius: 6px; background: var(--app); }
+  .trip-path:last-child { background: var(--data); }
+  .trip-path b { display: block; margin-bottom: 4px; }
+  @media (max-width: 780px) { .trip ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 440px) { .trip ol { grid-template-columns: 1fr; } }
   footer { color: var(--muted); font-size: 0.82rem; }
 </style>
 </head>
@@ -88,7 +104,7 @@
 <main>
   <header>
     <h1>Camera Trap Manager 架構與流程</h1>
-    <p>動物自動相機的影片管理：把 SD 卡的檔案匯進來、轉成能播放的版本、校正時間、標記物種、匯出。下面四張圖依序是程式怎麼分工、一批檔案怎麼走完、現在與規劃中的部署，以及製作報告（已實作）與標記時播放（規劃）；第 4 張的報告流程是現況，播放與第 3 張右半是尚未實作的規劃。</p>
+    <p>第 1–4 節說明程式分工、SD 卡匯入、部署與報告。第 3 節右半及第 4b 節的雲端播放仍在規劃中。<a href="#field-work">第 5 節的新工作流程</a>從安排野外出勤開始，示範如何追蹤每一台相機，直到輸出事件紀錄表。</p>
   </header>
 
   <section>
@@ -516,8 +532,37 @@
     </figure>
   </section>
 
+  <section id="field-work">
+    <h2>5. 從野外巡檢到事件報表（規劃中）</h2>
+    <p>巡檢表單和標記批次選單已完成獨立試作。管理平台已選定 Naive UI 與 P7 調整版的視覺標準。以下示範預定流程，正式導入進度見<a href="roadmap.md#ui-rollout">計畫與進度 §10</a>。</p>
+    <p class="claim">一次出勤可以安排多台相機。各佈設分別記錄結果，收完卡就能排下次日期，同時繼續整理這次的影像。</p>
+    <figure>
+      <div class="trip">
+        <div>
+          <h3>專案首頁 → 回收管理 → 逐台登記</h3>
+          <p>範例　四個佈設原訂 5/1 回收，週期兩個月。5/10 出勤時，其中一處無法到達。</p>
+        </div>
+        <ol aria-label="同趟出勤的四種結果">
+          <li><small>A01</small><strong>已換卡、已匯入</strong><span>待標記 12 / 86 件<br>建議下次 7/10</span></li>
+          <li><small>A02</small><strong>已換卡、待匯入</strong><span>連結 SD 卡批次後整理<br>建議下次 7/10</span></li>
+          <li><small>A03</small><strong>已換卡、無資料</strong><span>保留巡檢和換電池紀錄<br>建議下次 7/10</span></li>
+          <li><small>A04</small><strong>未到達、仍逾期</strong><span>保留 5/1 期限<br>可單獨安排補收</span></li>
+        </ol>
+        <div class="trip-path">
+          <b>↻ 下一次出勤</b>
+          確認或調整建議日期 → 專案首頁列出逾期、今日到期與即將到期的佈設 → 安排出勤
+        </div>
+        <div class="trip-path">
+          <b>↓ 這次取回的資料</b>
+          匯入與校時 → 媒體頁依檔案或事件瀏覽 → 專注標記 → 完成整理與歸檔 → 圖表報告、事件紀錄表
+        </div>
+      </div>
+      <figcaption>從側欄按「開始標記」會先開啟佈設與批次選單，預設只顯示還有待標記事件的批次。點事件卡先預覽，按卡上的標記按鈕可直接進入該事件。每個匯出的事件佔一列，附上原始檔名。詳見<a href="product-plan.md">產品計畫與驗收案例</a>。</figcaption>
+    </figure>
+  </section>
+
   <section>
-    <h2>接下來要做的</h2>
+    <h2>既有維運工作與部署規劃</h2>
     <ul class="todo">
       <li><strong>1. 資料安全</strong><span>備份排程：腳本與資料庫還原演練都做過，但從沒排程執行，資料庫（標記與校正只在這裡）目前只有一份；先決定備份目的地。另外換掉資料庫預設密碼、確認 GitHub 庫是私有還是公開。</span></li>
       <li><strong>2. 驗證已做的功能</strong><span>匯入反壓已實作（Drive 快取超過 64 GB 暫停領取新檔案），還沒用 64 GB 級批量實測；在瀏覽器實際看一次新介面；用真實資料試用一輪；冷檔案讀取速度。</span></li>
