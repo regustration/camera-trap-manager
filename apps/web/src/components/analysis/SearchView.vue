@@ -1,13 +1,42 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { ApiError, api, type DeploymentSummary, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
+import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData, type EventCardFile, type PlayableMedia, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
+import EventCard from "./EventCard.vue";
+import EventPreview from "./EventPreview.vue";
+import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
 import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
 
-const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[] }>();
+const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean }>();
 const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
-const emit = defineEmits<{ play: [item: SearchItem] }>();
+const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData] }>();
+
+// Files or events: same filters, same scope (all deployments, one deployment, one batch). Switching keeps them.
+type Mode = "files" | "events";
+const mode = ref<Mode>("files");
+const MODES = [
+  { value: "files", label: "檔案" },
+  { value: "events", label: "以事件顯示" },
+];
+const cards = ref<EventCardData[]>([]);
+const previewing = ref<EventCardData | null>(null);
+let previewTrigger: HTMLElement | null = null;
+function openPreview(card: EventCardData, trigger: HTMLElement) {
+  previewTrigger = trigger;
+  previewing.value = card;
+}
+function closePreview() {
+  previewing.value = null;
+  const t = previewTrigger;
+  previewTrigger = null;
+  setTimeout(() => t?.focus(), 0); // after the layer has gone
+}
+const tagFromPreview = (card: EventCardData) => {
+  closePreview();
+  emit("tag-event", card);
+};
+const shown = computed(() => (mode.value === "files" ? items.value.length : cards.value.length));
 
 const PAGE = 48;
 interface Form {
@@ -29,6 +58,15 @@ const blank = (): Form => ({
   order: "desc",
 });
 const f = reactive(blank());
+// Coming back from the tagging page (or a reload) finds the same filters and mode: kept per project for this tab.
+const MEMORY = `ctm.media.${props.projectId}`;
+try {
+  const saved = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null") as { f?: Partial<Form>; mode?: string } | null;
+  if (saved?.f) for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof saved.f[k] === "string") f[k] = saved.f[k]!;
+  if (saved?.mode === "events") mode.value = "events";
+} catch {
+  /* a damaged note is ignored */
+}
 
 const items = ref<SearchItem[]>([]);
 const total = ref(0);
@@ -57,10 +95,17 @@ async function load(append: boolean) {
   loading.value = true;
   error.value = null;
   try {
-    const r = await api.searchMedia(props.projectId, { ...f } as SearchFilters, append ? items.value.length : 0, PAGE);
-    if (mine !== ticket) return;
-    items.value = append ? [...items.value, ...r.items] : r.items;
-    total.value = r.total;
+    if (mode.value === "events") {
+      const r = await api.eventCards(props.projectId, { ...f } as SearchFilters, append ? cards.value.length : 0, PAGE);
+      if (mine !== ticket) return;
+      cards.value = append ? [...cards.value, ...r.items] : r.items;
+      total.value = r.total;
+    } else {
+      const r = await api.searchMedia(props.projectId, { ...f } as SearchFilters, append ? items.value.length : 0, PAGE);
+      if (mine !== ticket) return;
+      items.value = append ? [...items.value, ...r.items] : r.items;
+      total.value = r.total;
+    }
   } catch (e) {
     if (mine !== ticket) return;
     if (!(e instanceof ApiError && e.status === 401)) error.value = (e as Error).message; // 401 is handled app-wide
@@ -73,11 +118,16 @@ async function load(append: boolean) {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastQ = "";
 watch(
-  () => ({ ...f }),
+  () => ({ ...f, mode: mode.value }),
   (now) => {
     const typing = now.q !== lastQ;
     lastQ = now.q;
     clearTimeout(timer);
+    try {
+      sessionStorage.setItem(MEMORY, JSON.stringify({ f: { ...f }, mode: mode.value }));
+    } catch {
+      /* storage full or blocked: nothing to remember */
+    }
     timer = setTimeout(() => void load(false), typing ? 300 : 0);
   },
   { immediate: true },
@@ -104,6 +154,12 @@ watch(
 );
 
 const clear = () => Object.assign(f, blank());
+/** Which of the three scopes the filters describe. */
+const scopeText = computed(() => {
+  if (f.batch) return "單一批次";
+  if (f.deployment) return "單一佈設全部批次";
+  return "全專案";
+});
 const chips = (i: SearchItem) =>
   i.observations.map((o) => describeObservation({ type: o.type, speciesName: o.speciesName, count: o.count, lifeStage: null, sex: null }));
 </script>
@@ -112,6 +168,8 @@ const chips = (i: SearchItem) =>
   div
     //- narrow screens: the 12 conditions fold away so the results are not pushed off the screen
     button.filters-toggle(type="button" :aria-expanded="showFilters" aria-controls="search-filters" @click="showFilters = !showFilters") {{ showFilters ? "收起搜尋條件" : "展開搜尋條件" }}{{ active ? `（已套用 ${active} 項）` : "" }}
+    .modebar
+      SegmentedChoice(v-model="mode" label="顯示方式" name="search-mode" :options="MODES")
     form#search-filters.filters(:class="{ folded: !showFilters }" aria-label="搜尋條件" @submit.prevent="load(false)")
       label
         | 檔名或備註 
@@ -172,12 +230,12 @@ const chips = (i: SearchItem) =>
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="error" role="alert") {{ error }}
     p.count(role="status")
-      template(v-if="loading && !items.length") 搜尋中…
+      template(v-if="loading && !shown") 搜尋中…
       template(v-else)
-        | 全專案 · {{ active ? "符合條件" : "共" }} {{ total }} 個檔案
-        span(v-if="total > items.length") （已顯示 {{ items.length }}）
+        | {{ scopeText }} · {{ active ? "符合條件" : "共" }} {{ total }} {{ mode === "events" ? "個事件" : "個檔案" }}
+        span(v-if="total > shown") （已顯示 {{ shown }}）
         span.muted(v-if="active") · 已套用 {{ active }} 項條件
-    ul.search__grid(v-if="items.length")
+    ul.search__grid(v-if="mode === 'files' && items.length")
       li(v-for="i in items" :key="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
           img(v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy")
@@ -196,14 +254,21 @@ const chips = (i: SearchItem) =>
           .chips
             span.chip(v-for="(c, n) in chips(i)" :key="n" :class="i.observations[n]?.type") {{ c }}
             span.chip.none(v-if="!i.observations.length") 未標記
+    ul.search__grid(v-else-if="mode === 'events' && cards.length" aria-label="事件")
+      li.ev(v-for="c in cards" :key="c.id")
+        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="emit('tag-event', $event)")
     p.empty.muted(v-else-if="!loading && !error")
-      | 沒有符合的檔案。
+      | {{ mode === "events" ? "沒有符合的事件。" : "沒有符合的檔案。" }}
       button.link(v-if="active" @click="clear") 清除篩選
-    .more(v-if="items.length && items.length < total")
-      button(:disabled="loading" @click="load(true)") {{ loading ? "載入中…" : `載入更多（還有 ${total - items.length} 個）` }}
+    .more(v-if="shown && shown < total")
+      button(:disabled="loading" @click="load(true)") {{ loading ? "載入中…" : `載入更多（還有 ${total - shown} 個）` }}
+    EventPreview(:card="previewing" :can-tag="!!canTag" @close="closePreview" @play="(file: EventCardFile) => emit('play', file)" @tag="tagFromPreview")
 </template>
 
 <style scoped>
+.modebar {
+  margin-bottom: 10px;
+}
 .filters-toggle {
   display: none;
   width: 100%;

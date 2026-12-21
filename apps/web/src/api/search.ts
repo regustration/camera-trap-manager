@@ -43,7 +43,53 @@ export interface SearchResult {
   items: SearchItem[];
 }
 
+export interface EventCardFile extends PlayableMedia {
+  type: "VIDEO" | "PHOTO";
+  takenAt: string;
+  durationSec: number | null;
+  rating: number | null;
+  note: string | null;
+  hasThumb: boolean;
+  /** Passed the search filters (the rest are in the event but did not match). */
+  matched: boolean;
+}
+export interface EventCard {
+  id: string;
+  deploymentId: string;
+  batchId: string | null;
+  batchName: string | null;
+  archived: boolean;
+  cameraName: string;
+  locationName: string | null;
+  timezone: string;
+  startAt: string;
+  endAt: string;
+  fileCount: number;
+  videoCount: number;
+  photoCount: number;
+  /** Highest star of its files, null = none rated. */
+  maxRating: number | null;
+  tagged: boolean;
+  observations: Array<{ type: ObservationType; speciesName: string | null; count: number | null }>;
+  keepBackup: boolean;
+  backup: "done" | "pending" | null;
+  previewMediaId: string | null;
+  previewHasThumb: boolean;
+  files: EventCardFile[];
+  moreFiles: number;
+}
+export interface EventCardResult {
+  total: number;
+  offset: number;
+  items: EventCard[];
+}
+
 export const searchApi = {
+  eventCards: (projectId: string, f: SearchFilters, offset = 0, limit = 48) => {
+    const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    return request<EventCardResult>(`/api/projects/${projectId}/event-cards?${qs}`);
+  },
   searchMedia: (projectId: string, f: SearchFilters, offset = 0, limit = 48) => {
     const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));

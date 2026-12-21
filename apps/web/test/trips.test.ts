@@ -90,3 +90,18 @@ describe("P9 import state helpers", () => {
     expect(dayClashOf(undefined)).toBeNull();
   });
 });
+
+import { fileCountLabel, starsLabel } from "../src/lib/eventCards";
+
+describe("event card wording", () => {
+  it("counts videos as 支 and photos as 張, mixed ones on separate parts", () => {
+    expect(fileCountLabel({ videoCount: 3, photoCount: 0 })).toBe("3 支");
+    expect(fileCountLabel({ videoCount: 0, photoCount: 1 })).toBe("1 張");
+    expect(fileCountLabel({ videoCount: 2, photoCount: 1 })).toBe("2 支 · 1 張");
+  });
+  it("shows the best star of the event and nothing when unrated", () => {
+    expect(starsLabel(3)).toBe("★★★");
+    expect(starsLabel(1)).toBe("★");
+    expect(starsLabel(null)).toBe("");
+  });
+});

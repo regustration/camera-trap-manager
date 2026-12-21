@@ -8,6 +8,7 @@ import {
   setUnauthorizedHandler,
   type CorrectionRow,
   type DeploymentSummary,
+  type EventCard,
   type EventRow,
   type MeResponse,
   type MediaRow,
@@ -30,7 +31,8 @@ import MediaTable from "@/components/tagging/MediaTable.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
-import SearchView from "@/components/analysis/SearchView.vue";
+const SearchView = defineAsyncComponent(() => import("@/components/analysis/SearchView.vue"));
+import ScopeBar from "@/components/layout/ScopeBar.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
 import ReportView from "@/components/analysis/ReportView.vue";
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
@@ -495,6 +497,16 @@ watch(panel, (p) => {
   if (p !== "upload") uploadVisit.value = null;
 });
 
+/** From an event card: open that event on the tagging page, inside its own batch. */
+async function tagEventFromCard(card: EventCard) {
+  const why = await openTarget(card.deploymentId, card.batchId ?? "", "events");
+  if (why) return void toast(why, "error");
+  await nextTick();
+  const ev = events.value.find((e) => e.id === card.id);
+  if (ev) showEvent(ev);
+  else toast("這個事件在批次裡找不到，可能剛被重新分組。已開啟該批次的事件清單。", "error");
+}
+
 async function afterChange() {
   correcting.value = null;
   await run(async () => {
@@ -672,13 +684,13 @@ const VIEWS: PageKey[] = ["overview", "dashboard", "files", "events", "search", 
 const PAGE_TITLE: Record<PageKey, string> = {
   overview: "所有專案",
   dashboard: "專案儀表板",
-  files: "檔案與時間校正",
+  files: "校時與檔案",
   events: "標記事件",
   upload: "匯入",
   inbox: "收件匣",
   trips: "回收管理",
   batches: "批次整理",
-  search: "搜尋全專案",
+  search: "媒體",
   stats: "統計",
   map: "地圖",
   report: "製作報告",
@@ -1056,6 +1068,8 @@ async function applyRoute(r: RouteState) {
     }
     const target = r.deploymentId ? deployments.value.find((d) => d.id === r.deploymentId) : undefined;
     pendingEventId = r.page === "events" ? r.eventId : null;
+    // A load the boot (or the previous page) started would otherwise land after this and put its default batch back.
+    if (loadingCount.value) await loadSettled();
     if (target && target.projectId === activeProjectId.value) {
       pendingBatch = r.batchId;
       if (target.id !== deploymentId.value) deploymentId.value = target.id; // its watcher loads it, on pendingBatch
@@ -1089,10 +1103,6 @@ function openDeployment(id: string) {
     Sidebar(
       :me="me"
       :active-project="activeProject"
-      :deployments="projectDeployments"
-      :deployment-id="deploymentId"
-      :batches="deploymentBatches"
-      :batch-id="batchId"
       :page="page === 'batches' ? 'trips' : page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
@@ -1105,8 +1115,6 @@ function openDeployment(id: string) {
       :badges="navBadges"
       @go="key => key === page ? go(key) : leaveReport(() => go(key))"
       @switch-project="id => id !== activeProjectId && leaveReport(() => switchProject(id))"
-      @select-deployment="deploymentId = $event"
-      @select-batch="selectBatch"
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="leaveReport(logout)"
@@ -1129,6 +1137,16 @@ function openDeployment(id: string) {
             span.sep(aria-hidden="true") ›
           h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
+      ScopeBar(
+        v-if="current && (page === 'files' || page === 'events' || page === 'upload')"
+        :deployments="projectDeployments"
+        :deployment-id="deploymentId"
+        :batches="deploymentBatches"
+        :batch-id="batchId"
+        :deployment-only="page === 'upload'"
+        @select-deployment="deploymentId = $event"
+        @select-batch="selectBatch"
+      )
       main
         AppearancePanel(v-if="panel === 'settings'")
         AccountPanel(v-if="showAccount" :me="me")
@@ -1257,14 +1275,11 @@ function openDeployment(id: string) {
             template(v-else-if="current")
               //- on the events tab the batch card already shows files, timezone and progress: only warnings are left here
               section.summary(
-                v-if="page !== 'report' && (page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount)"
+                v-if="page !== 'report' && !ANALYSIS_PAGES.includes(page) && (page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount)"
                 aria-label="摘要"
               )
                 template(v-if="page !== 'events'")
-                  //- search / stats / map answer for the whole project: say that this line is the working batch, used elsewhere
-                  span.muted(v-if="ANALYSIS_PAGES.includes(page)" title="側欄選的批次，供「檔案與時間」「標記事件」使用；本頁的數字以頁內條件為準")
-                    | 工作批次（檔案與時間、標記事件使用）：{{ currentBatch ? batchTitle(currentBatch) : "全部批次" }}
-                  span.muted(v-else-if="!currentBatch && deploymentBatches.length > 1") 全部批次
+                  span.muted(v-if="!currentBatch && deploymentBatches.length > 1") 全部批次
                   span.muted 時區 {{ tz }}
                   span 共 {{ counts.ALL }} 個檔案
                   span {{ events.length }} 個事件
@@ -1280,7 +1295,9 @@ function openDeployment(id: string) {
                 :deployments="projectDeployments"
                 :batches="batches"
                 :species="species"
+                :can-tag="canEdit"
                 @play="playing = $event"
+                @tag-event="tagEventFromCard"
               )
               StatsView(
                 v-else-if="view === 'stats'"

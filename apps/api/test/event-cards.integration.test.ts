@@ -12,7 +12,7 @@ const { prisma, up } = await connect();
 
 type Card = {
   id: string; fileCount: number; videoCount: number; photoCount: number; maxRating: number | null; tagged: boolean; batchId: string | null;
-  files: { filename: string; matched: boolean }[]; observations: { speciesName: string | null }[]; backup: string | null; archived: boolean;
+  files: { originalFilename: string; matched: boolean }[]; observations: { speciesName: string | null }[]; backup: string | null; archived: boolean;
 };
 
 // P10: events as cards, with the same filters as the file search.
@@ -63,7 +63,7 @@ describe.skipIf(!up)("event cards", () => {
     const r = await cards();
     expect(r.total).toBe(3);
     const big = r.items.find((i) => i.fileCount === 3)!;
-    expect(big.files.map((f) => f.filename)).toEqual(["CAM001.MP4", "CAM002.MP4", "CAM005.MP4"]); // no 003 or 004
+    expect(big.files.map((f) => f.originalFilename)).toEqual(["CAM001.MP4", "CAM002.MP4", "CAM005.MP4"]); // no 003 or 004
     expect(big).toMatchObject({ videoCount: 3, photoCount: 0, maxRating: 3, tagged: false });
     const photo = r.items.find((i) => i.photoCount === 1)!;
     expect(photo).toMatchObject({ videoCount: 0, maxRating: null });
@@ -73,13 +73,13 @@ describe.skipIf(!up)("event cards", () => {
   it("a file name that hits one clip shows the whole event once, marking the matching clip", async () => {
     const r = await cards("q=CAM005");
     expect(r.total).toBe(1);
-    expect(r.items[0]!.files.map((f) => `${f.filename}:${f.matched}`)).toEqual(["CAM001.MP4:false", "CAM002.MP4:false", "CAM005.MP4:true"]);
+    expect(r.items[0]!.files.map((f) => `${f.originalFilename}:${f.matched}`)).toEqual(["CAM001.MP4:false", "CAM002.MP4:false", "CAM005.MP4:true"]);
     const both = await cards("q=CAM00"); // hits several clips of the same event: still one card
     expect(both.items.filter((i) => i.fileCount === 3)).toHaveLength(1);
   });
 
   it("scopes by batch and deployment, and a batch of another project matches nothing", async () => {
-    expect((await cards(`batch=${batch2}`)).items.map((i) => i.files[0]!.filename)).toEqual(["CAM006.MP4"]);
+    expect((await cards(`batch=${batch2}`)).items.map((i) => i.files[0]!.originalFilename)).toEqual(["CAM006.MP4"]);
     expect((await cards(`deployment=${w.depA.id}&batch=${batch1}`)).total).toBe(2);
     const foreign = await prisma.importBatch.create({ data: { deploymentId: w.depB.id, status: "DONE", source: "WEB" } });
     expect((await cards(`batch=${foreign.id}`)).total).toBe(0);

@@ -2,13 +2,9 @@
 // The app's main navigation: which project you are in, and which task you are doing.
 // Presentational only: App.vue owns the state and reacts to the events.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { DeploymentSummary, MeResponse, ProjectBatch } from "@/api";
-import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/lib/batches";
+import type { MeResponse } from "@/api";
 import { floatNextTo } from "@/lib/floating";
 import { ROLE_LABEL } from "@/lib/format";
-
-const batchOption = (b: ProjectBatch) =>
-  `${batchTitle(b)}${b.curation === "IN_PROGRESS" ? "" : `（${CURATION_LABEL[b.curation]}）`}${b.untaggedEventCount ? ` · 待標 ${b.untaggedEventCount}` : ""}`;
 
 export type PageKey =
   | "overview"
@@ -37,13 +33,6 @@ type ProjectRow = MeResponse["projects"][number];
 const props = defineProps<{
   me: MeResponse;
   activeProject: ProjectRow | null;
-  /** Deployments of the active project only. */
-  deployments: DeploymentSummary[];
-  deploymentId: string;
-  /** Batches (SD cards) of the selected deployment, oldest first. */
-  batches: ProjectBatch[];
-  /** "" = all batches. */
-  batchId: string;
   page: PageKey;
   collapsed: boolean;
   /** Mobile drawer state. */
@@ -63,8 +52,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   go: [page: PageKey];
   "switch-project": [id: string];
-  "select-deployment": [id: string];
-  "select-batch": [id: string];
   toggle: [];
   close: [];
   logout: [];
@@ -116,7 +103,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
     label: "工作",
     items: [
       { key: "trips", label: "回收管理", icon: "calendar", show: !!props.activeProject },
-      { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
+      { key: "files", label: "校時與檔案", icon: "folder", show: true, needsDeployment: true },
       { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
       { key: "inbox", label: "收件匣", icon: "inbox", show: props.canInbox && !!props.activeProject },
@@ -125,7 +112,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   {
     label: "分析",
     items: [
-      { key: "search", label: "搜尋全專案", icon: "search", show: true, needsDeployment: true },
+      { key: "search", label: "媒體", icon: "search", show: true, needsDeployment: true },
       { key: "stats", label: "統計", icon: "stats", show: true, needsDeployment: true },
       { key: "map", label: "地圖", icon: "map", show: true, needsDeployment: true },
       { key: "report", label: "製作報告", icon: "report", show: props.canReport },
@@ -275,22 +262,6 @@ onBeforeUnmount(() => {
             )
               span.mark(aria-hidden="true")
               |  管理所有專案…
-      label.dep(v-if="!collapsed && deployments.length")
-        span.sw-label 布設
-        select(
-          :value="deploymentId"
-          @change="emit('select-deployment', ($event.target as HTMLSelectElement).value)"
-        )
-          option(v-for="d in deployments" :key="d.id" :value="d.id") {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }}）
-      label.dep(v-if="!collapsed && batches.length")
-        span.sw-label 批次（SD 卡）
-        select(
-          :value="batchId"
-          aria-label="批次"
-          @change="emit('select-batch', ($event.target as HTMLSelectElement).value)"
-        )
-          option(:value="ALL_BATCHES") 全部批次（{{ batches.length }}）
-          option(v-for="b in batches" :key="b.id" :value="b.id") {{ batchOption(b) }}
       nav.nav
         template(v-for="g in groups" :key="g.label")
           section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
@@ -491,17 +462,6 @@ onBeforeUnmount(() => {
 .none {
   padding: 8px;
   font-size: 0.9rem;
-}
-
-.dep {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 2px;
-}
-.dep select {
-  width: 100%;
-  min-width: 0;
 }
 
 /* ---- navigation */
