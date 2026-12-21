@@ -123,7 +123,8 @@ export const tripsApi = {
     request<{ leadDays: number }>(`/api/projects/${projectId}/reminders`, json("PATCH", { leadDays })),
   setSchedule: (deploymentId: string, body: { retrievalMonths?: number | null; nextRetrievalOn?: string | null; scheduleStatus?: ScheduleStatus; note?: string }) =>
     request<{ scheduleStatus: ScheduleStatus; retrievalMonths: number | null; nextRetrievalOn: string | null }>(`/api/deployments/${deploymentId}/schedule`, json("PATCH", body)),
-  trips: (projectId: string) => request<Trip[]>(`/api/projects/${projectId}/trips`),
+  /** A page of outings, newest first (50 by default). A full page means there may be more. */
+  trips: (projectId: string, offset = 0, limit = 50) => request<Trip[]>(`/api/projects/${projectId}/trips?offset=${offset}&limit=${limit}`),
   createTrip: (projectId: string, body: { plannedOn: string; deploymentIds: string[]; note?: string }) =>
     request<Trip>(`/api/projects/${projectId}/trips`, json("POST", body)),
   addTripVisits: (tripId: string, deploymentIds: string[]) => request<Trip>(`/api/trips/${tripId}/visits`, json("POST", { deploymentIds })),
@@ -141,7 +142,7 @@ export const tripsApi = {
     return body as VisitPhoto;
   },
   recovery: (projectId: string) => request<Recovery>(`/api/projects/${projectId}/recovery`),
-  candidateBatches: (visitId: string) => request<BatchBrief[]>(`/api/visits/${visitId}/candidate-batches`),
+  candidateBatches: (visitId: string, offset = 0, limit = 30) => request<BatchBrief[]>(`/api/visits/${visitId}/candidate-batches?offset=${offset}&limit=${limit}`),
   linkBatch: (visitId: string, batchId: string, confirmDateMismatch = false) =>
     request<{ ok: true }>(`/api/visits/${visitId}/import-link`, json("POST", { batchId, confirmDateMismatch })),
   unlinkBatch: (visitId: string) => request<null>(`/api/visits/${visitId}/import-link`, { method: "DELETE" }),

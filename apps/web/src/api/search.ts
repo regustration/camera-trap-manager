@@ -75,8 +75,15 @@ export interface EventCard {
   backup: "done" | "pending" | null;
   previewMediaId: string | null;
   previewHasThumb: boolean;
-  files: EventCardFile[];
-  moreFiles: number;
+  /** How many of its files passed the filters, and the first of them (the preview opens on its page). */
+  matchedCount: number;
+  firstHitId: string | null;
+}
+/** One page of an event's files (the preview reads them a page at a time). */
+export interface EventFilesPage {
+  total: number;
+  offset: number;
+  items: EventCardFile[];
 }
 export interface EventCardResult {
   total: number;
@@ -89,6 +96,12 @@ export const searchApi = {
     const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
     return request<EventCardResult>(`/api/projects/${projectId}/event-cards?${qs}`);
+  },
+  eventFiles: (projectId: string, eventId: string, f: SearchFilters, offset = 0, limit = 50, focus?: string) => {
+    const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    if (focus) qs.set("focus", focus);
+    return request<EventFilesPage>(`/api/projects/${projectId}/event-cards/${eventId}/files?${qs}`);
   },
   searchMedia: (projectId: string, f: SearchFilters, offset = 0, limit = 48) => {
     const qs = new URLSearchParams({ offset: String(offset), limit: String(limit) });

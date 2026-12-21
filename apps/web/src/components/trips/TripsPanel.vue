@@ -95,10 +95,37 @@ const doneCount = computed(() => trip.value?.visits.filter((v) => v.status === "
 
 const tone = (s: ScheduleItem) => (s.state === "overdue" || s.state === "today" || s.state === "unscheduled" ? "pending" : s.state === "stopped" ? "muted" : "ok");
 
+// History is read a page at a time (50 outings). A reload after an edit re-reads as many pages as are on screen, so an old
+// outing that was opened from page two stays selected.
+const TRIP_PAGE = 50;
+const tripsMore = ref(false);
+const moreBusy = ref(false);
+async function fetchTrips(upTo: number) {
+  let all: Trip[] = [];
+  for (;;) {
+    const page = await api.trips(props.projectId, all.length, TRIP_PAGE);
+    all = [...all, ...page];
+    tripsMore.value = page.length === TRIP_PAGE;
+    if (!tripsMore.value || all.length >= upTo) return all;
+  }
+}
+async function loadMoreTrips() {
+  if (moreBusy.value) return;
+  moreBusy.value = true;
+  try {
+    const page = await api.trips(props.projectId, trips.value.length, TRIP_PAGE);
+    trips.value = [...trips.value, ...page];
+    tripsMore.value = page.length === TRIP_PAGE;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    moreBusy.value = false;
+  }
+}
 async function load(keepSelection = true) {
   error.value = null;
   try {
-    const [s, t] = await Promise.all([api.schedule(props.projectId), api.trips(props.projectId), loadPending()]);
+    const [s, t] = await Promise.all([api.schedule(props.projectId), fetchTrips(keepSelection ? trips.value.length : 0), loadPending()]);
     schedule.value = s;
     void recoveryList.value?.reload();
     trips.value = t;
@@ -345,6 +372,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
               <strong>{{ t.plannedOn }}</strong>
               <small>{{ t.visits.filter((v) => v.status === "DONE").length }} / {{ t.visits.length }} 站已登記</small>
             </button>
+            <NButton v-if="tripsMore" size="small" :disabled="moreBusy" @click="loadMoreTrips">載入更早的出勤</NButton>
           </aside>
           <div v-if="trip" class="trips__trip-body">
             <div class="trips__progress">

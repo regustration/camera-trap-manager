@@ -31,12 +31,27 @@ onMounted(load);
 watch(() => props.projectId, load);
 defineExpose({ reload: load });
 
+const CAND_PAGE = 30;
+const candidatesMore = ref(false);
+/** The 31st candidate and the ones after it: another page of the same list. */
+async function moreCandidates(i: RecoveryItem) {
+  try {
+    const page = await api.candidateBatches(i.id, candidates.value.length, CAND_PAGE);
+    candidates.value = [...candidates.value, ...page];
+    candidatesMore.value = page.length === CAND_PAGE;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+}
 async function openPick(i: RecoveryItem) {
   if (picking.value === i.id) return void (picking.value = null);
   picking.value = i.id;
   candidates.value = [];
+  candidatesMore.value = false;
   try {
-    candidates.value = await api.candidateBatches(i.id);
+    const page = await api.candidateBatches(i.id, 0, CAND_PAGE);
+    candidates.value = page;
+    candidatesMore.value = page.length === CAND_PAGE;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
@@ -114,6 +129,7 @@ async function unlink(i: RecoveryItem) {
               <span>{{ batchLine(b) }}<span class="muted small">　回收日 {{ b.retrievedOn ?? "—" }}</span></span>
               <NButton size="tiny" :disabled="busy" @click="link(i, b)">連結</NButton>
             </li>
+            <li v-if="candidatesMore"><NButton size="tiny" @click="moreCandidates(i)">載入更多批次</NButton></li>
           </ul>
         </li>
       </ul>

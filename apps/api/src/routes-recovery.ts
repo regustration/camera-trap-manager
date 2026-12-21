@@ -39,12 +39,21 @@ export function registerRecoveryRoutes(app: FastifyInstance, prisma: PrismaClien
   app.get<{ Params: { id: string } }>("/api/visits/:id/candidate-batches", async (req, reply) => {
     const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id } });
     if (!(await authorize(prisma, req, reply, visit?.projectId, IMPORT_MIN_ROLE)) || !visit) return reply;
-    const batches = await prisma.importBatch.findMany({
-      where: { deploymentId: visit.deploymentId, OR: [{ visit: null }, { visit: { id: visit.id } }] },
-      orderBy: [{ retrievedOn: "desc" }, { createdAt: "desc" }],
-      take: 30,
-      select: batchSelect,
-    });
+    // Paged (30 at a time, id as the last tie-break): the 31st candidate is as reachable as the first.
+    const q = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30), offset: z.coerce.number().int().min(0).max(100_000).default(0) }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "invalid_query", message: "分頁參數不正確" });
+    const where = { deploymentId: visit.deploymentId, OR: [{ visit: null }, { visit: { id: visit.id } }] };
+    const [total, batches] = await Promise.all([
+      prisma.importBatch.count({ where }),
+      prisma.importBatch.findMany({
+        where,
+        orderBy: [{ retrievedOn: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        skip: q.data.offset,
+        take: q.data.limit,
+        select: batchSelect,
+      }),
+    ]);
+    reply.header("x-total-count", String(total));
     return batches.map(batchView);
   });
 

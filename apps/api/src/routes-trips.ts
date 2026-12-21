@@ -217,7 +217,23 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/trips", async (req, reply) => {
     if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
-    const rows = await prisma.fieldTrip.findMany({ where: { projectId: req.params.id }, orderBy: [{ plannedOn: "desc" }, { createdAt: "desc" }], take: 50, include: tripInclude });
+    // A page at a time, newest first with the id as the last tie-break so a page edge never drops or repeats a trip.
+    // The body stays a plain list; x-total-count says how many there are in all (inside the date range, when one is given).
+    const q = z
+      .object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(100_000).default(0), from: day.optional(), to: day.optional() })
+      .safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "invalid_query", message: q.error.issues[0]?.message ?? "查詢條件不正確" });
+    const { limit, offset, from, to } = q.data;
+    if (from && to && from > to) return reply.code(400).send({ error: "invalid_query", message: "起始日期不能晚於結束日期" });
+    const where = {
+      projectId: req.params.id,
+      ...(from || to ? { plannedOn: { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      prisma.fieldTrip.count({ where }),
+      prisma.fieldTrip.findMany({ where, orderBy: [{ plannedOn: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: offset, take: limit, include: tripInclude }),
+    ]);
+    reply.header("x-total-count", String(total));
     return rows.map(tripView);
   });
 
