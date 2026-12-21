@@ -13,6 +13,7 @@ import {
   type MediaRow,
   type PlayableMedia,
   type ProjectBatch,
+  type RecoveryItem,
   type Species,
 } from "@/api";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
@@ -61,6 +62,7 @@ const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHo
 const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
 const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
 const TripsPanel = defineAsyncComponent(() => import("@/components/trips/TripsPanel.vue"));
+type TripsTab = "plan" | "import" | "history";
 const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
 const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
 const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
@@ -470,6 +472,28 @@ async function actOnBatch(action: BatchAction) {
   });
   batchBusy.value = false;
 }
+
+// ---- 回收管理 tabs. 批次整理 lives inside it as 歷史批次 (its old address still opens that tab).
+const tripsSection = ref<"plan" | "import">("plan");
+const tripsTab = computed<TripsTab>(() => (panel.value === "batches" ? "history" : tripsSection.value));
+function onTripsTab(t: TripsTab) {
+  if (t === "history") return go("batches");
+  tripsSection.value = t;
+  go("trips");
+}
+/** The inspection an upload was started from (its day pre-fills the collection day and the link is made with the batch). */
+const uploadVisit = ref<{ id: string; day: string | null; label: string } | null>(null);
+async function startVisitImport(v: RecoveryItem) {
+  uploadVisit.value = { id: v.id, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}` };
+  const why = await openTarget(v.deploymentId, "", "upload");
+  if (why) {
+    uploadVisit.value = null;
+    toast(why, "error");
+  }
+}
+watch(panel, (p) => {
+  if (p !== "upload") uploadVisit.value = null;
+});
 
 async function afterChange() {
   correcting.value = null;
@@ -886,6 +910,7 @@ function openFromOverview(id: string, target: "dashboard" | "events") {
 
 /** From the project dashboard: a page, optionally on one deployment, batch and filter (a to-do keeps its scope). */
 async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?: string) {
+  if (key === "trips") tripsSection.value = flt === "import" ? "import" : "plan";
   if (!depId) return go(key);
   if (bId === undefined) {
     if (depId !== deploymentId.value) deploymentId.value = depId;
@@ -1068,7 +1093,7 @@ function openDeployment(id: string) {
       :deployment-id="deploymentId"
       :batches="deploymentBatches"
       :batch-id="batchId"
-      :page="page"
+      :page="page === 'batches' ? 'trips' : page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
       :inert="narrow && !drawerOpen"
@@ -1170,28 +1195,29 @@ function openDeployment(id: string) {
           @dismiss-review-error="reviewError = null"
         )
         TripsPanel(
-          v-if="panel === 'trips' && activeProject"
+          v-if="(panel === 'trips' || panel === 'batches') && activeProject"
           :key="activeProject.id"
           :project-id="activeProject.id"
           :project-name="activeProject.name"
           :can-manage="isAdmin"
-          @close="panel = null"
-        )
-        BatchesPanel(
-          v-if="panel === 'batches' && activeProject"
-          :key="activeProject.id"
-          :project-name="activeProject.name"
+          :tab="tripsTab"
+          :can-upload="canUpload"
+          :can-inbox="canInbox"
           :batches="batches"
           :can-edit="canEdit"
           @close="panel = null"
-          @changed="run(loadDeployment)"
-          @open="openBatch"
+          @tab="onTripsTab"
+          @upload="startVisitImport"
+          @inbox="go('inbox')"
+          @batches-changed="run(loadDeployment)"
+          @open-batch="openBatch"
         )
         UploadPanel(
           v-if="panel === 'upload' && canUpload && current"
           :key="current.id"
           :deployment-id="current.id"
           :deployment-label="deploymentLabel"
+          :visit="uploadVisit"
           @close="panel = null"
           @changed="afterChange"
         )

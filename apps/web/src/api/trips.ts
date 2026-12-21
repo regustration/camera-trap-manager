@@ -25,6 +25,33 @@ export interface ProjectSchedule {
   counts: { overdue: number; today: number; upcoming: number; unscheduled: number };
 }
 
+/** Where the import of a collected card stands. */
+export type ImportState = "none" | "running" | "failed" | "imported";
+export interface BatchBrief {
+  id: string;
+  name: string | null;
+  status: string;
+  retrievedOn: string | null;
+  curation: "IN_PROGRESS" | "COMPLETED" | "ARCHIVED";
+  fileCount: number;
+  mediaCount: number;
+}
+export interface RecoveryItem {
+  id: string;
+  tripId: string;
+  deploymentId: string;
+  cameraName: string;
+  locationName: string | null;
+  actualOn: string | null;
+  importState: Exclude<ImportState, "imported">;
+  importBatch: BatchBrief | null;
+}
+export interface Recovery {
+  pending: RecoveryItem[];
+  imported: number;
+  counts: { none: number; running: number; failed: number };
+}
+
 export interface VisitPhoto {
   id: string;
   filename: string;
@@ -50,6 +77,9 @@ export interface Visit {
   version: number;
   savedAt: string | null;
   importBatchId: string | null;
+  /** null when the visit has nothing to import (not collected, or not saved yet). */
+  importState: ImportState | null;
+  importBatch: BatchBrief | null;
   photos: VisitPhoto[];
 }
 export interface TripVisit extends Visit {
@@ -102,6 +132,11 @@ export const tripsApi = {
     if (!res.ok) throw new Error(body?.message ?? `HTTP ${res.status}`);
     return body as VisitPhoto;
   },
+  recovery: (projectId: string) => request<Recovery>(`/api/projects/${projectId}/recovery`),
+  candidateBatches: (visitId: string) => request<BatchBrief[]>(`/api/visits/${visitId}/candidate-batches`),
+  linkBatch: (visitId: string, batchId: string, confirmDateMismatch = false) =>
+    request<{ ok: true }>(`/api/visits/${visitId}/import-link`, json("POST", { batchId, confirmDateMismatch })),
+  unlinkBatch: (visitId: string) => request<null>(`/api/visits/${visitId}/import-link`, { method: "DELETE" }),
   removeVisitPhoto: (photoId: string) => request<null>(`/api/visit-photos/${photoId}`, { method: "DELETE" }),
   visitPhotoUrl: (photoId: string) => `/api/visit-photos/${photoId}`,
 };

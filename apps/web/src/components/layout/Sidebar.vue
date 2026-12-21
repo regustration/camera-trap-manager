@@ -116,7 +116,6 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
     label: "工作",
     items: [
       { key: "trips", label: "回收管理", icon: "calendar", show: !!props.activeProject },
-      { key: "batches", label: "批次整理", icon: "layers", show: !!props.activeProject },
       { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
       { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },

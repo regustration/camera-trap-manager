@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { ApiError, api } from "@/api";
+import { type DayClash, dayClashOf } from "@/lib/trips";
 import { formatBytes } from "@/lib/format";
 import { today } from "@/lib/upload/inbox";
 import { type Picked, byShotOrder, formatEta, pickFiles, uploadOutcome } from "@/lib/upload/upload";
 
-const props = defineProps<{ deploymentId: string; deploymentLabel: string }>();
+const props = defineProps<{
+  deploymentId: string;
+  deploymentLabel: string;
+  /** The inspection this card comes from (started from 回收管理): its day is the collection day and the batch is linked to it. */
+  visit?: { id: string; day: string | null; label: string } | null;
+}>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 
 type State = "waiting" | "uploading" | "imported" | "duplicate" | "failed" | "cancelled";
@@ -25,7 +31,10 @@ const error = ref<string | null>(null);
 const summary = ref<{ imported: number; suspect: number } | null>(null);
 const dragging = ref(false);
 // The day this card was collected: part of the batch's name (start day–collection day).
-const retrievedOn = ref(today());
+const retrievedOn = ref(props.visit?.day ?? today());
+/** The server found the visit's day and the typed day different: asks before linking anyway. */
+const clash = ref<DayClash | null>(null);
+const confirmedClash = ref(false);
 const startedAt = ref(0);
 const now = ref(Date.now());
 let nextId = 1;
@@ -110,9 +119,12 @@ async function start() {
 
   let batchId = "";
   try {
-    batchId = (await api.startImport(props.deploymentId, retrievedOn.value || undefined)).batchId;
+    const link = props.visit ? { visitId: props.visit.id, ...(confirmedClash.value ? { confirmDateMismatch: true } : {}) } : undefined;
+    batchId = (await api.startImport(props.deploymentId, retrievedOn.value || undefined, link)).batchId;
   } catch (e) {
-    error.value = (e as Error).message;
+    const found = e instanceof ApiError ? dayClashOf(e.body) : null;
+    if (found) clash.value = found;
+    else error.value = (e as Error).message;
     return stop();
   }
 
@@ -206,6 +218,12 @@ const STATE_LABEL: Record<State, string> = {
       div
         dt 容量
         dd {{ rows.length ? formatBytes(totalBytes) : "—" }}
+    p.note(v-if="visit" role="status")
+      | 這張卡屬於巡檢「{{ visit.label }}」。匯入完成（批次裡有檔案）後，回收管理的待匯入才會消失；失敗或中斷時可以直接重試，會接續同一個批次。
+    p.note.warn(v-if="clash" role="alert")
+      | 巡檢日期是 {{ clash.visitDay }}，你填的回收日是 {{ clash.batchDay }}，兩者不同。
+      button.link(@click="confirmedClash = true; clash = null; phase = 'pick'; start()") 確定是同一張卡，仍要連結並開始
+      |  或把回收日改成 {{ clash.visitDay }}。
     p.muted.intro 依回收日建立一個新批次，不會附加到側欄目前選的工作批次（回收日用來替批次命名，通常就是今天）。可選 MP4、MOV、AVI、JPG。檔名與檔案修改時間都會保留（時間檢查要用），重複的檔案會自動略過。上傳時請不要關閉這個分頁。
     .drop(
       v-if="phase !== 'uploading'"
@@ -266,7 +284,7 @@ const STATE_LABEL: Record<State, string> = {
     p.err(v-if="error" role="alert") {{ error }}
     p.note.partial(v-if="phase === 'done' && outcome.missing && outcome.stored" role="status")
       strong 已上傳 {{ outcome.stored }} 個，還有 {{ outcome.missing }} 個沒傳成功
-      | （{{ outcome.failed }} 個失敗、{{ outcome.cancelled }} 個未完成）。已上傳的已保留，列表中以「匯入」或「重複」標示；重試只會再送沒傳成功的，並另外建立一個批次。
+      | （{{ outcome.failed }} 個失敗、{{ outcome.cancelled }} 個未完成）。已上傳的已保留，列表中以「匯入」或「重複」標示；重試只會再送沒傳成功的，{{ visit ? "並接續同一個批次" : "並另外建立一個批次" }}。
     p.note.partial(v-if="phase === 'done' && outcome.missing && !outcome.stored" role="status")
       strong 沒有任何檔案上傳成功
       | ，伺服器那邊沒有新資料。可以直接重試。

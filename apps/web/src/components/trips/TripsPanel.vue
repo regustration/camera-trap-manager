@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 回收管理: when each deployment is due, the outings planned, and the inspection of every station on an outing.
 // Everyone in the project can read it; only project administrators change it (the server checks again).
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import { NButton, NCheckbox, NCheckboxGroup, NModal, NProgress, NSelect } from "naive-ui";
-import { ApiError, type ProjectSchedule, type ScheduleItem, type ScheduleStatus, type Trip, type Visit, api } from "@/api";
+import { ApiError, type ProjectBatch, type ProjectSchedule, type RecoveryItem, type ScheduleItem, type ScheduleStatus, type Trip, type Visit, api } from "@/api";
 import DateField from "@/components/shared/DateField.vue";
 import Glyph from "@/components/shared/Glyph.vue";
 import IconLabel from "@/components/shared/IconLabel.vue";
@@ -11,11 +11,49 @@ import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { type DateFieldState, isoDate } from "@/lib/dates";
 import { toast } from "@/lib/toast";
-import { CYCLE_OPTIONS, DUE_LABEL, SCHEDULE_AFTER_OPTIONS, shortDay } from "@/lib/trips";
+import { CYCLE_OPTIONS, DUE_LABEL, IMPORT_LABEL, SCHEDULE_AFTER_OPTIONS, shortDay } from "@/lib/trips";
+import RecoveryList from "./RecoveryList.vue";
 import VisitForm from "./VisitForm.vue";
 
-const props = defineProps<{ projectId: string; projectName: string; canManage: boolean }>();
-const emit = defineEmits<{ close: []; changed: [] }>();
+// 歷史批次 is the old 批次整理 page; it opens inside this page now and loads only when asked for.
+const BatchesPanel = defineAsyncComponent(() => import("@/components/upload/BatchesPanel.vue"));
+
+export type TripsTab = "plan" | "import" | "history";
+const props = defineProps<{
+  projectId: string;
+  projectName: string;
+  canManage: boolean;
+  tab: TripsTab;
+  canUpload: boolean;
+  canInbox: boolean;
+  batches: ProjectBatch[];
+  canEdit: boolean;
+}>();
+const emit = defineEmits<{
+  close: [];
+  changed: [];
+  tab: [tab: TripsTab];
+  upload: [item: RecoveryItem];
+  inbox: [];
+  "batches-changed": [];
+  "open-batch": [batch: ProjectBatch];
+}>();
+
+const recoveryList = ref<InstanceType<typeof RecoveryList> | null>(null);
+const pendingImports = ref(0);
+const TABS = computed(() => [
+  { key: "plan" as const, label: "排程與出勤" },
+  { key: "import" as const, label: pendingImports.value ? `待匯入 ${pendingImports.value}` : "待匯入" },
+  { key: "history" as const, label: "歷史批次" },
+]);
+async function loadPending() {
+  try {
+    const r = await api.recovery(props.projectId);
+    pendingImports.value = r.pending.length;
+  } catch {
+    pendingImports.value = 0;
+  }
+}
 
 const schedule = ref<ProjectSchedule | null>(null);
 const trips = ref<Trip[]>([]);
@@ -34,8 +72,9 @@ const tone = (s: ScheduleItem) => (s.state === "overdue" || s.state === "today" 
 async function load(keepSelection = true) {
   error.value = null;
   try {
-    const [s, t] = await Promise.all([api.schedule(props.projectId), api.trips(props.projectId)]);
+    const [s, t] = await Promise.all([api.schedule(props.projectId), api.trips(props.projectId), loadPending()]);
     schedule.value = s;
+    void recoveryList.value?.reload();
     trips.value = t;
     if (!keepSelection || !t.some((x) => x.id === tripId.value)) tripId.value = t[0]?.id ?? null;
     if (!trip.value?.visits.some((v) => v.id === visitId.value)) visitId.value = firstOpen(trip.value)?.id ?? trip.value?.visits[0]?.id ?? null;
@@ -174,13 +213,48 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
       <h2>回收管理 <span class="muted">· {{ projectName }}</span></h2>
       <NButton text type="primary" @click="emit('close')">關閉</NButton>
     </header>
-    <p class="muted trips__intro">
+    <div class="trips__tabs" role="tablist" aria-label="回收管理分頁">
+      <button
+        v-for="t in TABS"
+        :key="t.key"
+        type="button"
+        role="tab"
+        class="trips__tab"
+        :aria-selected="tab === t.key"
+        :tabindex="tab === t.key ? 0 : -1"
+        @click="emit('tab', t.key)"
+        @keydown.right.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + 1) % TABS.length]!.key)"
+        @keydown.left.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + TABS.length - 1) % TABS.length]!.key)"
+      >{{ t.label }}</button>
+    </div>
+    <p v-if="tab === 'plan'" class="muted trips__intro">
       一個佈設對應一台相機，排程跟著佈設保存。一趟出勤可以收好幾個佈設，各自登記結果；下次回收日以「實際出勤日加回收週期」建議，儲存前可以改。
     </p>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
-    <p v-if="loading" class="muted">載入中…</p>
+    <RecoveryList
+      v-show="tab === 'import'"
+      ref="recoveryList"
+      :project-id="projectId"
+      :can-manage="canManage"
+      :can-upload="canUpload"
+      :can-inbox="canInbox"
+      @upload="emit('upload', $event)"
+      @inbox="emit('inbox')"
+      @changed="loadPending(); emit('changed')"
+    />
+    <BatchesPanel
+      v-if="tab === 'history'"
+      embedded
+      :project-name="projectName"
+      :batches="batches"
+      :can-edit="canEdit"
+      @close="emit('close')"
+      @changed="emit('batches-changed')"
+      @open="emit('open-batch', $event)"
+    />
+    <p v-if="loading && tab === 'plan'" class="muted">載入中…</p>
 
-    <template v-else-if="schedule">
+    <template v-else-if="schedule && tab === 'plan'">
       <section class="trips__block" aria-label="回收排程">
         <div class="trips__block-head">
           <h3>回收排程</h3>
@@ -250,6 +324,8 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
                   <small>
                     <template v-if="v.status === 'DONE'">{{ ({ COLLECTED: "已回收", NO_DATA: "無資料", NOT_REACHED: "未到達" } as const)[v.result!] }}<template v-if="v.nextRetrievalOn && v.scheduleApplied"> · 下次 {{ shortDay(v.nextRetrievalOn) }}</template></template>
                     <template v-else>待登記<template v-if="v.dueOn"> · 原訂 {{ shortDay(v.dueOn) }}</template></template>
+                    <template v-if="v.importState && v.importState !== 'imported'"> · {{ IMPORT_LABEL[v.importState] }}</template>
+                    <template v-else-if="v.importState === 'imported'"> · 已匯入</template>
                   </small>
                 </span>
               </button>
@@ -319,6 +395,26 @@ h3 {
 }
 .small {
   font-size: 0.85rem;
+}
+.trips__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 10px 0 12px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.trips__tab {
+  padding: 8px 14px;
+  color: var(--ui-muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.trips__tab[aria-selected="true"] {
+  color: var(--ui-accent);
+  border-bottom-color: var(--ui-accent);
+  font-weight: 600;
 }
 .trips__intro {
   margin: 8px 0 14px;

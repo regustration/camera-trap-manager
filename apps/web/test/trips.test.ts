@@ -5,7 +5,7 @@ import type { TripVisit } from "../src/api";
 const visit = (over: Partial<TripVisit> = {}): TripVisit => ({
   id: "v", tripId: "t", deploymentId: "d", status: "PENDING", dueOn: "2026-05-01", actualOn: null, result: null, sdSwapped: false,
   batterySwapped: false, issues: [], batteryPercent: null, clockOffsetSec: null, scheduleAfter: null, nextRetrievalOn: null,
-  scheduleApplied: false, notes: null, version: 0, savedAt: null, importBatchId: null, photos: [],
+  scheduleApplied: false, notes: null, version: 0, savedAt: null, importBatchId: null, importState: null, importBatch: null, photos: [],
   deployment: { id: "d", cameraName: "A01", brand: "BROWNING", locationName: "溪谷", timezone: "Asia/Taipei" }, ...over,
 });
 const ok = { actual: "valid", next: "valid" };
@@ -59,5 +59,34 @@ describe("visit draft", () => {
   it("formats short days", () => {
     expect(shortDay("2026-07-05")).toBe("7/5");
     expect(shortDay(null)).toBe("—");
+  });
+});
+
+import { IMPORT_LABEL, batchLine, dayClashOf, importTone, waitingVisitFor } from "../src/lib/trips";
+
+describe("P9 import state helpers", () => {
+  it("names every state and keeps imported as the only finished one", () => {
+    expect(IMPORT_LABEL.none).toBe("待匯入");
+    expect(IMPORT_LABEL.failed).toContain("重試");
+    expect(importTone("imported")).toBe("ok");
+    expect(importTone("failed")).toBe("pending");
+    expect(importTone("running")).toBe("muted");
+  });
+  it("picks the first visit still waiting for its card on that deployment", () => {
+    const items = [
+      { id: "a", deploymentId: "d1", importState: "running" },
+      { id: "b", deploymentId: "d1", importState: "failed" },
+      { id: "c", deploymentId: "d2", importState: "none" },
+    ];
+    expect(waitingVisitFor(items, "d1")?.id).toBe("b");
+    expect(waitingVisitFor(items, "d2")?.id).toBe("c");
+    expect(waitingVisitFor(items, "d3")).toBeNull();
+  });
+  it("describes the batch line and reads a date clash", () => {
+    expect(batchLine(null)).toBe("尚未連結批次");
+    expect(batchLine({ name: "20260501-0510", retrievedOn: "2026-05-10", mediaCount: 12, fileCount: 12 })).toBe("20260501-0510 · 12 個檔案");
+    expect(dayClashOf({ error: "date_mismatch", visitDay: "2026-05-10", batchDay: "2026-05-12" })).toEqual({ visitDay: "2026-05-10", batchDay: "2026-05-12" });
+    expect(dayClashOf({ error: "other" })).toBeNull();
+    expect(dayClashOf(undefined)).toBeNull();
   });
 });
