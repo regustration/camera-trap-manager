@@ -1,7 +1,7 @@
 $ pnpm build && node apps/web/scripts/check-class-collisions.mjs
 $ pnpm --filter @ctm/web build
 $ vue-tsc --noEmit && vite build
-[36mvite v8.4.2 [32mbuilding client environment for production...[36m[39m
+vite v8.4.2 building client environment for production...
 transforming...
 ✓ 3057 modules transformed.
 rendering chunks...
@@ -55,10 +55,10 @@ dist/assets/src-DfoSksFq.js                         115.03 kB │ gzip:  51.68 k
 dist/assets/DateCalendar-Cq-YCErI.js                158.93 kB │ gzip:  36.03 kB
 dist/assets/index-BnsvRZkw.js                       866.73 kB │ gzip: 279.52 kB
 
-[33m[plugin builtin:vite-reporter] 
+[plugin builtin:vite-reporter]
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
-[32m✓ built in 4.00s[39m
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 4.00s
 no component class collides with a Tailwind utility
