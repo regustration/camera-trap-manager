@@ -20,7 +20,7 @@
 | P9 | `906f247` `c78b93d` `4222409` | 巡檢與匯入批次一對一連結、待匯入與歷史批次分頁、上傳與收件匣自動連結、首頁待匯入待辦 | API `recovery.integration.test.ts` 8 項；瀏覽器實測 | roadmap「P9 驗收紀錄」 | 真的上傳影片與收件匣指派只有 API 測試 |
 | P10 | `786ee8d` `12d9a48` `67465aa` | 事件小卡 API 與頁面、媒體頁檔案／事件切換、預覽、範圍列取代側欄布設／批次選單、網址相容 | API `event-cards.integration.test.ts` 7 項；瀏覽器實測 | roadmap「P10 驗收紀錄」 | 見上方偏差 1、2；窄螢幕與深色未逐頁 |
 | P11 | `0da2f5b` `67465aa` | 批次選單、專注標記工作區、草稿保護、側欄「開始標記」按鈕（移除「標記事件」項目） | web `batchPicker.test.ts` 5 項；瀏覽器實測 | roadmap「P11 驗收紀錄」 | 全螢幕、影片播放與快捷鍵、輸入法組字未能實測 |
-| P12 | `58e369f` `f38f857` `54eb1d0` `ee3cdce` `4ec1051` | 事件紀錄表 CSV（API、匯出頁面板）、範例檔、README、architecture.html、product-plan 更新 | API `event-sheet.test.ts` 6 項、`event-sheet.integration.test.ts` 5 項；瀏覽器以資料庫複本下載與核對 | roadmap §10（P12 紀錄見下方）；`docs/samples/event-sheet-sample.csv` | 見偏差 3 |
+| P12 | `58e369f` `f38f857` `54eb1d0` `ee3cdce` `4ec1051` | 事件紀錄表 CSV（API、匯出頁面板）、範例檔、README、architecture.html、product-plan 更新 | API `event-sheet.test.ts` 6 項、`event-sheet.integration.test.ts` 5 項；瀏覽器以資料庫複本下載與核對 | roadmap「P12 驗收紀錄」；`docs/samples/event-sheet-sample.csv` | 見偏差 3 |
 
 ## 驗證結果
 

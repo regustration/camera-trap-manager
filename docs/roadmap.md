@@ -5,7 +5,7 @@
 這份文件記錄**整個計畫**與**目前做到哪**。功能的使用方式看 [README](../README.md)；
 樣本影片的分析看 [sample-analysis.md](sample-analysis.md)；pCloud 的設定看 [pcloud-setup.md](pcloud-setup.md)。
 
-**2026-12-21 進度**　管理平台採用 **Naive UI** 作為唯一 UI 元件庫，以 [P7 調整版](p7-preview.md) 為視覺標準。P7.1 已在開發分支接入正式入口，既有頁面維持原布局。P7.2、P7.3、P8、P9、P10、P11 已完成，下一步是 [P12 事件紀錄表與收尾](#ui-rollout)。現有功能見 §4，新流程見 [產品計畫](product-plan.md) 與 [流程圖 §5](architecture.html#field-work)。
+**2026-12-21 進度**　管理平台採用 **Naive UI** 作為唯一 UI 元件庫，以 [P7 調整版](p7-preview.md) 為視覺標準。P7.1 已在開發分支接入正式入口，既有頁面維持原布局。P7.2–P12 已在開發分支完成（交付摘要見 [implementation-review.md](implementation-review.md)），下一步是在開發資料庫套用遷移並用真實資料實機驗證。現有功能見 §4，新流程見 [產品計畫](product-plan.md) 與 [流程圖 §5](architecture.html#field-work)。
 
 ---
 
@@ -68,7 +68,7 @@ scripts/          資料庫備份、驗證、還原（db-backup.ts）
 | P9 | 回收管理、實際匯入與首頁 | ✅ 已完成，見驗收紀錄 |
 | P10 | 媒體與導航 | ✅ 已完成，見驗收紀錄 |
 | P11 | 專注標記 | ✅ 已完成，見驗收紀錄 |
-| P12 | 事件紀錄表與收尾 | 未開始，詳見 [§10](#ui-rollout) |
+| P12 | 事件紀錄表與收尾 | ✅ 已完成，見驗收紀錄 |
 
 ---
 
@@ -226,6 +226,15 @@ scripts/          資料庫備份、驗證、還原（db-backup.ts）
 | ✅ P7.1 已完成 | 正式入口與試作共用主題、繁中語系與日曆，沿用現有外觀偏好，隔離舊控制項樣式 | 自動、淺色、深色含重新整理皆正確。既有頁面與彈層比對及載入量見下方紀錄 |
 | ✅ P7.2 已完成（`68f157c`–`e79a75c`） | 將四項設計整理成共用元件與樣式。先改 [設定 → 外觀](../apps/web/src/components/layout/AppearancePanel.vue) 的三段選項，再改 [批次整理 → 改名／回收日](../apps/web/src/components/upload/BatchesPanel.vue) 的編輯區、按鈕和狀態 | 用鍵盤切換主題。手動輸入和日曆選日一致，無效日期不可送出。取消不改資料，儲存後正確分組，唯讀與歸檔規則不變 |
 | ✅ P7.3 已完成（見下方紀錄，`FormDialog`、`FloatingPanel`、`CardMenu` 延後） | 統一表單驗證、確認框、訊息和選單。保留 `askConfirm`、`toast` 呼叫方式。依序套用到登入、帳號、專案、成員及使用者管理 | 各角色可見操作與原來相同。取消、錯誤重試及焦點返回正常。每次操作只顯示一次回饋 |
+
+#### P12 驗收紀錄（2026-12-21）
+
+- **範圍**　匯出頁最上方新增「事件紀錄表」：每個事件一列（含未標記）的 CSV，UTF-8 含 BOM。欄位：專案、事件編號、布設（相機）、地點、批次、開始與結束時間（相機當地時間）、時區、類型、標記狀態、標記摘要、備註、檔案數、影片數、照片數、包含檔案（逐一列出真實檔名，不補跳號、重複照列）。篩選為布設、批次、日期、標記狀態、檔名或備註，與媒體頁共用後端 `search-filter.ts`；下載前顯示專案、範圍與事件數，輸出所有符合的事件，不分頁。以 `= + - @` 開頭的文字加單引號前綴。虛構範例：`docs/samples/event-sheet-sample.csv`。
+- **API**　`GET /api/projects/:id/export/events.csv`、`.../export/events/summary`，檢視者以上可用，寫入稽核紀錄。
+- **自動化**　單元測試 6 項（時區、未標記、逗號／引號／換行／中文、公式防護、重複檔名與混合媒體、BOM）；整合測試 5 項（每事件一列、篩選與全量、標記摘要、權限與跨專案、錯誤篩選與稽核）。完整 `pnpm test`：core 208、8、31、web 175、api 421、worker 12，全數通過；`pnpm typecheck`、`pnpm check:css`、`git diff --check` 通過。
+- **瀏覽器實測**　資料庫複本：匯出頁顯示摘要「310 個事件（307 已標記、3 未標記），共 428 個檔案」，CSV 312 行（含表頭），檔名欄與時區欄正確。
+- **收尾**　README、`architecture.html`（含已發布的 artifact）、`product-plan.md` 更新。公開報告 viewer 與 `packages/report-view` 沒有引用 Naive UI。Camtrap DP 匯出沿用既有測試（API `export.integration.test.ts` 通過），報告編輯未改動。
+- **偏差與未能實測**　統計、地圖、報告與匯出沒有共用同一個篩選與操作列元件；在 Excel 實際開啟、以真實影片走完整條 A01–A04、各角色與深色模式逐頁登入皆未做。詳見 [implementation-review.md](implementation-review.md)。
 
 #### P10 驗收紀錄（2026-12-21）
 
