@@ -6,6 +6,9 @@ import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, 
 import { type DayClash, dayClashOf, waitingVisitFor } from "@/lib/trips";
 import { ago } from "@/lib/project/calendar";
 import { formatBytes } from "@/lib/format";
+import DateField from "@/components/shared/DateField.vue";
+import { dayUnfinished } from "@/lib/dateModel";
+import type { DateFieldState } from "@/lib/dates";
 import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, inboxOverview, scannerStale, syncNote, today } from "@/lib/upload/inbox";
 
 const props = defineProps<{
@@ -22,6 +25,7 @@ const data = ref<InboxResponse | null>(null);
 const error = ref<string | null>(null);
 const picked = reactive<Record<string, string>>({}); // batch id -> chosen deployment id
 const retrievedOn = reactive<Record<string, string>>({}); // batch id -> the day the card was collected
+const dayState = reactive<Record<string, DateFieldState>>({}); // and whether that day field is a whole day
 const busy = reactive<Record<string, boolean>>({});
 const notes = reactive<Record<string, string>>({}); // per-batch message (e.g. someone else assigned it first)
 const now = ref(Date.now());
@@ -176,10 +180,10 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
             select(v-model="picked[b.id]" @change="onPick(b)")
               option(value="" disabled) 選擇相機與布設
               option(v-for="c in choicesFor(b)" :key="c.id" :value="c.id") {{ c.label }}{{ c.fits ? "（時間吻合）" : "" }}
-          label
-            | 回收日 
-            input(v-model="retrievedOn[b.id]" type="date" required)
-          button.primary(:disabled="!picked[b.id] || !retrievedOn[b.id] || busy[b.id]" @click="assign(b)") {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
+          .inbox__day
+            span 回收日
+            DateField(:key="b.id" :model-value="retrievedOn[b.id] || null" label="回收日" :invalid="dayUnfinished(dayState[b.id] ?? 'valid')" @update:model-value="(v: string | null) => (retrievedOn[b.id] = v ?? '')" @state="dayState[b.id] = $event")
+          button.primary(:disabled="!picked[b.id] || !retrievedOn[b.id] || dayUnfinished(dayState[b.id] ?? 'valid') || busy[b.id]" @click="assign(b)") {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
         label.small(v-if="visitFor(b)")
           input(type="checkbox" :checked="linkVisit[b.id] !== false" @change="linkVisit[b.id] = ($event.target as HTMLInputElement).checked")
           |  這是巡檢「{{ visitFor(b)!.cameraName }} · {{ visitFor(b)!.actualOn }} 回收」的記憶卡（匯入完成後待匯入才會消失）

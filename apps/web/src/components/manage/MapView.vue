@@ -5,6 +5,8 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { remember, restore } from "@/lib/viewMemory";
+import DateField from "@/components/shared/DateField.vue";
+import { dayModel } from "@/lib/dateModel";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentStat, type ProjectStats } from "@/api";
 
@@ -17,6 +19,8 @@ const tilesAvailable = TILES !== "none" && TILES !== "";
 
 // Coming back from fixing a coordinate: the date range is as it was left (see lib/viewMemory).
 const f = reactive({ from: "", to: "", ...restore<{ from: string; to: string }>("map:" + props.projectId) });
+const fromModel = dayModel(() => f.from, (v) => (f.from = v));
+const toModel = dayModel(() => f.to, (v) => (f.to = v));
 function fixCoordinates(id: string) {
   remember("map:" + props.projectId, { from: f.from, to: f.to });
   emit("fix-coordinates", id);
@@ -147,12 +151,12 @@ watch(basemap, applyBasemap);
 <template lang="pug">
   div
     form.filters(aria-label="地圖條件" @submit.prevent="load")
-      label
-        | 從 
-        input(v-model="f.from" type="date" :max="f.to || undefined")
-      label
-        | 到 
-        input(v-model="f.to" type="date" :min="f.from || undefined")
+      .field
+        span.field__label 從
+        DateField(v-model="fromModel" label="從")
+      .field
+        span.field__label 到
+        DateField(v-model="toModel" label="到")
       label.check(v-if="tilesAvailable")
         input(v-model="basemap" type="checkbox")
         |  顯示底圖
@@ -188,6 +192,14 @@ watch(basemap, applyBasemap);
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+  width: 190px;
 }
 label {
   display: flex;

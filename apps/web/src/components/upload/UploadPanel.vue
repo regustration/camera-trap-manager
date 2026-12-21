@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { ApiError, api } from "@/api";
 import { type DayClash, dayClashOf } from "@/lib/trips";
 import { formatBytes } from "@/lib/format";
+import DateField from "@/components/shared/DateField.vue";
+import { dayModel, dayUnfinished } from "@/lib/dateModel";
+import type { DateFieldState } from "@/lib/dates";
 import { today } from "@/lib/upload/inbox";
 import { type Picked, byShotOrder, formatEta, pickFiles, uploadOutcome } from "@/lib/upload/upload";
 
@@ -35,6 +38,8 @@ const retryBatchId = ref<string | null>(props.visit?.retryBatchId ?? null);
 const dragging = ref(false);
 // The day this card was collected: part of the batch's name (start day–collection day).
 const retrievedOn = ref(props.visit?.day ?? today());
+const retrievedModel = dayModel(() => retrievedOn.value, (v) => (retrievedOn.value = v));
+const retrievedState = ref<DateFieldState>("valid");
 /** The server found the visit's day and the typed day different: asks before linking anyway. */
 const clash = ref<DayClash | null>(null);
 const confirmedClash = ref(false);
@@ -230,8 +235,8 @@ const STATE_LABEL: Record<State, string> = {
       div
         dt 回收日
         dd
-          label(v-if="phase === 'pick'")
-            input(v-model="retrievedOn" type="date" required aria-label="這張卡的回收日")
+          .upload-panel__day(v-if="phase === 'pick'")
+            DateField(v-model="retrievedModel" label="這張卡的回收日" :invalid="dayUnfinished(retrievedState)" @state="retrievedState = $event")
           template(v-else) {{ retrievedOn || "—" }}
       div
         dt 檔案
@@ -296,7 +301,7 @@ const STATE_LABEL: Record<State, string> = {
               td.end
                 button.link(v-if="phase === 'pick'" @click="removeRow(r.id)") 移除
     .actions
-      button.primary(v-if="phase === 'pick'" :disabled="!rows.length" @click="start") 開始匯入 {{ rows.length ? `（${rows.length} 個）` : "" }}
+      button.primary(v-if="phase === 'pick'" :disabled="!rows.length || dayUnfinished(retrievedState)" @click="start") 開始匯入 {{ rows.length ? `（${rows.length} 個）` : "" }}
       button(v-if="phase === 'pick' && rows.length" @click="reset") 清空
       button(v-if="phase === 'uploading'" @click="cancel") 取消（已傳完的會保留）
       button.primary(v-if="phase === 'done' && outcome.missing" @click="retryMissing") 只重試沒傳成功的 {{ outcome.missing }} 個

@@ -5,6 +5,10 @@ import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData,
 import EventCard from "./EventCard.vue";
 import EventPreview from "./EventPreview.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
+import { NSelect } from "naive-ui";
+import DateField from "@/components/shared/DateField.vue";
+import { dayModel, dayUnfinished } from "@/lib/dateModel";
+import type { DateFieldState } from "@/lib/dates";
 import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
@@ -119,7 +123,14 @@ const batchChoices = computed(() =>
 const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
 
 const active = computed(() => Object.entries(f).filter(([k, v]) => v !== "" && !(k === "order" && v === "desc")).length);
-const dateProblem = computed(() => (f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null));
+const fromModel = dayModel(() => f.from, (v) => (f.from = v));
+const toModel = dayModel(() => f.to, (v) => (f.to = v));
+const fromState = ref<DateFieldState>("empty");
+const toState = ref<DateFieldState>("empty");
+// a half typed or impossible day (2/31) is not searched as "no limit": the search waits until it is a whole day
+const dateProblem = computed(() =>
+  dayUnfinished(fromState.value) || dayUnfinished(toState.value) ? "日期還沒填完，或這一天不存在" : f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null,
+);
 
 async function load(append: boolean) {
   if (dateProblem.value) return;
@@ -209,6 +220,17 @@ watch(
   },
 );
 
+// The filters as Naive UI select options; "" is "no limit" for every one of them.
+const ALL = { label: "全部", value: "" };
+const ratingOptions = [ALL, ...[1, 2, 3].map((n) => ({ label: n === 3 ? "3 星" : `${n} 星以上`, value: String(n) }))];
+const cameraOptions = computed(() => [ALL, ...cameras.value.map((c) => ({ label: c.name, value: c.id }))]);
+const deploymentOptions = computed(() => [ALL, ...deploymentChoices.value.map((d) => ({ label: label(d), value: d.id }))]);
+const batchOptions = computed(() => [ALL, ...batchChoices.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id }))]);
+const speciesOptions = computed(() => [ALL, ...props.species.map((sp) => ({ label: sp.commonName, value: sp.id }))]);
+const typeOptions = [ALL, ...Object.entries(OBS_TYPE_LABEL).map(([value, label]) => ({ label, value }))];
+const taggedOptions = [ALL, { label: "未標記", value: "untagged" }, { label: "已標記", value: "tagged" }];
+const statusOptions = [ALL, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ label, value }))];
+const orderOptions = [{ label: "新到舊", value: "desc" }, { label: "舊到新", value: "asc" }];
 const clear = () => Object.assign(f, blank());
 /** Which of the three scopes the filters describe. */
 const scopeText = computed(() => {
@@ -230,58 +252,39 @@ const chips = (i: SearchItem) =>
       label
         | 檔名或備註 
         input(v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰")
-      label
-        | 星等 
-        select(v-model="f.minRating")
-          option(value="") 全部
-          option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
-      label
-        | 相機 
-        select(v-model="f.camera")
-          option(value="") 全部
-          option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}
-      label
-        | 布設 
-        select(v-model="f.deployment")
-          option(value="") 全部
-          option(v-for="d in deploymentChoices" :key="d.id" :value="d.id") {{ label(d) }}
-      label
-        | 批次 
-        select(v-model="f.batch")
-          option(value="") 全部
-          option(v-for="b in batchChoices" :key="b.id" :value="b.id") {{ b.cameraName }} · {{ batchTitle(b) }}
-      label
-        | 從 
-        input(v-model="f.from" type="date" :max="f.to || undefined")
-      label
-        | 到 
-        input(v-model="f.to" type="date" :min="f.from || undefined")
-      label
-        | 物種 
-        select(v-model="f.species")
-          option(value="") 全部
-          option(v-for="s in species" :key="s.id" :value="s.id") {{ s.commonName }}
-      label
-        | 類型 
-        select(v-model="f.type")
-          option(value="") 全部
-          option(v-for="(name, key) in OBS_TYPE_LABEL" :key="key" :value="key") {{ name }}
-      label
-        | 標記 
-        select(v-model="f.tagged")
-          option(value="") 全部
-          option(value="untagged") 未標記
-          option(value="tagged") 已標記
-      label
-        | 時間狀態 
-        select(v-model="f.status")
-          option(value="") 全部
-          option(v-for="(name, key) in STATUS_LABEL" :key="key" :value="key") {{ name }}
-      label
-        | 排序 
-        select(v-model="f.order")
-          option(value="desc") 新到舊
-          option(value="asc") 舊到新
+      .field
+        span.field__label 星等
+        NSelect(v-model:value="f.minRating" :options="ratingOptions" aria-label="星等")
+      .field
+        span.field__label 相機
+        NSelect(v-model:value="f.camera" :options="cameraOptions" aria-label="相機")
+      .field
+        span.field__label 布設
+        NSelect(v-model:value="f.deployment" :options="deploymentOptions" aria-label="布設")
+      .field
+        span.field__label 批次
+        NSelect(v-model:value="f.batch" :options="batchOptions" aria-label="批次")
+      .field
+        span.field__label 從
+        DateField(v-model="fromModel" label="從" :invalid="!!dateProblem" @state="fromState = $event")
+      .field
+        span.field__label 到
+        DateField(v-model="toModel" label="到" :invalid="!!dateProblem" @state="toState = $event")
+      .field
+        span.field__label 物種
+        NSelect(v-model:value="f.species" :options="speciesOptions" aria-label="物種")
+      .field
+        span.field__label 類型
+        NSelect(v-model:value="f.type" :options="typeOptions" aria-label="類型")
+      .field
+        span.field__label 標記
+        NSelect(v-model:value="f.tagged" :options="taggedOptions" aria-label="標記")
+      .field
+        span.field__label 時間狀態
+        NSelect(v-model:value="f.status" :options="statusOptions" aria-label="時間狀態")
+      .field
+        span.field__label 排序
+        NSelect(v-model:value="f.order" :options="orderOptions" aria-label="排序")
       button.link.clear(type="button" :disabled="!active" @click="clear") 清除篩選{{ active ? `（${active}）` : "" }}
     //- time correction needs exactly one deployment: with one chosen, the files page of that deployment is one click away
     .correct-bar(v-if="f.deployment && canTag")
@@ -366,6 +369,14 @@ const chips = (i: SearchItem) =>
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+  width: 190px;
 }
 label {
   display: flex;

@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
 import { HOUR_EDGE_TICKS, hourBars, monthLabel } from "@/lib/analysis/charts";
 import { formatInstant } from "@/lib/format";
+import DateField from "@/components/shared/DateField.vue";
+import { dayModel } from "@/lib/dateModel";
 import { METRIC_TEXT, type Metric, abundance } from "@/lib/analysis/metric";
 import AccumulationChart from "./AccumulationChart.vue";
 import ActivityHeatmap from "./ActivityHeatmap.vue";
@@ -15,6 +17,8 @@ import TrendChart from "./TrendChart.vue";
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[] }>();
 
 const f = reactive({ from: "", to: "", deployment: "", gap: 30 });
+const fromModel = dayModel(() => f.from, (v) => (f.from = v));
+const toModel = dayModel(() => f.to, (v) => (f.to = v));
 const metric = ref<Metric>("RAI");
 // Taiwanese reports (OI) merge records within 1 hour; RAI work usually uses 30 minutes.
 watch(metric, (m) => (f.gap = m === "OI" ? 60 : 30));
@@ -81,12 +85,12 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
 <template lang="pug">
   div
     form.filters(aria-label="統計條件" @submit.prevent="load")
-      label
-        | 從 
-        input(v-model="f.from" type="date" :max="f.to || undefined")
-      label
-        | 到 
-        input(v-model="f.to" type="date" :min="f.from || undefined")
+      .field
+        span.field__label 從
+        DateField(v-model="fromModel" label="從")
+      .field
+        span.field__label 到
+        DateField(v-model="toModel" label="到")
       label
         | 布設 
         select(v-model="f.deployment")
@@ -248,6 +252,14 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+  width: 190px;
 }
 label {
   display: flex;
