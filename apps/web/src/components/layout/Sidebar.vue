@@ -51,6 +51,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   go: [page: PageKey];
+  /** 開始標記: opens the batch picker. The tagging page itself has no entry in the menu. */
+  "start-tagging": [];
   "switch-project": [id: string];
   toggle: [];
   close: [];
@@ -104,7 +106,6 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
     items: [
       { key: "trips", label: "回收管理", icon: "calendar", show: !!props.activeProject },
       { key: "files", label: "校時與檔案", icon: "folder", show: true, needsDeployment: true },
-      { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
       { key: "inbox", label: "收件匣", icon: "inbox", show: props.canInbox && !!props.activeProject },
     ],
@@ -262,6 +263,18 @@ onBeforeUnmount(() => {
             )
               span.mark(aria-hidden="true")
               |  管理所有專案…
+      button.start-tag(
+        v-if="activeProject"
+        type="button"
+        :disabled="!hasDeployment"
+        :title="collapsed ? '開始標記' : !hasDeployment ? '這個專案還沒有布設' : ''"
+        :aria-label="badges.events ? `開始標記（${badges.events} 件待標記）` : '開始標記'"
+        @click="emit('start-tagging'); emit('close')"
+      )
+        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+          path(v-for="d in ICONS.tag" :key="d" :d="d")
+        span.lbl(v-if="!collapsed") 開始標記
+        span.count(v-if="badges.events && !collapsed") {{ badges.events }}
       nav.nav
         template(v-for="g in groups" :key="g.label")
           section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
@@ -462,6 +475,37 @@ onBeforeUnmount(() => {
 .none {
   padding: 8px;
   font-size: 0.9rem;
+}
+
+/* ---- 開始標記: the one prominent action */
+.start-tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 2px 6px;
+  padding: 10px 12px;
+  font-weight: 600;
+  color: var(--ui-accent-text, #fff);
+  background: var(--ui-accent);
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+}
+.start-tag:disabled {
+  opacity: 0.5;
+}
+.start-tag .ico {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.start-tag .count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 0.8rem;
 }
 
 /* ---- navigation */

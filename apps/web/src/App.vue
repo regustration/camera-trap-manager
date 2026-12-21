@@ -33,6 +33,8 @@ import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 const SearchView = defineAsyncComponent(() => import("@/components/analysis/SearchView.vue"));
 import ScopeBar from "@/components/layout/ScopeBar.vue";
+const BatchPicker = defineAsyncComponent(() => import("@/components/tagging/BatchPicker.vue"));
+import TaggingBar from "@/components/tagging/TaggingBar.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
 import ReportView from "@/components/analysis/ReportView.vue";
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
@@ -497,6 +499,89 @@ watch(panel, (p) => {
   if (p !== "upload") uploadVisit.value = null;
 });
 
+// ---- 開始標記: the batch picker first, then the focused tagging workspace.
+const pickerOpen = ref(false);
+const pickerLoading = ref(false);
+const pickerError = ref<string | null>(null);
+const tagPanelRef = ref<InstanceType<typeof TagPanel> | null>(null);
+const listOpen = ref(true);
+const isFullscreen = ref(false);
+onMounted(() => document.addEventListener("fullscreenchange", syncFullscreen));
+onBeforeUnmount(() => document.removeEventListener("fullscreenchange", syncFullscreen));
+function syncFullscreen() {
+  isFullscreen.value = !!document.fullscreenElement;
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen?.().catch(() => toast("這個瀏覽器不能進入全螢幕。", "error"));
+}
+
+/** An unsaved tag in the form must not vanish silently when the person leaves the batch. */
+async function keepDraft(): Promise<boolean> {
+  if (!tagPanelRef.value?.hasDraft()) return true;
+  return askConfirm({
+    title: "還有沒儲存的標記",
+    message: ["表單裡的內容還沒加入標記，離開後會消失。"],
+    confirmLabel: "放棄並離開",
+    cancelLabel: "繼續標記",
+    danger: true,
+  });
+}
+async function refreshPicker() {
+  pickerLoading.value = true;
+  pickerError.value = null;
+  try {
+    batches.value = (await api.batches(activeProjectId.value)).batches;
+  } catch (e) {
+    pickerError.value = `無法讀取批次：${(e as Error).message}`;
+  } finally {
+    pickerLoading.value = false;
+  }
+}
+/** 開始標記 always asks which batch first; it never opens the newest one by itself. */
+async function startTagging() {
+  if (!current.value) return toast("這個專案還沒有布設，先建立布設並匯入影片。", "error");
+  pickerOpen.value = true;
+  await refreshPicker();
+}
+async function pickBatch(b: ProjectBatch) {
+  if (focusMode.value && !(await keepDraft())) {
+    pickerOpen.value = true;
+    return;
+  }
+  const why = await openTarget(b.deploymentId, b.id, "events");
+  if (why) return void toast(why, "error");
+  await goFirstUntagged();
+}
+/** The first event of the chosen batch that still needs a tag; the list when everything is tagged. */
+async function goFirstUntagged() {
+  await nextTick();
+  tagging.value = null;
+  const first = nextUntaggedInBatch(events.value, null);
+  if (first) showEvent(first);
+  else tagNote.value = events.value.length ? "這一批的事件都標記完了。" : "這一批還沒有事件。";
+}
+async function exitTagging() {
+  if (!(await keepDraft())) return;
+  tagging.value = null;
+  tagNote.value = null;
+  go(tagReturn === "events" ? "dashboard" : tagReturn);
+}
+async function switchBatchFromBar() {
+  if (!(await keepDraft())) return;
+  await startTagging();
+}
+async function unlockFromPicker(b: ProjectBatch) {
+  if (!(await askConfirm({ title: "解除歸檔？", message: [`${b.cameraName} ${batchTitle(b)} 會回到「整理中」，標記與校正可以再修改。`], confirmLabel: "解除歸檔" }))) return;
+  try {
+    await api.batchAction(b.id, "reopen");
+    toast("已解除歸檔。", "ok");
+  } catch (e) {
+    toast((e as Error).message, "error");
+  }
+  await refreshPicker();
+}
+
 /** From an event card: open that event on the tagging page, inside its own batch. */
 async function tagEventFromCard(card: EventCard) {
   const why = await openTarget(card.deploymentId, card.batchId ?? "", "events");
@@ -714,6 +799,15 @@ const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.val
 const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
 const focusPanel = computed(() => panel.value !== null || showAccount.value);
+/** The page the person came from, so 退出 goes back there. */
+let tagReturn: PageKey = "dashboard";
+watch(page, (now, before) => {
+  if (now === "events" && before !== "events" && before !== "overview" && !SETTINGS_PAGES.includes(before)) tagReturn = before;
+});
+const focusMode = computed(() => page.value === "events" && !!current.value && !inSettings.value);
+watch(focusMode, (on) => {
+  if (!on && document.fullscreenElement) void document.exitFullscreen();
+});
 
 // 設定 replaces the sidebar; "返回" goes back to the page that was open before it.
 let pageBeforeSettings: PageKey = "overview";
@@ -915,14 +1009,24 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
 }
 
 /** A project card on the home page: open it on its dashboard, or straight into tagging when it has somewhere to tag. */
-function openFromOverview(id: string, target: "dashboard" | "events") {
+async function openFromOverview(id: string, target: "dashboard" | "events") {
   switchProject(id);
-  go(target === "events" && deploymentFor(id) ? "events" : "dashboard");
+  go("dashboard");
+  if (target !== "events" || !deploymentFor(id)) return;
+  await nextTick();
+  await loadSettled(); // the project's deployment must be loaded before the picker can name its batches
+  await startTagging();
 }
 
 /** From the project dashboard: a page, optionally on one deployment, batch and filter (a to-do keeps its scope). */
 async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?: string) {
   if (key === "trips") tripsSection.value = flt === "import" ? "import" : "plan";
+  if (key === "events" && bId === undefined) return void startTagging(); // no batch named: ask which one
+  if (key === "events" && bId) {
+    const why = await openTarget(depId ?? deploymentId.value, bId, "events");
+    if (why) return void toast(why, "error");
+    return void (await goFirstUntagged());
+  }
   if (!depId) return go(key);
   if (bId === undefined) {
     if (depId !== deploymentId.value) deploymentId.value = depId;
@@ -1099,8 +1203,10 @@ function openDeployment(id: string) {
   template(v-else-if="!me")
     p.session-note(v-if="sessionNote" role="status") {{ sessionNote }}
     LoginView(@logged-in="enter")
-  .app(v-else :class="{ 'events-open': page === 'events' }")
+  .app(v-else :class="{ 'events-open': page === 'events', 'focus-mode': focusMode }")
     Sidebar(
+      v-if="!focusMode"
+      @start-tagging="startTagging"
       :me="me"
       :active-project="activeProject"
       :page="page === 'batches' ? 'trips' : page"
@@ -1122,7 +1228,23 @@ function openDeployment(id: string) {
     )
     .content(:inert="narrow && drawerOpen")
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
-      header.page-head(v-if="!(page === 'report' && current)" :class="{ 'settings-head': inSettings }")
+      TaggingBar(
+        v-if="focusMode && currentBatch"
+        :camera="currentBatch.cameraName"
+        :batch="batchTitle(currentBatch)"
+        :total="events.length"
+        :pending="untaggedEvents"
+        :list-open="listOpen"
+        :fullscreen="isFullscreen"
+        :can-complete="canEdit && currentBatch.curation === 'IN_PROGRESS'"
+        :locked="taggingLocked || currentLocked"
+        @exit="exitTagging"
+        @switch-batch="switchBatchFromBar"
+        @toggle-list="listOpen = !listOpen"
+        @toggle-fullscreen="toggleFullscreen"
+        @complete="actOnBatch('complete')"
+      )
+      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :class="{ 'settings-head': inSettings }")
         button.menu-btn(type="button" aria-label="開啟選單" :aria-expanded="drawerOpen" @click="openDrawer") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -1138,7 +1260,7 @@ function openDeployment(id: string) {
           h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
       ScopeBar(
-        v-if="current && (page === 'files' || page === 'events' || page === 'upload')"
+        v-if="current && (page === 'files' || page === 'upload')"
         :deployments="projectDeployments"
         :deployment-id="deploymentId"
         :batches="deploymentBatches"
@@ -1405,8 +1527,8 @@ function openDeployment(id: string) {
                   @edit-overlay="startOverlayEdit"
                 )
                 CorrectionList(:rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert")
-              .split(v-else ref="splitEl")
-                aside.list-col(ref="listCol" aria-label="事件清單")
+              .split(v-else ref="splitEl" :class="{ 'list-hidden': !listOpen }")
+                aside.list-col(v-show="listOpen" ref="listCol" aria-label="事件清單")
                   EventsView(
                     :events="events"
                     :tz="tz"
@@ -1424,6 +1546,7 @@ function openDeployment(id: string) {
                   p.ok(v-if="tagNote" role="status") {{ tagNote }}
                   TagPanel(
                     v-if="tagging"
+                    ref="tagPanelRef"
                     :event="tagging"
                     :species="species"
                     :project-id="current.projectId"
@@ -1449,6 +1572,18 @@ function openDeployment(id: string) {
       :readonly="playingReadonly"
       @changed="refreshQuiet"
       @close="playing = null"
+    )
+    BatchPicker(
+      v-model:show="pickerOpen"
+      :batches="batches"
+      :loading="pickerLoading"
+      :error="pickerError"
+      :can-unlock="canEdit"
+      :can-upload="canUpload"
+      @select="pickBatch"
+      @unlock="unlockFromPicker"
+      @retry="refreshPicker"
+      @go-upload="go('upload')"
     )
     ConfirmDialog
     ToastHost
@@ -1599,6 +1734,9 @@ h1 {
 }
 .ok {
   color: var(--ok);
+}
+.split.list-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 .split {
   display: grid;

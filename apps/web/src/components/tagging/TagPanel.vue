@@ -169,8 +169,16 @@ const remove = (o: Observation) =>
   });
 
 // ---- keyboard
+/** A Naive UI layer that is actually on screen (a closed modal leaves an empty container in the page). */
+const layerShown = () =>
+  [...document.querySelectorAll(".n-modal-container, .n-dropdown-menu, .n-select-menu, .n-popover")].some(
+    (el) => el.childElementCount > 0 && el.getClientRects().length > 0,
+  );
+
 function onKey(e: KeyboardEvent) {
-  if (document.querySelector("dialog[open]")) return; // the video dialog has its own keys
+  if (e.isComposing) return; // a Chinese input method is composing: its keys are not shortcuts
+  // The video dialog, the batch picker and every Naive UI layer (confirm, calendar, menus) have their own keys.
+  if (document.querySelector("dialog[open]") || layerShown()) return;
   const t = e.target as HTMLElement | null;
   const cmd = keyCommand({
     key: e.key,
@@ -245,6 +253,8 @@ function onKey(e: KeyboardEvent) {
       return;
   }
 }
+/** A tag typed into the form but not saved yet (the workspace asks before throwing it away). */
+defineExpose({ hasDraft: () => !props.readonly && !!form.value?.hasDraft() });
 onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
