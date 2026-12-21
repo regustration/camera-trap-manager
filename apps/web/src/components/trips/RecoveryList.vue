@@ -89,7 +89,7 @@ async function unlink(i: RecoveryItem) {
 <template>
   <section class="rec" aria-label="待匯入">
     <p class="muted rec__intro">
-      巡檢結果為「已回收」的記憶卡，匯入完成（批次裡有檔案）才會從這裡消失。無資料與未到達的佈設不需要匯入。
+      巡檢結果為「已回收」的記憶卡，選取的檔案全部匯入或確認重複後才會從這裡消失；缺任何一個檔案都會留在清單。無資料與未到達的佈設不需要匯入。
     </p>
     <p v-if="error" class="err" role="alert">{{ error }} <NButton text type="primary" @click="load">重試</NButton></p>
     <p v-else-if="!data" class="muted">載入中…</p>
@@ -103,7 +103,7 @@ async function unlink(i: RecoveryItem) {
           </div>
           <div class="muted small">回收日 {{ i.actualOn ?? "—" }} · {{ batchLine(i.importBatch) }}</div>
           <div v-if="canManage" class="rec__actions">
-            <NButton v-if="canUpload" size="small" type="primary" @click="emit('upload', i)">{{ i.importState === "none" ? "上傳匯入" : "重新上傳" }}</NButton>
+            <NButton v-if="canUpload" size="small" type="primary" @click="emit('upload', i)">{{ i.importState === "none" ? "上傳匯入" : i.importState === "partial" ? "補傳缺件" : "重新上傳" }}</NButton>
             <NButton v-if="canInbox" size="small" @click="emit('inbox')">到收件匣指派</NButton>
             <NButton size="small" :aria-expanded="picking === i.id" @click="openPick(i)">連結既有批次</NButton>
             <NButton v-if="i.importBatch" size="small" :disabled="busy" @click="unlink(i)">解除連結</NButton>

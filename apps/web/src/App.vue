@@ -487,17 +487,26 @@ function onTripsTab(t: TripsTab) {
   go("trips");
 }
 /** The inspection an upload was started from (its day pre-fills the collection day and the link is made with the batch). */
-const uploadVisit = ref<{ id: string; day: string | null; label: string } | null>(null);
+const uploadVisit = ref<{ id: string; day: string | null; label: string; retryBatchId: string | null } | null>(null);
+/** Bumped for every new card so the upload panel starts from nothing (no visit, no batch, no earlier file list). */
+const uploadRound = ref(0);
+function onUploadNewCard() {
+  uploadVisit.value = null;
+  uploadRound.value++;
+}
 async function startVisitImport(v: RecoveryItem) {
-  uploadVisit.value = { id: v.id, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}` };
+  uploadRound.value++;
+  uploadVisit.value = { id: v.id, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
   const why = await openTarget(v.deploymentId, "", "upload");
   if (why) {
     uploadVisit.value = null;
     toast(why, "error");
   }
 }
-watch(panel, (p) => {
-  if (p !== "upload") uploadVisit.value = null;
+// Only leaving the upload page drops the card's context: moving to another deployment on the way in (which resets
+// the panel for a moment) must not, or the upload would silently lose its visit and start an unlinked batch.
+watch(panel, (p, was) => {
+  if (was === "upload" && p !== "upload") uploadVisit.value = null;
 });
 
 // ---- 開始標記: the batch picker first, then the focused tagging workspace.
@@ -1363,12 +1372,13 @@ function openDeployment(id: string) {
         )
         UploadPanel(
           v-if="panel === 'upload' && canUpload && current"
-          :key="current.id"
+          :key="`${current.id}:${uploadRound}`"
           :deployment-id="current.id"
           :deployment-label="deploymentLabel"
           :visit="uploadVisit"
           @close="panel = null"
           @changed="afterChange"
+          @new-card="onUploadNewCard"
         )
         p.err(v-if="error" role="alert")
           | 無法載入：{{ error }}（請確認 API 已啟動：

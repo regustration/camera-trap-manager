@@ -86,7 +86,7 @@ const todos = computed<Todo[]>(() => {
   const waiting = recovery.value?.pending.length ?? 0;
   if (waiting > 0) {
     const c = recovery.value!.counts;
-    const detail = [c.none && `${c.none} 張待匯入`, c.running && `${c.running} 張匯入中`, c.failed && `${c.failed} 張匯入失敗`].filter(Boolean).join("、");
+    const detail = [c.none && `${c.none} 張待匯入`, c.running && `${c.running} 張匯入中`, c.partial && `${c.partial} 張缺件`, c.failed && `${c.failed} 張匯入失敗`].filter(Boolean).join("、");
     list.push({ key: "import", label: `張回收的記憶卡還沒匯入完成（${detail}）`, n: waiting, page: "trips", tone: "warn", targets: [] });
   }
   // events still to tag: by batch when the batch list is there, else by deployment

@@ -124,25 +124,28 @@ export const shortDay = (day: string | null) => (day ? `${Number(day.slice(5, 7)
 
 // ---- P9: what happened to the card of a collected visit
 
-export const IMPORT_LABEL: Record<"none" | "running" | "failed" | "imported", string> = {
+export const IMPORT_LABEL: Record<"none" | "running" | "partial" | "failed" | "imported", string> = {
   none: "待匯入",
   running: "匯入中",
+  partial: "缺件，待補齊",
   failed: "匯入失敗，需重試",
   imported: "已匯入",
 };
 /** StatusDot tone of an import state. */
-export const importTone = (s: "none" | "running" | "failed" | "imported"): "pending" | "ok" | "muted" => (s === "imported" ? "ok" : s === "running" ? "muted" : "pending");
+export const importTone = (s: "none" | "running" | "partial" | "failed" | "imported"): "pending" | "ok" | "muted" => (s === "imported" ? "ok" : s === "running" ? "muted" : "pending");
 
 /** One line about the batch behind a visit ("批次 0501-0510 · 12 個檔案"). */
-export function batchLine(b: { name: string | null; retrievedOn: string | null; mediaCount: number; fileCount: number } | null): string {
+export function batchLine(b: { name: string | null; retrievedOn: string | null; mediaCount: number; fileCount: number; expected?: number | null; missing?: number; verifiable?: boolean } | null): string {
   if (!b) return "尚未連結批次";
   const name = b.name ?? (b.retrievedOn ? `回收日 ${b.retrievedOn}` : "未命名批次");
-  return `${name} · ${b.mediaCount} 個檔案`;
+  const gap = b.missing ? ` · 還缺 ${b.missing} 個${b.expected ? `（預計 ${b.expected} 個）` : ""}` : "";
+  const unverified = b.verifiable === false ? " · 無選取清單紀錄，無法確認是否完整" : "";
+  return `${name} · ${b.mediaCount} 個檔案${gap}${unverified}`;
 }
 
 /** The visit of this deployment that still waits for its card, for the inbox / upload forms. Oldest first. */
 export function waitingVisitFor<T extends { deploymentId: string; importState: string }>(items: readonly T[], deploymentId: string): T | null {
-  return items.find((i) => i.deploymentId === deploymentId && (i.importState === "none" || i.importState === "failed")) ?? null;
+  return items.find((i) => i.deploymentId === deploymentId && (i.importState === "none" || i.importState === "failed" || i.importState === "partial")) ?? null;
 }
 
 export interface DayClash {

@@ -10,9 +10,10 @@ const props = defineProps<{
   deploymentId: string;
   deploymentLabel: string;
   /** The inspection this card comes from (started from 回收管理): its day is the collection day and the batch is linked to it. */
-  visit?: { id: string; day: string | null; label: string } | null;
+  visit?: { id: string; day: string | null; label: string; /** The batch of this card that is still short of files: starting continues it. */ retryBatchId?: string | null } | null;
 }>();
-const emit = defineEmits<{ close: []; changed: [] }>();
+/** newCard: the next card is a new act. The parent drops the visit and the old batch so nothing of the finished card is carried over. */
+const emit = defineEmits<{ close: []; changed: []; newCard: [] }>();
 
 type State = "waiting" | "uploading" | "imported" | "duplicate" | "failed" | "cancelled";
 interface Row extends Picked {
@@ -28,7 +29,9 @@ const rows = ref<Row[]>([]);
 const skipped = ref(0);
 const phase = ref<"pick" | "uploading" | "done">("pick");
 const error = ref<string | null>(null);
-const summary = ref<{ imported: number; suspect: number } | null>(null);
+const summary = ref<{ imported: number; suspect: number; expected: number | null; missing: number; failed: number; complete: boolean | null } | null>(null);
+/** The batch this card is being brought in with once started, or the batch to continue (retry). Never reused for another card. */
+const retryBatchId = ref<string | null>(props.visit?.retryBatchId ?? null);
 const dragging = ref(false);
 // The day this card was collected: part of the batch's name (start day–collection day).
 const retrievedOn = ref(props.visit?.day ?? today());
@@ -93,6 +96,16 @@ function retryMissing() {
   phase.value = "pick";
 }
 
+/** The next card: nothing of the finished one is carried over (visit, batch, day confirmation, file list). */
+function newCard() {
+  reset();
+  retryBatchId.value = null;
+  confirmedClash.value = false;
+  clash.value = null;
+  retrievedOn.value = today();
+  emit("newCard");
+}
+
 function reset() {
   keptEarlier.value = 0;
   rows.value = [];
@@ -119,8 +132,16 @@ async function start() {
 
   let batchId = "";
   try {
-    const link = props.visit ? { visitId: props.visit.id, ...(confirmedClash.value ? { confirmDateMismatch: true } : {}) } : undefined;
+    // The picked list goes first, so the server knows what this card was meant to bring (a retry never shrinks it).
+    const files = rows.value.map((r) => ({ name: r.file.name, size: r.file.size, lastModified: r.file.lastModified }));
+    const link = {
+      files,
+      ...(props.visit ? { visitId: props.visit.id } : {}),
+      ...(props.visit && retryBatchId.value ? { retryBatchId: retryBatchId.value } : {}),
+      ...(confirmedClash.value ? { confirmDateMismatch: true } : {}),
+    };
     batchId = (await api.startImport(props.deploymentId, retrievedOn.value || undefined, link)).batchId;
+    if (props.visit) retryBatchId.value = batchId; // a second round for this card continues this batch, explicitly
   } catch (e) {
     const found = e instanceof ApiError ? dayClashOf(e.body) : null;
     if (found) clash.value = found;
@@ -219,7 +240,7 @@ const STATE_LABEL: Record<State, string> = {
         dt 容量
         dd {{ rows.length ? formatBytes(totalBytes) : "—" }}
     p.note(v-if="visit" role="status")
-      | 這張卡屬於巡檢「{{ visit.label }}」。匯入完成（批次裡有檔案）後，回收管理的待匯入才會消失；失敗或中斷時可以直接重試，會接續同一個批次。
+      | 這張卡屬於巡檢「{{ visit.label }}」。選取的檔案全部匯入或確認重複後，回收管理的待匯入才會消失；有檔案沒傳成功時用「只重試沒傳成功的」，會接續同一個批次，不會縮小原本選的清單。
     p.note.warn(v-if="clash" role="alert")
       | 巡檢日期是 {{ clash.visitDay }}，你填的回收日是 {{ clash.batchDay }}，兩者不同。
       button.link(@click="confirmedClash = true; clash = null; phase = 'pick'; start()") 確定是同一張卡，仍要連結並開始
@@ -279,9 +300,12 @@ const STATE_LABEL: Record<State, string> = {
       button(v-if="phase === 'pick' && rows.length" @click="reset") 清空
       button(v-if="phase === 'uploading'" @click="cancel") 取消（已傳完的會保留）
       button.primary(v-if="phase === 'done' && outcome.missing" @click="retryMissing") 只重試沒傳成功的 {{ outcome.missing }} 個
-      button(:class="{ primary: phase === 'done' && !outcome.missing }" v-if="phase === 'done'" @click="reset") 再匯入一批
+      button(:class="{ primary: phase === 'done' && !outcome.missing }" v-if="phase === 'done'" @click="newCard") 匯入下一張卡（新批次）
     p.note(v-if="keptEarlier && phase !== 'done'" role="status") 這張卡先前已有 {{ keptEarlier }} 個檔案上傳成功並保留，不會重傳；下面只列還沒傳成功的。
     p.err(v-if="error" role="alert") {{ error }}
+    p.note.partial(v-if="phase === 'done' && summary && summary.complete === false" role="status")
+      strong 這張卡還沒完整
+      | ：伺服器核對預計 {{ summary.expected }} 個檔案，還有 {{ summary.missing }} 個沒有收到或匯入失敗（{{ summary.failed }} 個失敗）。回收管理的待匯入會保留這張卡，補齊後才解除。
     p.note.partial(v-if="phase === 'done' && outcome.missing && outcome.stored" role="status")
       strong 已上傳 {{ outcome.stored }} 個，還有 {{ outcome.missing }} 個沒傳成功
       | （{{ outcome.failed }} 個失敗、{{ outcome.cancelled }} 個未完成）。已上傳的已保留，列表中以「匯入」或「重複」標示；重試只會再送沒傳成功的，{{ visit ? "並接續同一個批次" : "並另外建立一個批次" }}。

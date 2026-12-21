@@ -26,7 +26,7 @@ export interface ProjectSchedule {
 }
 
 /** Where the import of a collected card stands. */
-export type ImportState = "none" | "running" | "failed" | "imported";
+export type ImportState = "none" | "running" | "partial" | "failed" | "imported";
 export interface BatchBrief {
   id: string;
   name: string | null;
@@ -35,6 +35,14 @@ export interface BatchBrief {
   curation: "IN_PROGRESS" | "COMPLETED" | "ARCHIVED";
   fileCount: number;
   mediaCount: number;
+  source?: string;
+  /** Files the card was meant to bring (null: the batch predates the file records). */
+  expected?: number | null;
+  /** Files not accounted for yet. */
+  missing?: number;
+  failedCount?: number;
+  /** false: nothing can confirm this batch was complete. */
+  verifiable?: boolean;
 }
 export interface RecoveryItem {
   id: string;
@@ -49,7 +57,7 @@ export interface RecoveryItem {
 export interface Recovery {
   pending: RecoveryItem[];
   imported: number;
-  counts: { none: number; running: number; failed: number };
+  counts: { none: number; running: number; partial: number; failed: number };
 }
 
 export interface VisitPhoto {
