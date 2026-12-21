@@ -29,6 +29,7 @@ const EventSheetPanel = defineAsyncComponent(() => import("@/components/analysis
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
+import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
@@ -853,6 +854,20 @@ const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 
 const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
 // only the file list and event pages read the per-deployment media / events
+/** Where the media page opens when another page sent the reader there (the deployment's files page, 以事件顯示). */
+const mediaScope = ref<{ deployment: string; batch: string; mode: "files" | "events" } | null>(null);
+watch(view, (_v, was) => {
+  if (was === "search") mediaScope.value = null; // the next visit from the sidebar starts from what was remembered
+});
+function showAsEvents() {
+  mediaScope.value = { deployment: deploymentId.value, batch: batchId.value === ALL_BATCHES ? "" : batchId.value, mode: "events" };
+  correcting.value = null;
+  go("search");
+}
+async function openCorrection(depId: string, bId: string, flt?: string) {
+  const msg = await openTarget(depId, bId, "files", flt);
+  if (msg) toast(msg, "error");
+}
 const needsData = computed(() => page.value === "files" || page.value === "events");
 watch(needsData, (on) => {
   if (on && !loadingCount.value) void ensureData();
@@ -1316,7 +1331,7 @@ function openDeployment(id: string) {
       @start-tagging="startTagging"
       :me="me"
       :active-project="activeProject"
-      :page="page === 'batches' ? 'trips' : page"
+      :page="page === 'batches' ? 'trips' : page === 'files' ? 'search' : page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
       :inert="narrow && !drawerOpen"
@@ -1534,8 +1549,10 @@ function openDeployment(id: string) {
                 :batches="batches"
                 :species="species"
                 :can-tag="canEdit"
+                :scope="mediaScope"
                 @play="playing = $event"
                 @tag-event="tagEventFromCard"
+                @open-files="openCorrection"
               )
               StatsView(
                 v-else-if="view === 'stats'"
@@ -1595,6 +1612,8 @@ function openDeployment(id: string) {
                   @applied="afterChange"
                 )
                 .files-sticky(:ref="bindFilesSticky")
+                  .media-switch
+                    SegmentedChoice(:model-value="'files'" label="顯示方式" name="files-mode" :options="[{ value: 'files', label: '檔案列表' }, { value: 'events', label: '以事件顯示' }]" @update:model-value="showAsEvents")
                   p.banner(v-if="currentLocked" role="status") 此批次已歸檔，時間校正已鎖定。需要修改的話，先到「批次整理」或「標記事件」把它解鎖。
                   p.banner(v-if="counts.SUSPECT" role="status")
                     template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
@@ -1804,6 +1823,10 @@ h1 {
 .s-corrected {
   color: var(--corrected);
   font-weight: 600;
+}
+.media-switch {
+  max-width: 360px;
+  margin-bottom: 8px;
 }
 .files-sticky {
   position: sticky;

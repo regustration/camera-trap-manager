@@ -32,6 +32,8 @@ describe("routes", () => {
     const f: RouteState = { page: "files", projectId: "p1", deploymentId: "d1", batchId: "b1", eventId: null, filter: "CORRECTED" };
     expect(parsePath(buildPath(f))).toEqual(f);
     expect(parsePath("/p/p1/search")).toMatchObject({ page: "search", projectId: "p1", deploymentId: "" });
+    expect(buildPath({ page: "search", projectId: "p1", deploymentId: "", batchId: null, eventId: null, filter: null })).toBe("/p/p1/media");
+    expect(parsePath("/p/p1/media")).toMatchObject({ page: "search", projectId: "p1", deploymentId: "" });
     expect(parsePath("/p/p1")).toMatchObject({ page: "dashboard", projectId: "p1" });
   });
 

@@ -8,9 +8,9 @@ import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
 
-const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean }>();
+const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean; scope?: { deployment: string; batch: string; mode: Mode } | null }>();
 const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
-const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData] }>();
+const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData]; "open-files": [deploymentId: string, batchId: string, filter?: string] }>();
 
 // Files or events: same filters, same scope (all deployments, one deployment, one batch). Switching keeps them.
 type Mode = "files" | "events";
@@ -64,6 +64,13 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null") as { f?: Partial<Form>; mode?: string } | null;
   if (saved?.f) for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof saved.f[k] === "string") f[k] = saved.f[k]!;
   if (saved?.mode === "events") mode.value = "events";
+  // an explicit scope (sent from another page) wins over what was remembered; a deployment that is gone is dropped
+  if (props.scope && props.deployments.some((d) => d.id === props.scope!.deployment)) {
+    f.deployment = props.scope.deployment;
+    f.camera = "";
+    f.batch = props.batches.some((b) => b.id === props.scope!.batch && b.deploymentId === f.deployment) ? props.scope.batch : "";
+    mode.value = props.scope.mode;
+  }
 } catch {
   /* a damaged note is ignored */
 }
@@ -227,6 +234,11 @@ const chips = (i: SearchItem) =>
           option(value="desc") 新到舊
           option(value="asc") 舊到新
       button.link.clear(type="button" :disabled="!active" @click="clear") 清除篩選{{ active ? `（${active}）` : "" }}
+    //- time correction needs exactly one deployment: with one chosen, the files page of that deployment is one click away
+    .correct-bar(v-if="f.deployment && canTag")
+      button(type="button" @click="emit('open-files', f.deployment, f.batch)") 校時與檔案檢查
+      span.muted 時間校正一次處理一個布設，會先列出影響的批次。
+    p.muted.correct-hint(v-else-if="canTag") 要校時請先選一個布設。
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="error" role="alert") {{ error }}
     p.count(role="status")
@@ -268,6 +280,17 @@ const chips = (i: SearchItem) =>
 <style scoped>
 .modebar {
   margin-bottom: 10px;
+  max-width: 360px;
+}
+.correct-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 10px;
+}
+.correct-hint {
+  margin: 4px 0 10px;
 }
 .filters-toggle {
   display: none;
