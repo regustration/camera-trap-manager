@@ -72,5 +72,5 @@ export function registerRecoveryRoutes(app: FastifyInstance, prisma: PrismaClien
 
 export function countStates(rows: { importState: string }[]) {
   const n = (s: string) => rows.filter((r) => r.importState === s).length;
-  return { none: n("none"), running: n("running"), failed: n("failed") };
+  return { none: n("none"), running: n("running"), partial: n("partial"), failed: n("failed") };
 }
