@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
+import { NButton, NInput, type InputInst } from "naive-ui";
 import { api, type MeResponse } from "@/api";
 
 const emit = defineEmits<{ loggedIn: [me: MeResponse] }>();
@@ -8,7 +9,7 @@ const email = ref("");
 const password = ref("");
 const error = ref<string | null>(null);
 const busy = ref(false);
-const passwordEl = ref<HTMLInputElement | null>(null);
+const passwordEl = ref<InputInst | null>(null);
 
 async function submit() {
   if (busy.value) return;
@@ -34,20 +35,22 @@ async function submit() {
       p.muted.m-0 請登入以繼續
       label.flex.flex-col.gap-1(class="text-[0.9rem]")
         | Email 
-        input(v-model="email" type="email" name="email" autocomplete="username" required autofocus)
+        NInput(
+          v-model:value="email"
+          placeholder=""
+          autofocus
+          :input-props="{ type: 'email', name: 'email', autocomplete: 'username', required: true }"
+        )
       label.flex.flex-col.gap-1(class="text-[0.9rem]")
         | 密碼 
-        input(
+        NInput(
           ref="passwordEl"
-          v-model="password"
-          type="password"
-          name="password"
-          autocomplete="current-password"
-          required
-          :aria-invalid="!!error"
-          :aria-describedby="error ? 'login-error' : undefined"
+          v-model:value="password"
+          placeholder=""
+          :status="error ? 'error' : undefined"
+          :input-props="{ type: 'password', name: 'password', autocomplete: 'current-password', required: true, 'aria-invalid': !!error, 'aria-describedby': error ? 'login-error' : undefined }"
         )
       p.m-0.text-danger#login-error(v-if="error" role="alert") {{ error }}
-      button.primary(type="submit" :disabled="busy || !email || !password") {{ busy ? "登入中…" : "登入" }}
+      NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || !email || !password") {{ busy ? "登入中…" : "登入" }}
       p.muted.m-0(class="text-[0.85rem]") 還沒有帳號？請向專案管理員索取。
 </template>

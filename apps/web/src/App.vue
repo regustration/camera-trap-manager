@@ -15,7 +15,6 @@ import {
   type ProjectBatch,
   type Species,
 } from "@/api";
-import AccountPanel from "@/components/layout/AccountPanel.vue";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
@@ -25,7 +24,6 @@ import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
-import LoginView from "@/components/layout/LoginView.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
 import MembersPanel from "@/components/project/MembersPanel.vue";
@@ -63,6 +61,8 @@ type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload"
 // Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
 const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
 const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
+const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
+const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
 const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);
