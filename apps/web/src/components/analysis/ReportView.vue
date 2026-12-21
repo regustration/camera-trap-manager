@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLeaveCheck } from "@/lib/leaveGuard";
 // 製作報告: pick a period -> a draft is made (stats, text, best-rated files of each species) -> edit -> publish as a report website.
 // Publishing shares the ORIGINAL files through pCloud public links, so the confirm step lists exactly what goes out.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -96,6 +97,7 @@ function confirmLeave() {
   });
 }
 defineExpose({ confirmLeave });
+useLeaveCheck(() => ({ dirty: dirty.value, what: "報告文字" }));
 function warnLeaving(e: BeforeUnloadEvent) {
   if (dirty.value) { e.preventDefault(); e.returnValue = true; }
 }

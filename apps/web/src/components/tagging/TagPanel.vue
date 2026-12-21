@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLeaveCheck } from "@/lib/leaveGuard";
 // The panel that opens an event for tagging: watch it on the left, tag it on the right. This component keeps the
 // shared state (what is being edited, busy/error, the clip on screen) and the keyboard; each block of the page is
 // its own component in ./tag-panel.
@@ -253,6 +254,8 @@ function onKey(e: KeyboardEvent) {
       return;
   }
 }
+// Every way of leaving this event asks through the one shared guard (lib/leaveGuard), so there is a single question.
+useLeaveCheck(() => ({ dirty: !props.readonly && !!form.value?.hasDraft(), what: "標記表單" }));
 /** A tag typed into the form but not saved yet (the workspace asks before throwing it away). */
 defineExpose({ hasDraft: () => !props.readonly && !!form.value?.hasDraft() });
 onMounted(() => window.addEventListener("keydown", onKey));
