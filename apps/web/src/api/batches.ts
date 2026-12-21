@@ -25,6 +25,8 @@ export interface ProjectBatch {
   lastAt: string | null;
   eventCount: number;
   untaggedEventCount: number;
+  /** Files whose time still looks wrong. */
+  suspectCount: number;
 }
 
 /** What the batch routes answer after a change. */

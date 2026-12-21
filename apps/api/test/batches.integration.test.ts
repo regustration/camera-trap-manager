@@ -143,6 +143,20 @@ describe.skipIf(!up)("batches", () => {
       });
     });
 
+    it("counts the files whose time is still suspect, so the sidebar can badge them without loading media", async () => {
+      const b1 = await batch(w.depA.id, { name: "20260701-0901", retrievedOn: new Date("2026-09-01T00:00:00Z") });
+      const b2 = await batch(w.depA.id, { name: "20260901-1105", retrievedOn: new Date("2026-11-05T00:00:00Z") });
+      const ok = await media(w.depA.id, b1.id, "2026-07-22T02:00:00");
+      const bad = await media(w.depA.id, b1.id, "2026-07-22T03:00:00");
+      await media(w.depA.id, b2.id, "2026-09-22T02:00:00");
+      await prisma.media.update({ where: { id: bad.id }, data: { timeStatus: "SUSPECT" } });
+      expect(ok.id).not.toBe(bad.id);
+      const { batches } = (await get(`/api/projects/${w.projectA.id}/batches`)).json();
+      const byId = Object.fromEntries(batches.map((b: { id: string; suspectCount: number }) => [b.id, b.suspectCount]));
+      expect(byId[b1.id]).toBe(1);
+      expect(byId[b2.id]).toBe(0);
+    });
+
     it("is closed to people outside the project", async () => {
       expect((await get(`/api/projects/${w.projectA.id}/batches`, outsider)).statusCode).toBe(404);
     });
