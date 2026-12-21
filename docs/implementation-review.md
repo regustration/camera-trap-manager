@@ -96,14 +96,14 @@
 | 12 出勤提醒 | 已修 | `3f74753` `ef54083`；`trip-reminders.ts`、`routes-trips.ts`、`ReminderStrip.vue`、`TripsPanel.vue` | `trip-reminders.test` 6 項（固定時鐘：台北 00:30、逾期、今天、7／8 天、提醒天數、完成後移除、混合時區）：全過 | 首頁出現「2 趟即將到來的出勤」兩行（12/22 · 4 站、1 站未完成）；點「1 站未完成」進回收管理並選中該趟；兩組數字不相加（佈設逾期仍為 4）；首頁待標記 124＝側欄徽章 124＝批次選單「124 件待標記」 | 台北 00:30 的畫面實測（以固定時鐘單元測試代替）；A04 未到達保留 5/1 的畫面；待匯入、待校時的點入數量一致性 |
 | 13 歷史末筆與大型事件 | 已修 | `656522e`；`routes-trips.ts`、`routes-recovery.ts`、`routes-event-cards.ts`（卡片只含摘要、新增分頁檔案端點）、`TripsPanel.vue`、`RecoveryList.vue`、`EventPreview.vue` | `r4-pagination.integration` 5 項（第 51 趟、第 31 個候選批次、第 201 個檔案、頁界不重複不遺漏、卡片無逐檔明細、跨專案 404）；`event-cards` 改為用檔案端點：全過 | 205 個檔案的事件：預覽直接開在命中的第 201 個檔案那一頁（「第 201–205 個，共 205 個檔案」），「載入前面的檔案」可往前讀 | 出勤與候選批次的「載入更多」按鈕沒有在畫面上點過（QA 資料沒有 51 趟）；播放第 201 個檔案 |
 | 14 工作範圍隔離 | 已修 | `07f5f14`；`lib/latest.ts`（請求票）、`App.vue`（資料只在檔案／事件頁載入、切專案作廢） | web 既有＋`leaveGuard.test`；無專屬競態測試 | 儀表板 → 統計 → 地圖 → 媒體 → 製作報告依序切換（同一個頁面生命期，以 `performance` 資源紀錄計）：對 `/api/deployments/:id/media`、`/events`、`/corrections` 的請求數全為 0；進檔案頁或事件頁才載入 | 慢回應時切專案的實際競態（沒有人為延遲 A 專案的回應） |
-| 15 Naive UI 與一致性 | **部分** | `0d6e13b`；`lib/dateModel.ts`、`SearchView`、`EventSheetPanel`、`UploadPanel`、`InboxPanel`、`StatsView`、`MapView` | web 182 全過；`check:css` 通過 | 媒體篩選與匯出欄位改用年／月／日同框的 `DateField` 與 Naive `NSelect`；輸入 2/31 顯示「日期還沒填完，或這一天不存在」並不搜尋，改成 2/10 恢復；390px 淺色的匯出頁 `scrollWidth`＝`clientWidth`＝390 | **`FormDialog`、`FloatingPanel`、`CardMenu` 使用端未遷移**；報告自訂日期、`datetime-local`、上傳／收件匣／統計／地圖的下拉仍是原生；深色與 390px 沒有逐頁抽查 |
+| 15 Naive UI 與一致性 | **部分** | `0d6e13b`；`lib/dateModel.ts`、`SearchView`、`EventSheetPanel`、`UploadPanel`、`InboxPanel`、`StatsView`、`MapView` | web 182 全過；`check:css` 通過 | 媒體篩選與匯出欄位改用年／月／日同框的 `DateField` 與 Naive `NSelect`；輸入 2/31 顯示「日期還沒填完，或這一天不存在」並不搜尋，改成 2/10 恢復；390px 淺色的匯出頁 `scrollWidth`＝`clientWidth`＝390 | （後續已遷移：`FormDialog`→NModal、`CardMenu`→NDropdown、`FloatingPanel`→NCard／NModal，見下方「R6 補完」）報告自訂日期、`datetime-local`、上傳／收件匣／統計／地圖的下拉仍是原生；深色與 390px 沒有逐頁抽查 |
 
 ## 偏離與未完成（誠實清單）
 
 1. **06**：標記頁的批次仍使用全域 `batchId`，沒有與其他頁完全分離；入口總表中「已封存唯讀預覽」「載入失敗」兩列沒有逐一驗證。
 2. **07**：做成「單一側欄入口、檔案／事件一鍵切換（兩個方向都保留範圍）、媒體頁可進校時」，**沒有**把校時工作區併進同一個元件，**沒有**做後端「校時預覽列出影響批次」；六格簽收表沒有做。
 3. **08**：只做了事件模式；檔案模式與計畫中的其他情境未驗。
-4. **15**：見上表；三個共用元件的使用端遷移與舊 CSS 移除都沒做。
+4. **15**：三個共用元件已補完（見下節）；報告自訂日期、`datetime-local` 與少數原生下拉仍未遷移。
 5. 計畫 R7 要求的「各角色（檢視者、編輯者、專案管理員、系統管理員）在瀏覽器逐頁登入」**沒有做**，只做了 API 層的角色檢查（QA 堆疊，`tmp/qa-roles.mjs`）：檢視者與編輯者新增出勤、儲存巡檢、刪除巡檢皆 403，管理員 201／409（版本過期）／409；三者都能讀取與匯出；不存在的專案 404。
 6. A01–A04 完整流程：A01、A02 在瀏覽器走過上傳（以小檔案）、缺件、補傳、巡檢草稿；**A03（無資料）與 A04（未到達）沒有走畫面**，以 API 測試為準；沒有以真實 SD 卡資料或真實大影片操作。
 7. 未驗：全螢幕、影片播放與播放器快捷鍵、中文輸入法組字、Excel 開檔、深色模式逐頁、解除歸檔流程。
@@ -120,3 +120,12 @@
 
 - 有一個提交的訊息過度描述：`107311e` 的訊息說「mark … as needing fixes」，但當時路線圖修改沒有實際套用，只含兩份計畫文件與 r0 測試；路線圖在 `21bb5a1` 補上。
 - 瀏覽器操作用的 QA 腳本與修補腳本在 `tmp/`（未提交，只為本機重現）。
+
+## R6 補完：FormDialog、FloatingPanel、CardMenu
+
+- `FormDialog.vue` 改為 NModal 卡片（Esc 與 × 要求關閉、點遮罩不關、焦點陷阱與捲動鎖定由 NModal 處理；開啟後游標移到第一個欄位，關閉後焦點回到原按鈕）。相機、布設、物種三處使用端未改動。
+- `CardMenu.vue` 改為 NDropdown（手動觸發、右下對齊；危險項目紅字、停用項目不可點且保留 title；Esc 與點外面關閉，焦點回到按鈕）。
+- `FloatingPanel.vue`：窄螢幕（≤1024）為 NModal，寬螢幕為 NCard 浮在按鈕旁；浮動定位仍由 Floating UI（`lib/floating`）負責，因 Naive UI 沒有「以任意按鈕為錨點並跟隨捲動」的元件。`lib/scroll-lock` 仍被 ReportCandidatesPanel、SpeciesCombobox 使用，沒有移除。
+- 驗證：`pnpm typecheck`、web 測試 182 項、`pnpm check:css`、`vite build` 通過。瀏覽器（QA 堆疊）：相機卡「⋯」選單顯示複製 ID／編輯／刪除（刪除紅字且停用），Esc 關閉後焦點回到按鈕；「編輯布設」與「新增布設」對話框寬 860px，連續開關 3 次游標都落在第一個欄位、點遮罩不關、取消後焦點回到「新增布設」；「校正時間」在 1024px 為對話框（真實點遮罩與 Esc 都能關、焦點回到按鈕），在 1400px 浮在按鈕旁（Esc、點外面都能關）。
+- **代價**：入口 JS gzip 由 275.9 增為 297.5 kB（+21.6 kB），NDropdown／NCard／NModal 進了入口；沒有做拆分或按需載入。
+- 未驗：窄螢幕（390px）下的表單對話框與選單、深色模式、輸入法組字、表單送出後的錯誤畫面。

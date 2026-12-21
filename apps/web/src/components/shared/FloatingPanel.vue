@@ -1,21 +1,21 @@
 <script setup lang="ts">
-// A panel that opens from a button. On a wide screen it floats next to the button (Floating UI: flips to the side with
-// more room, slides back into the window, is never taller than the room it has, follows the button while the page or a
-// scroll box moves, and closes when the button scrolls out of sight). On a narrow screen it is a centred modal dialog
-// instead: there is no room beside a button on a phone, and a dialog brings the focus trap, Esc and the locked page.
-// The content goes in the slot; the panel closes itself on Esc and on a click outside, and tells the parent to.
+// 從按鈕打開的面板。寬螢幕：浮在按鈕旁（Floating UI 負責翻到空間較大的一側、滑回視窗內、高度不超過可用空間、
+// 跟著按鈕移動、按鈕捲出畫面就關閉），外觀是 Naive UI 的 NCard。窄螢幕：改成置中的 Naive UI NModal，
+// 手機上按鈕旁沒有空間，對話框則帶焦點陷阱、Esc 與鎖定頁面捲動。
+// Naive UI 沒有「以頁面上任意按鈕為錨點並跟隨捲動」的元件，所以寬螢幕的定位仍用 Floating UI（見 lib/floating）。
+// 內容放在 slot；面板在 Esc 與點外面時自己關閉並通知父層。
+import { NCard, NModal } from "naive-ui";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { floatNextTo } from "@/lib/floating";
-import { lockPageScroll } from "@/lib/scroll-lock";
 
 const props = withDefaults(
   defineProps<{
-    /** The button that opened it: the panel is placed next to it, and the focus goes back to it. */
+    /** 打開它的按鈕：面板放在它旁邊，關閉後焦點回到它。 */
     anchorEl: HTMLElement | null;
     label: string;
-    /** Widest the floating panel gets (it also shrinks to fit the window). */
+    /** 浮動面板最寬多少（視窗窄時會再縮）。 */
     maxWidth?: number;
-    /** At or below this window width the panel becomes a dialog. */
+    /** 視窗寬度不大於這個值時改成對話框。 */
     breakpoint?: number;
   }>(),
   { maxWidth: 380, breakpoint: 1024 },
@@ -24,15 +24,12 @@ const emit = defineEmits<{ close: [] }>();
 
 const MARGIN = 12;
 
-// ---- wide window, or dialog
 const query = window.matchMedia(`(max-width: ${props.breakpoint}px)`);
 const asDialog = ref(query.matches);
 const onQuery = (e: MediaQueryListEvent) => (asDialog.value = e.matches);
 
 const panel = ref<HTMLElement | null>(null);
-const dlg = ref<HTMLDialogElement | null>(null);
 
-// ---- floating
 let stopAuto: (() => void) | null = null;
 function startFloating() {
   stopFloating();
@@ -43,43 +40,18 @@ function stopFloating() {
   stopAuto = null;
 }
 
-// ---- dialog
-let release: (() => void) | null = null;
-function openDialog(el: HTMLDialogElement) {
-  if (!el.open) el.showModal();
-  release ??= lockPageScroll();
-}
-/** A click outside the dialog's box (on the backdrop) closes it; one on its padding does not. */
-function onBackdrop(e: MouseEvent) {
-  const r = dlg.value?.getBoundingClientRect();
-  if (e.target === dlg.value && r && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) emit("close");
-}
-
-// ---- dismissing a floating panel
 function onPointerDown(e: PointerEvent) {
   if (asDialog.value) return;
   const t = e.target as Node;
-  if (panel.value?.contains(t) || props.anchorEl?.contains(t)) return; // the button toggles it itself
+  if (panel.value?.contains(t) || props.anchorEl?.contains(t)) return; // 按鈕自己負責切換
   emit("close");
 }
 function onKey(e: KeyboardEvent) {
   if (e.key === "Escape" && !asDialog.value) emit("close");
 }
 
-// The element appears (or is swapped, when the window crosses the breakpoint) after the state changes.
-watch(
-  [panel, dlg],
-  ([p, d]) => {
-    if (p) startFloating();
-    else stopFloating();
-    if (d) openDialog(d);
-    else {
-      release?.();
-      release = null;
-    }
-  },
-  { flush: "post" },
-);
+// 元素在狀態改變後才出現（視窗跨過斷點時也會換）
+watch(panel, (p) => (p ? startFloating() : stopFloating()), { flush: "post" });
 
 onMounted(() => {
   query.addEventListener("change", onQuery);
@@ -91,33 +63,54 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onPointerDown);
   document.removeEventListener("keydown", onKey);
   stopFloating();
-  release?.();
-  dlg.value?.close(); // a modal dialog makes the button behind it inert: it takes the focus only once the dialog is closed
-  // back to the button, unless the focus already went somewhere else on purpose
+  // 焦點回到按鈕，除非焦點已經刻意移到別處
   const a = document.activeElement;
-  if (props.anchorEl?.isConnected && (!a || a === document.body || panel.value?.contains(a) || dlg.value?.contains(a))) props.anchorEl.focus({ preventScroll: true });
+  if (props.anchorEl?.isConnected && (!a || a === document.body || panel.value?.contains(a) || a.closest(".fp-dialog"))) props.anchorEl.focus({ preventScroll: true });
 });
 </script>
 
-<template lang="pug">
-  Teleport(to="body")
-    //- utilities only: the panel has no styles of its own (the arbitrary values cannot go in pug's dot shorthand)
-    dialog.m-auto.overflow-y-auto.overscroll-contain.rounded-lg.border.border-accent.bg-surface.px-5.py-4.text-fg(
-      v-if="asDialog"
-      ref="dlg"
-      class="max-h-[88dvh] w-[min(640px,94vw)] max-w-none backdrop:bg-black/50"
-      :aria-label="label"
-      @cancel.prevent="emit('close')"
-      @click="onBackdrop"
-    )
-      slot
-    section.fixed.top-0.left-0.overflow-y-auto.overscroll-contain.rounded-lg.border.border-accent.bg-surface.px-5.py-4(
-      v-else
+<template>
+  <NModal
+    v-if="asDialog"
+    :show="true"
+    preset="card"
+    class="fp-dialog"
+    :title="label"
+    :mask-closable="true"
+    :close-on-esc="true"
+    :auto-focus="true"
+    :trap-focus="true"
+    :style="{ width: 'min(640px, 94vw)', maxHeight: '88dvh' }"
+    content-style="overflow-y: auto; max-height: calc(88dvh - 80px)"
+    aria-modal="true"
+    @esc="emit('close')"
+    @close="emit('close')"
+    @mask-click="emit('close')"
+  >
+    <slot />
+  </NModal>
+  <Teleport v-else to="body">
+    <div
       ref="panel"
+      class="fp-float"
       role="dialog"
-      class="z-(--z-panel) max-h-(--float-max-h) shadow-[0_8px_28px_rgba(0,0,0,0.45)]"
       :aria-label="label"
       :style="{ width: `min(${maxWidth}px, calc(100vw - ${2 * MARGIN}px))` }"
-    )
-      slot
+    >
+      <NCard size="small" :bordered="true" content-style="overflow-y: auto; max-height: calc(var(--float-max-h) - 36px)">
+        <slot />
+      </NCard>
+    </div>
+  </Teleport>
 </template>
+
+<style>
+.fp-float {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-panel);
+  max-height: var(--float-max-h);
+  filter: drop-shadow(0 8px 20px rgb(0 0 0 / 0.4));
+}
+</style>
