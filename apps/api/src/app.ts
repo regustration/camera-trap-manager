@@ -19,6 +19,7 @@ import { registerSpeciesLinkRoutes } from "./routes-species-link.ts";
 import { registerStatsRoutes } from "./routes-stats.ts";
 import { registerTaxaRoutes } from "./routes-taxa.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
+import { registerTripRoutes } from "./routes-trips.ts";
 import { registerDataRoutes } from "./routes.ts";
 import { previewBody } from "./schemas.ts";
 
@@ -91,6 +92,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
     registerBatchRoutes(app, deps.prisma);
+    registerTripRoutes(app, deps);
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);

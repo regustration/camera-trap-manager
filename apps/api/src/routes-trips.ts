@@ -1,0 +1,408 @@
+// Collection schedule, field trips and inspections (P8).
+//   * The schedule belongs to a deployment (cycle in months, next collection day, status). Days are plain
+//     "YYYY-MM-DD"; "today" is judged in the deployment's own IANA zone.
+//   * A trip is one outing; each deployment visited on it has one FieldVisit, saved on its own, so a failure at one
+//     station never touches another.
+//   * Reading needs VIEWER; scheduling, trips, inspections and photos need ADMIN. Ids are always checked against the
+//     project of the resource they belong to, so an id from another project is a 404.
+import { randomUUID } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dueState, isCalendarDay, suggestNext, todayIn, type DueState } from "@ctm/core";
+import type { Prisma, PrismaClient } from "@ctm/db";
+import type { Storage } from "@ctm/core";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { authorize } from "./auth/authz.ts";
+
+const day = z.string().refine(isCalendarDay, "日期不存在或格式不正確（YYYY-MM-DD）");
+const toDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+const fromDay = (s: string) => new Date(`${s}T00:00:00Z`);
+
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+export const MAX_PHOTOS_PER_VISIT = 10;
+const PHOTO_TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
+  "image/jpeg": { ext: "jpg", magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  "image/png": { ext: "png", magic: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  "image/webp": { ext: "webp", magic: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" },
+};
+
+const scheduleStatus = z.enum(["ACTIVE", "PAUSED", "ENDED"]);
+const visitResult = z.enum(["COLLECTED", "NO_DATA", "NOT_REACHED"]);
+
+const scheduleBody = z
+  .object({
+    retrievalMonths: z.number().int().min(1).max(12).nullable().optional(),
+    nextRetrievalOn: day.nullable().optional(),
+    scheduleStatus: scheduleStatus.optional(),
+    note: z.string().trim().max(200).optional(),
+  })
+  .refine((b) => b.retrievalMonths !== undefined || b.nextRetrievalOn !== undefined || b.scheduleStatus !== undefined, "沒有要修改的欄位");
+
+const visitBody = z.object({
+  version: z.number().int().min(0),
+  actualOn: day,
+  result: visitResult,
+  sdSwapped: z.boolean().default(false),
+  batterySwapped: z.boolean().default(false),
+  issues: z.array(z.string().trim().min(1).max(50)).max(10).default([]),
+  batteryPercent: z.number().int().min(0).max(100).nullable().optional(),
+  clockOffsetSec: z.number().int().min(-31_536_000).max(31_536_000).nullable().optional(),
+  scheduleAfter: scheduleStatus.default("ACTIVE"),
+  nextRetrievalOn: day.nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
+
+type Deps = { prisma: PrismaClient; storage: Storage };
+
+export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: Deps) {
+  const audit = (db: Prisma.TransactionClient | PrismaClient, userId: string, action: string, entity: string, entityId: string, detail?: object) =>
+    db.auditLog.create({ data: { userId, action, entity, entityId, detail } });
+
+  const deploymentView = (d: { id: string; locationName: string | null; timezone: string; camera: { name: string; brand: string } }) => ({
+    id: d.id,
+    cameraName: d.camera.name,
+    brand: d.camera.brand,
+    locationName: d.locationName,
+    timezone: d.timezone,
+  });
+
+  const visitView = (v: {
+    id: string; tripId: string; deploymentId: string; status: string; dueOn: Date | null; actualOn: Date | null; result: string | null;
+    sdSwapped: boolean; batterySwapped: boolean; issues: string[]; batteryPercent: number | null; clockOffsetSec: number | null;
+    scheduleAfter: string | null; nextRetrievalOn: Date | null; scheduleApplied: boolean; notes: string | null; version: number;
+    savedAt: Date | null; importBatchId: string | null; photos?: { id: string; filename: string; sizeBytes: number }[];
+  }) => ({
+    id: v.id,
+    tripId: v.tripId,
+    deploymentId: v.deploymentId,
+    status: v.status,
+    dueOn: toDay(v.dueOn),
+    actualOn: toDay(v.actualOn),
+    result: v.result,
+    sdSwapped: v.sdSwapped,
+    batterySwapped: v.batterySwapped,
+    issues: v.issues,
+    batteryPercent: v.batteryPercent,
+    clockOffsetSec: v.clockOffsetSec,
+    scheduleAfter: v.scheduleAfter,
+    nextRetrievalOn: toDay(v.nextRetrievalOn),
+    scheduleApplied: v.scheduleApplied,
+    notes: v.notes,
+    version: v.version,
+    savedAt: v.savedAt,
+    importBatchId: v.importBatchId,
+    photos: v.photos?.map((p) => ({ id: p.id, filename: p.filename, sizeBytes: p.sizeBytes })) ?? [],
+  });
+
+  // ------------------------------------------------------------------ schedule overview (dashboard)
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/schedule", async (req, reply) => {
+    if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
+    const [project, deployments] = await Promise.all([
+      prisma.project.findUnique({ where: { id: req.params.id }, select: { reminderLeadDays: true } }),
+      prisma.deployment.findMany({
+        where: { projectId: req.params.id },
+        include: { camera: { select: { name: true, brand: true } } },
+        orderBy: [{ camera: { name: "asc" } }, { id: "asc" }],
+      }),
+    ]);
+    const lead = project?.reminderLeadDays ?? 7;
+    const now = new Date();
+    const items = deployments.map((d) => {
+      const today = todayIn(d.timezone, now);
+      const next = toDay(d.nextRetrievalOn);
+      const stopped = d.scheduleStatus !== "ACTIVE";
+      const state: DueState | "stopped" = stopped ? "stopped" : dueState(next, today, lead);
+      return {
+        ...deploymentView(d),
+        scheduleStatus: d.scheduleStatus,
+        retrievalMonths: d.retrievalMonths,
+        nextRetrievalOn: next,
+        lastVisitOn: toDay(d.lastVisitOn),
+        today,
+        state,
+      };
+    });
+    const count = (s: string) => items.filter((i) => i.state === s).length;
+    return {
+      leadDays: lead,
+      items,
+      counts: { overdue: count("overdue"), today: count("today"), upcoming: count("upcoming"), unscheduled: count("unscheduled") },
+    };
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/projects/:id/reminders", async (req, reply) => {
+    const who = await authorize(prisma, req, reply, req.params.id, "ADMIN");
+    if (!who) return reply;
+    const parsed = z.object({ leadDays: z.number().int().min(0).max(60) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", issues: parsed.error.issues });
+    await prisma.project.update({ where: { id: req.params.id }, data: { reminderLeadDays: parsed.data.leadDays } });
+    await audit(prisma, who.userId, "project.reminders", "Project", req.params.id, { leadDays: parsed.data.leadDays });
+    return { leadDays: parsed.data.leadDays };
+  });
+
+  // ------------------------------------------------------------------ a deployment's own schedule
+
+  app.patch<{ Params: { id: string } }>("/api/deployments/:id/schedule", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id } });
+    const who = await authorize(prisma, req, reply, dep?.projectId, "ADMIN");
+    if (!who || !dep) return reply;
+    const parsed = scheduleBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message, issues: parsed.error.issues });
+    const b = parsed.data;
+    const status = b.scheduleStatus ?? dep.scheduleStatus;
+    const was = toDay(dep.nextRetrievalOn);
+    let next = b.nextRetrievalOn === undefined ? was : b.nextRetrievalOn;
+    let reason: string | null = null;
+    if (status !== dep.scheduleStatus) {
+      // Pausing or ending stops the reminders. Using a deployment again starts from a blank schedule.
+      reason = status === "PAUSED" ? "PAUSE" : status === "ENDED" ? "END" : "RESUME";
+      if (status !== "ACTIVE") next = null;
+      else if (b.nextRetrievalOn === undefined) next = null;
+    } else if (b.nextRetrievalOn !== undefined) {
+      reason = was ? "RESCHEDULE" : "SCHEDULE";
+    }
+    if (status !== "ACTIVE" && b.nextRetrievalOn) return reply.code(400).send({ error: "invalid_body", message: "暫停或結束的佈設不能排定回收日" });
+    await prisma.$transaction(async (tx) => {
+      await tx.deployment.update({
+        where: { id: dep.id },
+        data: {
+          scheduleStatus: status,
+          nextRetrievalOn: next ? fromDay(next) : null,
+          ...(b.retrievalMonths === undefined ? {} : { retrievalMonths: b.retrievalMonths }),
+        },
+      });
+      if (reason && (was !== next || reason === "PAUSE" || reason === "END" || reason === "RESUME")) {
+        await tx.scheduleChange.create({
+          data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: was ? fromDay(was) : null, toOn: next ? fromDay(next) : null, reason, note: b.note ?? null, userId: who.userId },
+        });
+      }
+      await audit(tx, who.userId, "deployment.schedule", "Deployment", dep.id, { ...b, was });
+    });
+    return { scheduleStatus: status, retrievalMonths: b.retrievalMonths === undefined ? dep.retrievalMonths : b.retrievalMonths, nextRetrievalOn: next };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/deployments/:id/schedule-history", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { projectId: true } });
+    if (!(await authorize(prisma, req, reply, dep?.projectId, "VIEWER"))) return reply;
+    const rows = await prisma.scheduleChange.findMany({ where: { deploymentId: req.params.id }, orderBy: { createdAt: "desc" }, take: 100 });
+    return rows.map((r) => ({ id: r.id, from: toDay(r.fromOn), to: toDay(r.toOn), reason: r.reason, note: r.note, visitId: r.visitId, at: r.createdAt }));
+  });
+
+  // ------------------------------------------------------------------ trips
+
+  const tripInclude = {
+    visits: {
+      orderBy: { createdAt: "asc" as const },
+      include: { photos: { select: { id: true, filename: true, sizeBytes: true }, orderBy: { createdAt: "asc" as const } }, deployment: { include: { camera: { select: { name: true, brand: true } } } } },
+    },
+  };
+  type TripRow = Prisma.FieldTripGetPayload<{ include: typeof tripInclude }>;
+  const tripView = (t: TripRow) => ({
+    id: t.id,
+    projectId: t.projectId,
+    plannedOn: toDay(t.plannedOn),
+    note: t.note,
+    createdAt: t.createdAt,
+    visits: t.visits.map((v) => ({ ...visitView(v), deployment: deploymentView(v.deployment) })),
+  });
+
+  app.get<{ Params: { id: string } }>("/api/projects/:id/trips", async (req, reply) => {
+    if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
+    const rows = await prisma.fieldTrip.findMany({ where: { projectId: req.params.id }, orderBy: [{ plannedOn: "desc" }, { createdAt: "desc" }], take: 50, include: tripInclude });
+    return rows.map(tripView);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/trips/:id", async (req, reply) => {
+    const trip = await prisma.fieldTrip.findUnique({ where: { id: req.params.id }, include: tripInclude });
+    if (!(await authorize(prisma, req, reply, trip?.projectId, "VIEWER")) || !trip) return reply;
+    return tripView(trip);
+  });
+
+  /** Deployments of this project that can be visited. Returns an error message, or the rows. */
+  async function visitable(projectId: string, ids: string[]) {
+    const unique = [...new Set(ids)];
+    const rows = await prisma.deployment.findMany({ where: { id: { in: unique }, projectId } });
+    if (rows.length !== unique.length) return { error: "有些佈設不存在或不屬於這個專案" } as const;
+    const inactive = rows.filter((d) => d.scheduleStatus !== "ACTIVE");
+    if (inactive.length) return { error: "暫停或已結束的佈設不能排入出勤，請先恢復" } as const;
+    return { rows } as const;
+  }
+
+  app.post<{ Params: { id: string } }>("/api/projects/:id/trips", async (req, reply) => {
+    const who = await authorize(prisma, req, reply, req.params.id, "ADMIN");
+    if (!who) return reply;
+    const parsed = z.object({ plannedOn: day, deploymentIds: z.array(z.uuid()).min(1).max(50), note: z.string().trim().max(500).optional() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message, issues: parsed.error.issues });
+    const v = await visitable(req.params.id, parsed.data.deploymentIds);
+    if ("error" in v) return reply.code(400).send({ error: "invalid_deployments", message: v.error });
+    const trip = await prisma.$transaction(async (tx) => {
+      const t = await tx.fieldTrip.create({
+        data: {
+          projectId: req.params.id,
+          plannedOn: fromDay(parsed.data.plannedOn),
+          note: parsed.data.note ?? null,
+          createdById: who.userId,
+          visits: { create: v.rows.map((d) => ({ projectId: req.params.id, deploymentId: d.id, dueOn: d.nextRetrievalOn })) },
+        },
+        include: tripInclude,
+      });
+      await audit(tx, who.userId, "trip.create", "FieldTrip", t.id, { plannedOn: parsed.data.plannedOn, deployments: v.rows.length });
+      return t;
+    });
+    return reply.code(201).send(tripView(trip));
+  });
+
+  app.post<{ Params: { id: string } }>("/api/trips/:id/visits", async (req, reply) => {
+    const trip = await prisma.fieldTrip.findUnique({ where: { id: req.params.id } });
+    const who = await authorize(prisma, req, reply, trip?.projectId, "ADMIN");
+    if (!who || !trip) return reply;
+    const parsed = z.object({ deploymentIds: z.array(z.uuid()).min(1).max(50) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", issues: parsed.error.issues });
+    const v = await visitable(trip.projectId, parsed.data.deploymentIds);
+    if ("error" in v) return reply.code(400).send({ error: "invalid_deployments", message: v.error });
+    // createMany + skipDuplicates: adding the same station twice (a double click) changes nothing.
+    await prisma.fieldVisit.createMany({
+      data: v.rows.map((d) => ({ tripId: trip.id, projectId: trip.projectId, deploymentId: d.id, dueOn: d.nextRetrievalOn })),
+      skipDuplicates: true,
+    });
+    await audit(prisma, who.userId, "trip.add-visits", "FieldTrip", trip.id, { deploymentIds: v.rows.map((d) => d.id) });
+    const fresh = await prisma.fieldTrip.findUnique({ where: { id: trip.id }, include: tripInclude });
+    return tripView(fresh!);
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/visits/:id", async (req, reply) => {
+    const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id } });
+    const who = await authorize(prisma, req, reply, visit?.projectId, "ADMIN");
+    if (!who || !visit) return reply;
+    if (visit.status !== "PENDING") return reply.code(409).send({ error: "visit_recorded", message: "這個佈設已經登記巡檢，不能從出勤移除" });
+    await prisma.fieldVisit.delete({ where: { id: visit.id } });
+    await audit(prisma, who.userId, "visit.remove", "FieldVisit", visit.id, { tripId: visit.tripId, deploymentId: visit.deploymentId });
+    return reply.code(204).send();
+  });
+
+  // ------------------------------------------------------------------ saving one inspection
+
+  app.put<{ Params: { id: string } }>("/api/visits/:id", async (req, reply) => {
+    const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id }, include: { deployment: true } });
+    const who = await authorize(prisma, req, reply, visit?.projectId, "ADMIN");
+    if (!who || !visit) return reply;
+    const parsed = visitBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message, issues: parsed.error.issues });
+    const b = parsed.data;
+    const dep = visit.deployment;
+
+    // What this visit says about the schedule.
+    const reached = b.result !== "NOT_REACHED";
+    let next: string | null = null;
+    if (reached && b.scheduleAfter === "ACTIVE") {
+      next = b.nextRetrievalOn ?? (dep.retrievalMonths ? suggestNext(b.actualOn, dep.retrievalMonths) : null);
+      if (!next) return reply.code(400).send({ error: "invalid_body", message: "請填寫下次回收日（或先設定這個佈設的回收週期）" });
+      if (next <= b.actualOn) return reply.code(400).send({ error: "invalid_body", message: "下次回收日必須晚於本次出勤日期" });
+    }
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      // Take the visit by its version: a second save of the same screen, or an older screen, finds nothing to update.
+      const taken = await tx.fieldVisit.updateMany({ where: { id: visit.id, version: b.version }, data: { version: { increment: 1 } } });
+      if (taken.count === 0) return "stale" as const;
+      const fresh = await tx.deployment.findUniqueOrThrow({ where: { id: dep.id } });
+      // An older record never overwrites a newer schedule.
+      const newest = fresh.lastVisitOn ? toDay(fresh.lastVisitOn)! : null;
+      const apply = reached && (!newest || b.actualOn >= newest);
+      if (apply) {
+        const was = toDay(fresh.nextRetrievalOn);
+        await tx.deployment.update({
+          where: { id: dep.id },
+          data: { lastVisitOn: fromDay(b.actualOn), scheduleStatus: b.scheduleAfter, nextRetrievalOn: next ? fromDay(next) : null },
+        });
+        const reason = b.scheduleAfter === "PAUSED" ? "PAUSE" : b.scheduleAfter === "ENDED" ? "END" : "VISIT";
+        await tx.scheduleChange.create({
+          data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: was ? fromDay(was) : null, toOn: next ? fromDay(next) : null, reason, visitId: visit.id, userId: who.userId },
+        });
+      }
+      await tx.fieldVisit.update({
+        where: { id: visit.id },
+        data: {
+          status: "DONE",
+          actualOn: fromDay(b.actualOn),
+          result: b.result,
+          sdSwapped: b.sdSwapped,
+          batterySwapped: b.batterySwapped,
+          issues: b.issues,
+          batteryPercent: b.batteryPercent ?? null,
+          clockOffsetSec: b.clockOffsetSec ?? null,
+          scheduleAfter: b.scheduleAfter,
+          nextRetrievalOn: next ? fromDay(next) : null,
+          scheduleApplied: apply,
+          notes: b.notes ?? null,
+          savedAt: new Date(),
+          savedById: who.userId,
+        },
+      });
+      await audit(tx, who.userId, "visit.save", "FieldVisit", visit.id, { deploymentId: dep.id, result: b.result, actualOn: b.actualOn, next, applied: apply });
+      return "saved" as const;
+    });
+
+    const current = await prisma.fieldVisit.findUniqueOrThrow({ where: { id: visit.id }, include: { photos: { select: { id: true, filename: true, sizeBytes: true } } } });
+    if (outcome === "stale") {
+      return reply.code(409).send({ error: "stale_version", message: "這筆巡檢已在別處更新，請看最新內容後再儲存", visit: visitView(current) });
+    }
+    return visitView(current);
+  });
+
+  // ------------------------------------------------------------------ field photos (kept apart from camera media)
+
+  // Raw image bodies. The route limit is the real cap; Fastify's default (1 MB) would refuse a phone photo.
+  app.addContentTypeParser(Object.keys(PHOTO_TYPES), { parseAs: "buffer", bodyLimit: MAX_PHOTO_BYTES }, (_req, body, done) => done(null, body));
+
+  app.post<{ Params: { id: string }; Querystring: { name?: string } }>("/api/visits/:id/photos", { bodyLimit: MAX_PHOTO_BYTES }, async (req, reply) => {
+    const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id }, include: { _count: { select: { photos: true } } } });
+    const who = await authorize(prisma, req, reply, visit?.projectId, "ADMIN");
+    if (!who || !visit) return reply;
+    const mime = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+    const type = PHOTO_TYPES[mime];
+    const body = req.body as Buffer | undefined;
+    if (!type || !Buffer.isBuffer(body) || body.length === 0) return reply.code(415).send({ error: "unsupported_type", message: "只接受 JPEG、PNG 或 WebP 圖片" });
+    if (!type.magic(body)) return reply.code(415).send({ error: "unsupported_type", message: "檔案內容不是有效的圖片" });
+    if (visit._count.photos >= MAX_PHOTOS_PER_VISIT) return reply.code(409).send({ error: "too_many_photos", message: `每筆巡檢最多 ${MAX_PHOTOS_PER_VISIT} 張現場照片` });
+    const id = randomUUID();
+    const key = `visit-photos/${visit.id}/${id}.${type.ext}`;
+    const dir = join(tmpdir(), "ctm-visit-photos");
+    await mkdir(dir, { recursive: true });
+    const tmp = join(dir, `${id}.${type.ext}`);
+    try {
+      await writeFile(tmp, body);
+      await storage.put(tmp, key);
+    } finally {
+      await rm(tmp, { force: true });
+    }
+    const filename = (req.query.name ?? `photo.${type.ext}`).replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 120) || `photo.${type.ext}`;
+    const photo = await prisma.visitPhoto.create({ data: { id, visitId: visit.id, storageKey: key, filename, mime, sizeBytes: body.length } });
+    await audit(prisma, who.userId, "visit.photo-add", "VisitPhoto", photo.id, { visitId: visit.id, size: body.length });
+    return reply.code(201).send({ id: photo.id, filename: photo.filename, sizeBytes: photo.sizeBytes });
+  });
+
+  app.get<{ Params: { id: string } }>("/api/visit-photos/:id", async (req, reply) => {
+    const photo = await prisma.visitPhoto.findUnique({ where: { id: req.params.id }, include: { visit: { select: { projectId: true } } } });
+    if (!(await authorize(prisma, req, reply, photo?.visit.projectId, "VIEWER")) || !photo) return reply;
+    if (!(await storage.exists(photo.storageKey))) return reply.code(404).send({ error: "missing_file", message: "找不到照片檔案" });
+    return reply
+      .header("content-type", photo.mime)
+      .header("content-length", photo.sizeBytes)
+      .header("cache-control", "private, max-age=3600")
+      .header("x-content-type-options", "nosniff")
+      .send(storage.open(photo.storageKey));
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/visit-photos/:id", async (req, reply) => {
+    const photo = await prisma.visitPhoto.findUnique({ where: { id: req.params.id }, include: { visit: { select: { projectId: true } } } });
+    const who = await authorize(prisma, req, reply, photo?.visit.projectId, "ADMIN");
+    if (!who || !photo) return reply;
+    await prisma.visitPhoto.delete({ where: { id: photo.id } });
+    await storage.remove(photo.storageKey).catch(() => {}); // a leftover file is harmless; a dangling row is not
+    await audit(prisma, who.userId, "visit.photo-remove", "VisitPhoto", photo.id, { visitId: photo.visitId });
+    return reply.code(204).send();
+  });
+}
