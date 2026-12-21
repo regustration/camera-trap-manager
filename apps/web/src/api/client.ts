@@ -41,13 +41,13 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** POST JSON, expect a file back. Errors come back as JSON like everywhere else. */
-export async function download(path: string, body: unknown): Promise<{ blob: Blob; filename: string }> {
-  const res = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+export async function download(path: string, body?: unknown): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(
+    path,
+    body === undefined
+      ? { method: "GET", credentials: "same-origin" }
+      : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  );
   if (!res.ok) {
     if (res.status === 401) onUnauthorized();
     const err = await res.json().catch(() => null);

@@ -45,3 +45,21 @@ describe("batch picker", () => {
     expect(stepIndex(0, 1, 0)).toBe(0);
   });
 });
+
+import { sheetScopeText } from "../src/lib/eventSheet";
+describe("event sheet scope text", () => {
+  it("names the project range in words", () => {
+    expect(sheetScopeText({ batchLabel: "", from: "", to: "", tagged: "", q: "" })).toBe("全部布設與批次");
+    expect(
+      sheetScopeText({
+        deployment: { cameraName: "A01", locationName: "溪谷" },
+        batch: { cameraName: "A01" },
+        batchLabel: "261011-1014",
+        from: "2026-10-01",
+        to: "",
+        tagged: "untagged",
+        q: "CAM005",
+      }),
+    ).toBe("A01 · 溪谷、批次 261011-1014、2026-10-01 起、未標記、含「CAM005」");
+  });
+});
