@@ -51,15 +51,21 @@ export function registerEventSheetRoutes(app: FastifyInstance, prisma: PrismaCli
     if (!s) return reply;
     const project = await prisma.project.findUniqueOrThrow({ where: { id: req.params.id }, select: { id: true, name: true } });
 
-    // Written in chunks so a large project never sits in memory twice; the order is stable (camera, time, id).
+    // The list of events is fixed first (ids only, in a stable order: camera, time, id). The detail is then read for
+    // those ids in chunks, so an edit made while the file is written can neither repeat an event nor push another one
+    // over a page edge. An event that disappeared in between (regrouped, deleted) is counted and reported, not hidden.
+    const order = await prisma.event.findMany({
+      where: s.eventWhere,
+      orderBy: [{ deploymentId: "asc" }, { startAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    });
     let text = BOM + headerLine();
     let count = 0;
-    for (let skip = 0; ; skip += CHUNK) {
-      const events = await prisma.event.findMany({
-        where: s.eventWhere,
-        orderBy: [{ deploymentId: "asc" }, { startAt: "asc" }, { id: "asc" }],
-        skip,
-        take: CHUNK,
+    let vanished = 0;
+    for (let at = 0; at < order.length; at += CHUNK) {
+      const ids = order.slice(at, at + CHUNK).map((o) => o.id);
+      const found = await prisma.event.findMany({
+        where: { id: { in: ids } },
         select: {
           id: true,
           deploymentId: true,
@@ -77,7 +83,13 @@ export function registerEventSheetRoutes(app: FastifyInstance, prisma: PrismaCli
           },
         },
       });
-      for (const e of events) {
+      const byId = new Map(found.map((e) => [e.id, e]));
+      for (const id of ids) {
+        const e = byId.get(id);
+        if (!e) {
+          vanished++;
+          continue;
+        }
         const d = s.info.get(e.deploymentId)!;
         text += rowLine(
           eventRow(project.name, {
@@ -99,15 +111,16 @@ export function registerEventSheetRoutes(app: FastifyInstance, prisma: PrismaCli
         );
         count++;
       }
-      if (events.length < CHUNK) break;
     }
 
     await prisma.auditLog.create({
-      data: { userId: who.userId, action: "export.event_sheet", entity: "Project", entityId: project.id, detail: { events: count } },
+      data: { userId: who.userId, action: "export.event_sheet", entity: "Project", entityId: project.id, detail: { events: count, vanished } },
     });
     const safe = project.name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "export";
     return reply
       .header("Content-Type", "text/csv; charset=utf-8")
+      .header("X-Export-Events", String(count))
+      .header("X-Export-Vanished", String(vanished))
       .header("Content-Disposition", `attachment; filename="event-sheet.csv"; filename*=UTF-8''${encodeURIComponent(`${safe}-事件紀錄表.csv`)}`)
       .send(text);
   });

@@ -70,6 +70,37 @@ describe.skipIf(!up)("event record sheet", () => {
     expect((await sheet()).csv.rows).toHaveLength(cards.json().total); // the sheet is not limited by a page size
   });
 
+  it("writes 520 events across the 500-row chunks: every row once, every file name once, same count as the cards", async () => {
+    await truncateAll(prisma);
+    w = await makeWorld(prisma);
+    app = await buildApp({ prisma, storage: new LocalStorage(root) });
+    c = { admin: await login(app, "admin@example.com"), viewer: await login(app, "viewer@example.com"), outsider: await login(app, "outsider@example.com") };
+    const b = (await prisma.importBatch.create({ data: { deploymentId: w.depA.id, status: "DONE", source: "WEB", name: "BIG" } })).id;
+    const base = Date.parse("2026-07-01T00:00:00Z");
+    const names = new Set<string>();
+    for (let i = 0; i < 520; i++) {
+      // an hour apart: 520 separate events; two files each, one with a comma + quote + line break in its note
+      for (let k = 0; k < 2; k++) {
+        const name = `E${String(i).padStart(3, "0")}-${k}.MP4`;
+        names.add(name);
+        await clip(b, name, new Date(base + i * 3_600_000 + k * 5_000).toISOString(), k === 1 && i % 100 === 0 ? { note: 'a,b "q"\nline' } : {});
+      }
+    }
+    await rebuildEvents(prisma, w.depA.id);
+    const { res, csv } = await sheet();
+    expect(csv.rows).toHaveLength(520);
+    expect(new Set(csv.rows.map((r) => r.事件編號)).size).toBe(520); // no row twice
+    const listed = csv.rows.flatMap((r) => r.包含檔案!.split(", "));
+    expect(listed).toHaveLength(1040);
+    expect(new Set(listed)).toEqual(names); // every file name, once
+    expect(res.headers["x-export-events"]).toBe("520");
+    expect(res.headers["x-export-vanished"]).toBe("0");
+    const sum = (await get(c.viewer, `/api/projects/${w.projectA.id}/export/events/summary`)).json();
+    expect(sum).toMatchObject({ events: 520, files: 1040 });
+    const cards = (await get(c.viewer, `/api/projects/${w.projectA.id}/event-cards?limit=1`)).json();
+    expect(cards.total).toBe(520);
+  }, 120_000);
+
   it("shows the tag summary and guards formula text from a note", async () => {
     const sp = await prisma.species.create({ data: { projectId: w.projectA.id, commonName: "山羌", scientificName: "Muntiacus reevesi" } as never });
     const ev = await prisma.event.findFirstOrThrow({ where: { deploymentId: w.depA.id, batchId: batch1 }, orderBy: { startAt: "asc" } });

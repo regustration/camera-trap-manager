@@ -14,6 +14,7 @@ import type { Prisma, PrismaClient } from "@ctm/db";
 import type { Storage } from "@ctm/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { tripReminders } from "./trip-reminders.ts";
 import { authorize } from "./auth/authz.ts";
 import { batchSelect, batchView, importStateOf, type BatchBrief } from "./visit-link.ts";
 
@@ -132,8 +133,16 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
       };
     });
     const count = (s: string) => items.filter((i) => i.state === s).length;
+    // Outings with a station still waiting for its record: shown beside, not added to, the per-deployment reminders.
+    const open = await prisma.fieldTrip.findMany({
+      where: { projectId: req.params.id, visits: { some: { status: "PENDING" } } },
+      orderBy: [{ plannedOn: "asc" }, { id: "asc" }],
+      take: 50,
+      select: { id: true, plannedOn: true, visits: { orderBy: { id: "asc" }, select: { status: true, deployment: { select: { timezone: true, camera: { select: { name: true } } } } } } },
+    });
     return {
       leadDays: lead,
+      trips: tripReminders(open, lead, now),
       items,
       counts: { overdue: count("overdue"), today: count("today"), upcoming: count("upcoming"), unscheduled: count("unscheduled") },
     };
