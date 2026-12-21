@@ -7,6 +7,7 @@
 import { NCard, NModal } from "naive-ui";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { floatNextTo } from "@/lib/floating";
+import { useLayeredEsc } from "@/lib/layeredEsc";
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +24,7 @@ const props = withDefaults(
 const emit = defineEmits<{ close: [] }>();
 
 const MARGIN = 12;
+useLayeredEsc(() => emit("close"));
 
 const query = window.matchMedia(`(max-width: ${props.breakpoint}px)`);
 const asDialog = ref(query.matches);
@@ -46,9 +48,6 @@ function onPointerDown(e: PointerEvent) {
   if (panel.value?.contains(t) || props.anchorEl?.contains(t)) return; // 按鈕自己負責切換
   emit("close");
 }
-function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape" && !asDialog.value) emit("close");
-}
 
 // 元素在狀態改變後才出現（視窗跨過斷點時也會換）
 watch(panel, (p) => (p ? startFloating() : stopFloating()), { flush: "post" });
@@ -56,12 +55,10 @@ watch(panel, (p) => (p ? startFloating() : stopFloating()), { flush: "post" });
 onMounted(() => {
   query.addEventListener("change", onQuery);
   document.addEventListener("pointerdown", onPointerDown);
-  document.addEventListener("keydown", onKey);
 });
 onBeforeUnmount(() => {
   query.removeEventListener("change", onQuery);
   document.removeEventListener("pointerdown", onPointerDown);
-  document.removeEventListener("keydown", onKey);
   stopFloating();
   // 焦點回到按鈕，除非焦點已經刻意移到別處
   const a = document.activeElement;
@@ -77,13 +74,12 @@ onBeforeUnmount(() => {
     class="fp-dialog"
     :title="label"
     :mask-closable="true"
-    :close-on-esc="true"
+    :close-on-esc="false"
     :auto-focus="true"
     :trap-focus="true"
     :style="{ width: 'min(640px, 94vw)', maxHeight: '88dvh' }"
     content-style="overflow-y: auto; max-height: calc(88dvh - 80px)"
     aria-modal="true"
-    @esc="emit('close')"
     @close="emit('close')"
     @mask-click="emit('close')"
   >

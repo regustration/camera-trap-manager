@@ -5,11 +5,13 @@
 // 關閉後把焦點還給打開它的按鈕。
 import { NModal } from "naive-ui";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { useLayeredEsc } from "@/lib/layeredEsc";
 
 defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
 
 const body = ref<HTMLElement | null>(null);
+useLayeredEsc(() => emit("close"));
 const opener = document.activeElement as HTMLElement | null;
 
 // 內容在 NModal 的轉場開始後才掛上，所以最多重試 1 秒；父層已把游標放進表單就不動它。
@@ -18,7 +20,7 @@ async function focusFirst() {
     await nextTick();
     const el = body.value;
     if (el?.contains(document.activeElement)) return;
-    const first = el?.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled])");
+    const first = el?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled]), .n-select:not(.n-select--disabled) [tabindex]");
     if (first) {
       first.focus();
       if (el!.contains(document.activeElement)) return;
@@ -38,14 +40,13 @@ onBeforeUnmount(() => {
     preset="card"
     :title="title"
     :mask-closable="false"
-    :close-on-esc="true"
+    :close-on-esc="false"
     :trap-focus="true"
     :auto-focus="false"
     :segmented="{ content: true }"
     :style="{ width: 'min(860px, 94vw)', maxHeight: '90dvh' }"
     content-style="overflow-y: auto; max-height: calc(90dvh - 90px)"
     aria-modal="true"
-    @esc="emit('close')"
     @close="emit('close')"
   >
     <div ref="body"><slot /></div>
