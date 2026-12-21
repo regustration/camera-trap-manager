@@ -75,9 +75,20 @@ nav { margin: 17px -6px 0; display: grid; gap: 6px; }
 .log { padding: 0 26px; }
 .log-heading { padding: 20px 0 17px; border-bottom: 1px solid var(--border); }
 .log-heading svg, .toggle-box svg, .batch-list h3 svg { color: var(--accent); }
+.visit-status, .icon-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.visit-status { font-size: 13px; color: var(--accent); }
+.visit-status::before { content: ""; background: currentColor; width: 7px; height: 7px; border-radius: 50%; }
+.visit-status.is-pending { color: var(--suspect); }
 .log form { display: grid; gap: 17px; padding-top: 18px; }
 .fields { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); gap: 12px 22px; }
-.n-radio-group { display:flex; width: 100%; }
+.log .n-radio-group.n-radio-group--button-group {
+  display: flex; width: 100%; height: 40px; padding: 3px; gap: 3px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+}
+.log .n-radio-group .n-radio-group__splitor { display: none; }
+.log .n-radio-group .n-radio-button { border-radius: 6px; }
+.log .n-radio-button .n-radio-button__state-border { border-radius: inherit; }
+.log .n-radio-button--checked { font-weight: 600; }
 .n-radio-group .n-radio-button { flex:1; text-align: center; padding-inline: 4px; }
 .hint { color: var(--accent); font-size: 12px; margin-left: 7px; font-weight: 500; }
 .maintenance { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 16px; }

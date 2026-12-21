@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { NButton, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NDatePicker, NForm, NFormItem,
+import { NButton, NCheckbox, NCheckboxGroup, NCollapse, NCollapseItem, NForm, NFormItem,
   NInput, NInputNumber, NModal, NProgress, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag, useMessage } from "naive-ui";
 import { afterMonths, newInspection, results, sites, validateVisit } from "./model";
 import Glyph from "./Glyph.vue";
 import Ridge from "./Ridge.vue";
+import VisitDate from "./VisitDate.vue";
 
 const message = useMessage();
 const records = ref(sites.map(site => ({ site, form: newInspection(), saved: false })));
@@ -70,7 +71,7 @@ for (const r of records.value) watch(r.form, () => { r.saved = false; }, { flush
         <div class="aside-heading spread">
           <h2>本次出勤</h2>
           <NButton text type="primary" @click="draft = [...selected]; choosing = true">
-            <template #icon><Glyph name="edit" :size="15"/></template>調整佈設
+            <span class="icon-label"><Glyph name="edit" :size="15"/>調整佈設</span>
           </NButton>
         </div>
         <div class="progress-caption spread"><span>巡檢紀錄</span><b>{{ saved }} / {{ list.length }}</b></div>
@@ -86,15 +87,15 @@ for (const r of records.value) watch(r.form, () => { r.saved = false; }, { flush
       <article class="sheet log">
         <div class="log-heading spread">
           <h2><Glyph name="pin" :size="21"/>{{ active }}　{{ record.site.name }}</h2>
-          <NTag round :bordered="false" :type="record.saved ? 'success' : 'warning'">{{ record.saved ? '已暫存' : '待登記' }}</NTag>
+          <span class="visit-status" :class="{ 'is-pending': !record.saved }">{{ record.saved ? '已暫存' : '待登記' }}</span>
         </div>
         <NForm :key="active" label-placement="top" :show-feedback="false" @submit.prevent="save">
           <div class="fields">
             <NFormItem label="出勤日期" required :validation-status="tried && !form.day ? 'error' : undefined">
-              <NDatePicker v-model:formatted-value="form.day" value-format="yyyy-MM-dd" format="yyyy/MM/dd" type="date" @update:formatted-value="suggest" />
+              <VisitDate label="出勤日期" v-model="form.day" :invalid="tried && !form.day" @update:model-value="suggest"/>
             </NFormItem>
             <NFormItem label="回收結果">
-              <NRadioGroup v-model:value="form.result" @update:value="suggest">
+              <NRadioGroup v-model:value="form.result" name="visit-result" aria-label="回收結果" @update:value="suggest">
                 <NRadioButton v-for="result in results" :key="result" :value="result">{{ result }}</NRadioButton>
               </NRadioGroup>
             </NFormItem>
@@ -106,7 +107,7 @@ for (const r of records.value) watch(r.form, () => { r.saved = false; }, { flush
               </NFormItem>
               <NFormItem :validation-status="error && form.day ? 'error' : undefined">
                 <template #label>下次回收日 <span class="hint">{{ form.day && form.next === afterMonths(form.day, form.months) ? '依週期建議' : '手動調整' }}</span></template>
-                <NDatePicker v-model:formatted-value="form.next" value-format="yyyy-MM-dd" format="yyyy/MM/dd" type="date" />
+                <VisitDate label="下次回收日" v-model="form.next" :invalid="!!error && !!form.day"/>
               </NFormItem>
             </div>
             <div v-else class="notice">此佈設將停止回收提醒。</div>

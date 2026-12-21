@@ -24,13 +24,17 @@ const theme = computed<GlobalThemeOverrides>(() => {
       fontFamily: 'system-ui, "Microsoft JhengHei", sans-serif',
       primaryColor: primary, primaryColorHover: hover, primaryColorPressed: deep ? "#54bb90" : "#18513c",
       primaryColorSuppl: hover, successColor: primary, warningColor: deep ? "#edbc6a" : "#985a08",
-      heightMedium: "38px", borderRadius: "8px", borderRadiusSmall: "6px",
+      heightMedium: "40px", borderRadius: "8px", borderRadiusSmall: "6px",
       cardColor: deep ? "#1a2520" : "#fffefb", modalColor: deep ? "#1a2520" : "#fffefb",
       borderColor: deep ? "#3d4e46" : "#d9ded6",
     },
     Button: { fontWeight: "600" },
     Progress: { fillColor: primary },
-    Radio: { buttonColorActive: deep ? primary : "#e1f1e7", buttonTextColorActive: deep ? "#10271e" : "#15523a" },
+    Radio: {
+      buttonColor: "transparent", buttonColorActive: "var(--accent)", buttonTextColorActive: "var(--accent-text)",
+      buttonTextColor: "var(--muted)", buttonBorderColor: "transparent", buttonBorderColorActive: "transparent",
+      buttonBorderRadius: "6px", buttonHeightMedium: "32px", buttonBoxShadowHover: "none",
+    },
     Card: { borderRadius: "16px" },
     Form: { labelFontWeight: "600" },
   };
@@ -79,7 +83,7 @@ onUnmounted(() => {
         <div class="field-wrap spread">
           <div class="brand" v-if="!work">
             <span><Glyph name="camera" :size="23"/></span>自動相機管理
-            <small>P7 試作</small>
+            <small>P7 · Naive UI</small>
           </div>
           <NButton v-else quaternary @click="work = undefined"><template #icon><Glyph name="back"/></template>返回巡檢</NButton>
           <div class="tools">
