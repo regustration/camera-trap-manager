@@ -5,3 +5,4 @@
 *.jpg binary
 *.jpeg binary
 *.gz binary
+docs/samples/*.csv -text
