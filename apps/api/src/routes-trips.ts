@@ -15,6 +15,7 @@ import type { Storage } from "@ctm/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
+import { batchSelect, batchView, importStateOf, type BatchBrief } from "./visit-link.ts";
 
 const day = z.string().refine(isCalendarDay, "日期不存在或格式不正確（YYYY-MM-DD）");
 const toDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -75,6 +76,7 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     sdSwapped: boolean; batterySwapped: boolean; issues: string[]; batteryPercent: number | null; clockOffsetSec: number | null;
     scheduleAfter: string | null; nextRetrievalOn: Date | null; scheduleApplied: boolean; notes: string | null; version: number;
     savedAt: Date | null; importBatchId: string | null; photos?: { id: string; filename: string; sizeBytes: number }[];
+    importBatch?: BatchBrief | null;
   }) => ({
     id: v.id,
     tripId: v.tripId,
@@ -95,6 +97,8 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     version: v.version,
     savedAt: v.savedAt,
     importBatchId: v.importBatchId,
+    importState: importStateOf(v, v.importBatch ?? null),
+    importBatch: batchView(v.importBatch ?? null),
     photos: v.photos?.map((p) => ({ id: p.id, filename: p.filename, sizeBytes: p.sizeBytes })) ?? [],
   });
 
@@ -198,7 +202,7 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
   const tripInclude = {
     visits: {
       orderBy: { createdAt: "asc" as const },
-      include: { photos: { select: { id: true, filename: true, sizeBytes: true }, orderBy: { createdAt: "asc" as const } }, deployment: { include: { camera: { select: { name: true, brand: true } } } } },
+      include: { photos: { select: { id: true, filename: true, sizeBytes: true }, orderBy: { createdAt: "asc" as const } }, deployment: { include: { camera: { select: { name: true, brand: true } } } }, importBatch: { select: batchSelect } },
     },
   };
   type TripRow = Prisma.FieldTripGetPayload<{ include: typeof tripInclude }>;
@@ -353,7 +357,7 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
       return "saved" as const;
     });
 
-    const current = await prisma.fieldVisit.findUniqueOrThrow({ where: { id: visit.id }, include: { photos: { select: { id: true, filename: true, sizeBytes: true } } } });
+    const current = await prisma.fieldVisit.findUniqueOrThrow({ where: { id: visit.id }, include: { photos: { select: { id: true, filename: true, sizeBytes: true } }, importBatch: { select: batchSelect } } });
     if (outcome === "stale") {
       return reply.code(409).send({ error: "stale_version", message: "這筆巡檢已在別處更新，請看最新內容後再儲存", visit: visitView(current) });
     }

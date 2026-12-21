@@ -10,9 +10,11 @@ import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
+import { linkVisitToBatch, toDay } from "./visit-link.ts";
 
 // retrievedOn: the day the card was collected (YYYY-MM-DD); left out, the batch gets today's date when it is named.
-const assignBody = z.object({ deploymentId: z.uuid(), retrievedOn: z.iso.date().optional() });
+// visitId: the inspection this card belongs to; it supplies the collection day when none is given.
+const assignBody = z.object({ deploymentId: z.uuid(), retrievedOn: z.iso.date().optional(), visitId: z.uuid().optional(), confirmDateMismatch: z.boolean().optional() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Batches the inbox page shows: not finished (waiting, queued, running) or finished but needing a look. */
@@ -111,6 +113,19 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
       return reply.code(400).send({ error: "invalid_deployment", message: "這個布設不屬於此專案" });
     }
 
+    let day = parsed.data.retrievedOn;
+    if (parsed.data.visitId) {
+      const visit = await prisma.fieldVisit.findUnique({ where: { id: parsed.data.visitId } });
+      if (!visit || visit.projectId !== batch!.projectId || visit.deploymentId !== dep.id || visit.status !== "DONE" || visit.result !== "COLLECTED") {
+        return reply.code(400).send({ error: "invalid_visit", message: "這筆巡檢不屬於所選的佈設，或結果不是「已回收」" });
+      }
+      const visitDay = toDay(visit.actualOn);
+      if (day && visitDay && day !== visitDay && !parsed.data.confirmDateMismatch) {
+        return reply.code(409).send({ error: "date_mismatch", message: `巡檢日期是 ${visitDay}，回收日填了 ${day}，請確認`, visitDay, batchDay: day });
+      }
+      day = day ?? visitDay ?? undefined;
+    }
+
     // Conditional update, not read-then-write: two clicks (or two people) cannot both win.
     const won = await prisma.$transaction(async (tx) => {
       const r = await tx.importBatch.updateMany({
@@ -120,21 +135,29 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
           deploymentId: dep.id,
           assignedById: who.userId,
           assignedAt: new Date(),
-          ...(parsed.data.retrievedOn ? { retrievedOn: new Date(`${parsed.data.retrievedOn}T00:00:00Z`) } : {}),
+          ...(day ? { retrievedOn: new Date(`${day}T00:00:00Z`) } : {}),
         },
       });
       if (r.count !== 1) return false;
+      if (parsed.data.visitId) {
+        const l = await linkVisitToBatch(tx, parsed.data.visitId, batch!.id, { confirmDateMismatch: true, batchDay: day ?? null });
+        if (!l.ok) throw Object.assign(new Error(l.message), { link: l });
+      }
       await tx.auditLog.create({
         data: {
           userId: who.userId,
           action: "import.assign",
           entity: "ImportBatch",
           entityId: batch!.id,
-          detail: { deploymentId: dep.id, retrievedOn: parsed.data.retrievedOn },
+          detail: { deploymentId: dep.id, retrievedOn: day, visitId: parsed.data.visitId },
         },
       });
       return true;
+    }).catch((e: { link?: { code: number; error: string; message: string } }) => {
+      if (e.link) return e.link;
+      throw e;
     });
+    if (typeof won === "object") return reply.code(won.code).send({ error: won.error, message: won.message });
     if (!won) return reply.code(409).send({ error: "already_assigned", message: "這個批次已經被指派過了，請重新整理" });
     return { ok: true, batchId: batch!.id, status: "ASSIGNED" };
   });
