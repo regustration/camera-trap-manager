@@ -25,7 +25,7 @@ import NameMismatchPanel from "@/components/tagging/NameMismatchPanel.vue";
 import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
-import EventSheetPanel from "@/components/analysis/EventSheetPanel.vue";
+const EventSheetPanel = defineAsyncComponent(() => import("@/components/analysis/EventSheetPanel.vue"));
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
