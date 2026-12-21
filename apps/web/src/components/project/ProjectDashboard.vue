@@ -6,6 +6,7 @@ import { batchTitle } from "@/lib/batches";
 import { ago, progressPct } from "@/lib/project/calendar";
 import { formatInstant } from "@/lib/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
+import ReminderStrip from "@/components/trips/ReminderStrip.vue";
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
@@ -135,6 +136,8 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
       button.link(@click="load") 重試
     p.muted(v-else-if="loading && !data") 載入中…
     template(v-else-if="data")
+      //- ============================================ collection reminders (due dates first)
+      ReminderStrip(:project-id="projectId" @open="emit('go', 'trips')")
       //- ============================================ what needs doing
       section.todo(aria-label="待辦")
         p.status-line(v-if="statusLine") {{ statusLine }}

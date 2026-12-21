@@ -53,13 +53,14 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
+type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "trips" | "batches" | "users" | "settings" | null;
 
 // Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
 const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
 const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
 const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
 const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
+const TripsPanel = defineAsyncComponent(() => import("@/components/trips/TripsPanel.vue"));
 const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
 const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
 const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
@@ -651,6 +652,7 @@ const PAGE_TITLE: Record<PageKey, string> = {
   events: "標記事件",
   upload: "匯入",
   inbox: "收件匣",
+  trips: "回收管理",
   batches: "批次整理",
   search: "搜尋全專案",
   stats: "統計",
@@ -1166,6 +1168,14 @@ function openDeployment(id: string) {
           @changed="afterChange"
           @review="openReview"
           @dismiss-review-error="reviewError = null"
+        )
+        TripsPanel(
+          v-if="panel === 'trips' && activeProject"
+          :key="activeProject.id"
+          :project-id="activeProject.id"
+          :project-name="activeProject.name"
+          :can-manage="isAdmin"
+          @close="panel = null"
         )
         BatchesPanel(
           v-if="panel === 'batches' && activeProject"
