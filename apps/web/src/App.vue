@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { buildPath, parsePath, type RouteState } from "@/lib/routes";
 import {
@@ -16,7 +16,6 @@ import {
   type Species,
 } from "@/api";
 import AccountPanel from "@/components/layout/AccountPanel.vue";
-import AppearancePanel from "@/components/layout/AppearancePanel.vue";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
@@ -62,6 +61,9 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
 type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
+
+// Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
+const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);
