@@ -31,8 +31,6 @@ import MediaTable from "@/components/tagging/MediaTable.vue";
 import MembersPanel from "@/components/project/MembersPanel.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
-import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
-import ToastHost from "@/components/shared/ToastHost.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 import SearchView from "@/components/analysis/SearchView.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
@@ -63,6 +61,8 @@ type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" |
 type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
 
 // Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
+const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
+const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
 const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);
