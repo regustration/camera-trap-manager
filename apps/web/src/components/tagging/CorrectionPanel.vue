@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, api, type CorrectionInput, type CorrectionRow, type MediaRow, type PreviewResult, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
+import DateTimeField from "@/components/shared/DateTimeField.vue";
 import FloatingPanel from "@/components/shared/FloatingPanel.vue";
 import { STATUS_LABEL, formatInstant, formatOffset, formatWall, issueDetails, parseIssues, wallFromInput } from "@/lib/format";
 
@@ -149,7 +150,7 @@ async function apply() {
       .fields
         label
           | 實際拍攝時間（{{ tz }}） 
-          input(v-model="trueInput" type="datetime-local" step="1")
+          DateTimeField(v-model="trueInput" seconds :label="'實際拍攝時間（' + tz + '）'")
         label
           | 套用範圍（相機記錄時間前後各幾天） 
           input(v-model.number="spanDays" type="number" min="1" step="1")

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import DateTimeField from "@/components/shared/DateTimeField.vue";
 import FormDialog from "@/components/shared/FormDialog.vue";
 import CardMenu, { type CardMenuItem } from "@/components/shared/CardMenu.vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
@@ -295,10 +296,10 @@ reset();
                 option(v-for="z in zones" :key="z" :value="z")
             label
               | 開始時間（該時區當地時間）&#32;
-              input(v-model="form.startLocal" type="datetime-local")
+              DateTimeField(v-model="form.startLocal" label="開始時間")
             label
               | 結束時間（該時區當地時間）&#32;
-              input(v-model="form.endLocal" type="datetime-local")
+              DateTimeField(v-model="form.endLocal" label="結束時間")
           .fields
             label.paste
               | 貼上座標（緯度, 經度）&#32;

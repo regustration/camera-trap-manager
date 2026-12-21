@@ -38,7 +38,7 @@ import ScopeBar from "@/components/layout/ScopeBar.vue";
 const BatchPicker = defineAsyncComponent(() => import("@/components/tagging/BatchPicker.vue"));
 const TaggingBar = defineAsyncComponent(() => import("@/components/tagging/TaggingBar.vue"));
 const StatsView = defineAsyncComponent(() => import("@/components/analysis/StatsView.vue"));
-import ReportView from "@/components/analysis/ReportView.vue";
+const ReportView = defineAsyncComponent(() => import("@/components/analysis/ReportView.vue"));
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
 const SpeciesPanel = defineAsyncComponent(() => import("@/components/species/SpeciesPanel.vue"));
 import TagPanel from "@/components/tagging/TagPanel.vue";

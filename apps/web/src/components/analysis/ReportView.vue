@@ -12,6 +12,8 @@ import ReportPreview from "./ReportPreview.vue";
 import ReportPublish from "./ReportPublish.vue";
 import { canDelete, day, period } from "./reportDisplay";
 import { formatBytes } from "@/lib/format";
+import DateField from "@/components/shared/DateField.vue";
+import type { DateFieldState } from "@/lib/dates";
 import StarRating from "@/components/shared/StarRating.vue";
 import { askConfirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
@@ -128,7 +130,12 @@ const stamp = new Intl.DateTimeFormat("zh-TW", {
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 const snapshotTime = computed(() => report.value?.snapshotAt ? stamp.format(new Date(report.value.snapshotAt)) : "未記錄");
-const invalidPeriod = computed(() => customPeriod.value && ((!form.from && !form.to) || (!!form.to && form.from > form.to)));
+const fromState = ref<DateFieldState>("empty");
+const toState = ref<DateFieldState>("empty");
+const fromDay = computed({ get: () => form.from || null, set: (v: string | null) => (form.from = v ?? "") });
+const toDay = computed({ get: () => form.to || null, set: (v: string | null) => (form.to = v ?? "") });
+const unfinishedDay = computed(() => customPeriod.value && [fromState.value, toState.value].some((s) => s === "partial" || s === "invalid"));
+const invalidPeriod = computed(() => customPeriod.value && (unfinishedDay.value || (!form.from && !form.to) || (!!form.to && form.from > form.to)));
 const summaryCounts = computed(() => [
   { label: "報告文字", n: body.value.trim() ? 1 : 0, unit: "篇" },
   { label: "圖表與統計表", n: report.value?.chartKeys.length, unit: "項" },
@@ -494,11 +501,11 @@ onMounted(async () => {
         .fields(v-if="customPeriod")
           label
             | 起始日
-            input(v-model="form.from" type="date")
+            DateField(v-model="fromDay" label="起始日" @state="fromState = $event")
           label
             | 結束日
-            input(v-model="form.to" type="date")
-        p.small.failure(v-if="invalidPeriod") {{ !form.from && !form.to ? "請至少選擇一個日期。" : "起始日不能晚於結束日。" }}
+            DateField(v-model="toDay" label="結束日" @state="toState = $event")
+        p.small.failure(v-if="invalidPeriod") {{ unfinishedDay ? "日期還沒填完，或這一天不存在。" : !form.from && !form.to ? "請至少選擇一個日期。" : "起始日不能晚於結束日。" }}
         label
           | 每物種精選數（優先選取評星最高的影像）
           input(v-model.number="form.perSpecies" required type="number" min="1" max="10")
