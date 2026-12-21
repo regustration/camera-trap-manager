@@ -19,8 +19,22 @@ export interface ScheduleItem {
   today: string;
   state: DueKind;
 }
+/** An outing with a station still waiting for its record. A group of its own: never added to the per-deployment numbers. */
+export interface TripReminder {
+  id: string;
+  plannedOn: string;
+  pending: number;
+  total: number;
+  state: DueKind;
+  /** The zone the day was counted in, and whether the unfinished stations are in more than one. */
+  timezone: string;
+  mixedZones: boolean;
+  today: string;
+  stations: string[];
+}
 export interface ProjectSchedule {
   leadDays: number;
+  trips: TripReminder[];
   items: ScheduleItem[];
   counts: { overdue: number; today: number; upcoming: number; unscheduled: number };
 }
@@ -127,6 +141,7 @@ export const tripsApi = {
   trips: (projectId: string, offset = 0, limit = 50) => request<Trip[]>(`/api/projects/${projectId}/trips?offset=${offset}&limit=${limit}`),
   createTrip: (projectId: string, body: { plannedOn: string; deploymentIds: string[]; note?: string }) =>
     request<Trip>(`/api/projects/${projectId}/trips`, json("POST", body)),
+  trip: (id: string) => request<Trip>(`/api/trips/${id}`),
   addTripVisits: (tripId: string, deploymentIds: string[]) => request<Trip>(`/api/trips/${tripId}/visits`, json("POST", { deploymentIds })),
   removeVisit: (visitId: string, version: number) => request<null>(`/api/visits/${visitId}?version=${version}`, { method: "DELETE" }),
   saveVisit: (visitId: string, body: VisitInput) => request<Visit>(`/api/visits/${visitId}`, json("PUT", body)),

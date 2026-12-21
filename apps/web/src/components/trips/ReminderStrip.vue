@@ -2,12 +2,12 @@
 // The dashboard's collection reminders: due and overdue first, then what is coming up and what was never scheduled.
 // Each number opens 回收管理. A failure to read the schedule never hides the rest of the dashboard.
 import { computed, ref, watch } from "vue";
-import { type ProjectSchedule, type ScheduleItem, api } from "@/api";
+import { type ProjectSchedule, type ScheduleItem, type TripReminder, api } from "@/api";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { shortDay } from "@/lib/trips";
 
 const props = defineProps<{ projectId: string }>();
-const emit = defineEmits<{ open: [] }>();
+const emit = defineEmits<{ open: [tripId?: string] }>();
 const data = ref<ProjectSchedule | null>(null);
 const failed = ref(false);
 
@@ -35,11 +35,32 @@ const groups = computed(() => {
     { key: "unscheduled", label: "運作中但未排程", tone: "muted" as const, list: pick("unscheduled") },
   ].filter((g) => g.list.length);
 });
+const TRIP_STATE: Record<string, string> = { overdue: "已過日期、還沒完成的出勤", today: "今天的出勤", upcoming: "即將到來的出勤", later: "之後的出勤" };
+const tripGroups = computed(() => {
+  const trips = data.value?.trips ?? [];
+  return ["overdue", "today", "upcoming", "later"]
+    .map((s) => ({ key: s, label: TRIP_STATE[s]!, list: trips.filter((t) => t.state === s) }))
+    .filter((g) => g.list.length);
+});
+const tripLine = (t: TripReminder) => `${shortDay(t.plannedOn)}　${t.pending} 站未完成${t.pending < t.total ? `（共 ${t.total} 站）` : ""}`;
 const name = (i: ScheduleItem) => i.cameraName + (i.locationName ? ` · ${i.locationName}` : "");
 </script>
 
 <template>
-  <section v-if="groups.length" class="reminders" aria-label="回收提醒">
+  <section v-if="groups.length || tripGroups.length" class="reminders" aria-label="回收提醒">
+    <!-- 出勤: outings already planned. A separate group from the deployments' own due dates below; the two are never summed. -->
+    <div v-for="g in tripGroups" :key="'trip-' + g.key" class="reminders__group" :aria-label="g.label">
+      <div class="reminders__head">
+        <StatusDot :tone="g.key === 'overdue' ? 'pending' : g.key === 'later' ? 'muted' : 'ok'">{{ g.list.length }} 趟{{ g.label }}</StatusDot>
+      </div>
+      <ul>
+        <li v-for="t in g.list.slice(0, 4)" :key="t.id">
+          <button type="button" class="reminders__trip" @click="emit('open', t.id)">{{ tripLine(t) }}</button>
+          <span v-if="t.mixedZones" class="muted small">　日期以 {{ t.timezone }} 為準</span>
+        </li>
+        <li v-if="g.list.length > 4" class="muted">…還有 {{ g.list.length - 4 }} 趟</li>
+      </ul>
+    </div>
     <div v-for="g in groups" :key="g.key" class="reminders__group">
       <button type="button" class="reminders__head" @click="emit('open')">
         <StatusDot :tone="g.tone">{{ g.list.length }} 個佈設{{ g.label }}</StatusDot>
@@ -81,6 +102,18 @@ ul {
   display: grid;
   gap: 2px;
   font-size: 0.9rem;
+}
+.reminders__trip {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+.small {
+  font-size: 0.8rem;
 }
 .reminders__note {
   margin: 0 0 12px;

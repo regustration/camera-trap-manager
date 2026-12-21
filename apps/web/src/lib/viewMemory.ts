@@ -3,6 +3,9 @@
 // restore takes the entry out, so a later normal visit starts fresh.
 const memory = new Map<string, unknown>();
 
+/** The outing the dashboard reminder was clicked for: 回收管理 opens on it. */
+export const TRIPS_OPEN = "trips.open";
+
 export const remember = (key: string, value: unknown) => void memory.set(key, value);
 
 export function restore<T>(key: string): T | undefined {

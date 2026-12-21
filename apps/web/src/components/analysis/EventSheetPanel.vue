@@ -33,6 +33,9 @@ const filter = computed<EventSheetFilter>(() => ({
 const dateOrder = computed(() => !!from.value && !!to.value && from.value > to.value);
 
 const summary = ref<EventSheetSummary | null>(null);
+// The summary on screen and the download are one pair: the project and the conditions the summary was worked out for.
+// The download sends exactly this snapshot, never whatever the boxes say a moment later.
+const snapshot = ref<{ projectId: string; filter: EventSheetFilter } | null>(null);
 const loading = ref(false);
 const failure = ref<string | null>(null);
 const downloading = ref(false);
@@ -52,22 +55,29 @@ const scopeText = computed(() =>
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let seq = 0;
+// A change of conditions (or of project) takes the old summary away at once: the request number moves on, so an answer
+// still on its way is ignored, the numbers go, and the button is off during the wait as well as during the query.
 watch(
-  filter,
-  (f) => {
+  [filter, () => props.projectId],
+  ([f, projectId]) => {
     clearTimeout(timer);
+    const mine = ++seq;
     note.value = null;
+    summary.value = null;
+    snapshot.value = null;
+    failure.value = null;
     if (dateOrder.value) {
-      summary.value = null;
+      loading.value = false;
       return;
     }
+    loading.value = true; // "waiting for the new numbers" starts now, not 300 ms later
+    const asked = { ...f };
     timer = setTimeout(async () => {
-      const mine = ++seq;
-      loading.value = true;
-      failure.value = null;
       try {
-        const s = await api.eventSheetSummary(props.projectId, f);
-        if (mine === seq) summary.value = s;
+        const s = await api.eventSheetSummary(projectId, asked);
+        if (mine !== seq) return;
+        summary.value = s;
+        snapshot.value = { projectId, filter: asked };
       } catch (e) {
         if (mine === seq) failure.value = (e as Error).message;
       } finally {
@@ -77,15 +87,20 @@ watch(
   },
   { immediate: true, deep: true },
 );
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  seq++;
+});
 
-const canDownload = computed(() => !!summary.value && summary.value.events > 0 && !loading.value && !dateOrder.value);
+const canDownload = computed(() => !!summary.value && !!snapshot.value && summary.value.events > 0 && !loading.value && !dateOrder.value && !downloading.value);
 
 async function download() {
   downloading.value = true;
   failure.value = null;
   try {
-    const { blob, filename } = await api.eventSheetCsv(props.projectId, filter.value);
+    const snap = snapshot.value;
+    if (!snap) return;
+    const { blob, filename } = await api.eventSheetCsv(snap.projectId, snap.filter);
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

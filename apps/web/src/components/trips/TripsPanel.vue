@@ -12,6 +12,8 @@ import StatusDot from "@/components/shared/StatusDot.vue";
 import { type DateFieldState, isoDate } from "@/lib/dates";
 import { askConfirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
+import { TRIPS_OPEN, restore } from "@/lib/viewMemory";
+import { todayIn } from "@ctm/core/schedule";
 import { CYCLE_OPTIONS, DUE_LABEL, IMPORT_LABEL, SCHEDULE_AFTER_OPTIONS, shortDay } from "@/lib/trips";
 import RecoveryList from "./RecoveryList.vue";
 import VisitForm from "./VisitForm.vue";
@@ -122,6 +124,21 @@ async function loadMoreTrips() {
     moreBusy.value = false;
   }
 }
+/** An outing asked for by a dashboard reminder: select it, fetching it when it is older than the pages read so far. */
+async function openRequested(list: Trip[]) {
+  const want = restore<string>(TRIPS_OPEN);
+  if (!want) return;
+  let t = list.find((x) => x.id === want);
+  if (!t) {
+    try {
+      t = await api.trip(want);
+      list.push(t);
+    } catch {
+      return; // gone: the first outing is selected as usual
+    }
+  }
+  tripId.value = want;
+}
 async function load(keepSelection = true) {
   error.value = null;
   try {
@@ -129,6 +146,7 @@ async function load(keepSelection = true) {
     schedule.value = s;
     void recoveryList.value?.reload();
     trips.value = t;
+    await openRequested(t);
     if (!keepSelection || !t.some((x) => x.id === tripId.value)) tripId.value = t[0]?.id ?? null;
     if (!trip.value?.visits.some((v) => v.id === visitId.value)) visitId.value = firstOpen(trip.value)?.id ?? trip.value?.visits[0]?.id ?? null;
   } catch (e) {
@@ -197,8 +215,14 @@ const planError = ref<string | null>(null);
 const planState = ref<DateFieldState>("empty");
 const addingTo = ref<string | null>(null); // a trip id: adding stations to it
 
+/** The outing's default day is today where the cameras are (their IANA zone), not today in UTC. */
+const planBasis = computed(() => {
+  const zones = [...new Set((schedule.value?.items ?? []).filter((i) => i.scheduleStatus === "ACTIVE").map((i) => i.timezone))];
+  const tz = zones[0] ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return { tz, mixed: zones.length > 1 };
+});
 function openPlan() {
-  plannedOn.value = isoDate(...(new Date().toISOString().slice(0, 10).split("-") as [string, string, string]));
+  plannedOn.value = isoDate(...(todayIn(planBasis.value.tz).split("-") as [string, string, string]));
   planState.value = "valid";
   picked.value = (schedule.value?.items ?? []).filter((i) => ["overdue", "today", "upcoming"].includes(i.state)).map((i) => i.id);
   planError.value = null;
@@ -419,6 +443,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
       <div v-if="!addingTo" class="trips__plan-date">
         <span class="trips__label">出勤日期</span>
         <DateField v-model="plannedOn" label="出勤日期" :invalid="!!planError && planState !== 'valid'" @state="planState = $event" />
+        <p class="muted small" role="note">預填日期是 {{ planBasis.tz }} 的今天{{ planBasis.mixed ? "；這個專案的佈設分屬不同時區，請確認日期" : "" }}，可以修改。</p>
       </div>
       <span class="trips__label">佈設（可多選）</span>
       <NCheckboxGroup v-model:value="picked">

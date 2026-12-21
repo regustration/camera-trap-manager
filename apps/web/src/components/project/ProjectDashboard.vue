@@ -6,12 +6,18 @@ import { batchTitle } from "@/lib/batches";
 import { ago, progressPct } from "@/lib/project/calendar";
 import { formatInstant } from "@/lib/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
+import { TRIPS_OPEN, remember } from "@/lib/viewMemory";
 import ReminderStrip from "@/components/trips/ReminderStrip.vue";
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
 /** Go to a page, optionally on a particular deployment, batch ("" = all of the deployment's batches) and files filter. */
 const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string, batchId?: string, filter?: string] }>();
+/** A reminder opens 回收管理 on its outing (the id is handed over in memory; the page takes it out once). */
+function openTrips(tripId?: string) {
+  if (tripId) remember(TRIPS_OPEN, tripId);
+  emit("go", "trips");
+}
 
 const data = ref<ProjectDashboard | null>(null);
 // Per-batch state (events still to tag, curation) is the reliable source for the batch to-dos; null = could not be read.
@@ -152,7 +158,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
     p.muted(v-else-if="loading && !data") 載入中…
     template(v-else-if="data")
       //- ============================================ collection reminders (due dates first)
-      ReminderStrip(:project-id="projectId" @open="emit('go', 'trips')")
+      ReminderStrip(:project-id="projectId" @open="openTrips")
       //- ============================================ what needs doing
       section.todo(aria-label="待辦")
         p.status-line(v-if="statusLine") {{ statusLine }}
