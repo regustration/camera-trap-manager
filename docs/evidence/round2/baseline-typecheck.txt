@@ -1,0 +1,17 @@
+$ pnpm -r --if-present typecheck
+packages/db typecheck$ tsc --noEmit
+packages/core typecheck$ tsc --noEmit
+packages/core typecheck: Done
+packages/report-view typecheck$ tsc --noEmit
+packages/db typecheck: Done
+packages/services typecheck$ tsc --noEmit
+packages/report-view typecheck: Done
+apps/web typecheck$ vue-tsc --noEmit
+apps/report-viewer typecheck$ tsc --noEmit
+apps/report-viewer typecheck: Done
+packages/services typecheck: Done
+apps/api typecheck$ tsc --noEmit
+apps/worker typecheck$ tsc --noEmit
+apps/worker typecheck: Done
+apps/api typecheck: Done
+apps/web typecheck: Done

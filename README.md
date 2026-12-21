@@ -218,7 +218,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 |---|---|
 | `/` | 所有專案（首頁） |
 | `/account`、`/settings`、`/projects`、`/users`、`/manage` | 帳號、外觀、專案管理、使用者管理、相機與布設（設定類頁面） |
-| `/p/<專案>/<頁面>` | 專案層級頁面：`dashboard` `inbox` `batches` `search` `stats` `map` `report` `species` `export` `members` |
+| `/p/<專案>/<頁面>` | 專案層級頁面：`dashboard` `inbox` `batches` `media`（媒體；舊網址 `search` 仍可開並轉到 `media`）`stats` `map` `report` `species` `export` `members` |
 | `/p/<專案>/d/<布設>/<頁面>` | 布設層級頁面：`files`（校時與檔案）、`events`（專注標記，從側欄「開始標記」進入）、`upload`（匯入） |
 
 布設層級頁面可帶查詢參數：`?batch=<批次 id>` 或 `all`（批次）、`&event=<事件 id>`（只有 `events`，打開哪個事件）、`&filter=…`（只有 `files`，列表篩選）。網址不合法或指到沒權限的專案時，退回首頁。
