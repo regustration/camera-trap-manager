@@ -1,26 +1,19 @@
-/* Only loaded by p7.html. Keep the existing palette and scope native controls
-   so their height and focus outlines don't leak into Naive's inputs. */
+/* Only the demo aliases the existing page colours to the new shared tokens. */
 :root {
-  --paper: #fffefa;
-  --wash: #eaf3eb;
+  --paper: var(--ui-paper);
+  --wash: var(--ui-wash);
+  --accent: var(--ui-accent);
+  --muted: var(--ui-muted);
   --land: #e5eee4;
-  --border: #dce2da;
+  --border: var(--ui-border);
   --shade: 0 3px 10px rgb(41 63 50 / .035);
-  background: #f5f6f1;
-  font: 15px/1.55 system-ui, "Microsoft JhengHei", sans-serif;
+  background: var(--ui-canvas);
+  font: 15px/1.55 var(--ui-font);
   scrollbar-gutter: auto;
 }
 :root[data-theme="dark"] {
-  --paper: #1a2520;
-  --wash: #233b31;
   --land: #21382e;
-  --border: #34463c;
-  --accent: #79d2ad;
-  --muted: #acbfb6;
-  background: #111915;
 }
-.n-input input { border: 0; outline: none; background: none; padding: 0; }
-.n-input textarea:focus { outline: none; }
 .n-date-picker, .n-input-number { width: 100%; }
 .field-wrap { width: min(1110px, 92%); margin: auto; }
 .spread, .brand, .tools, .inline-info, .toggle-box, h2, .batch-list h3, .chooser-tools, .chooser-tools label {
@@ -56,7 +49,7 @@ small { color: var(--muted); font-size: 13px; }
 .inline-info i { background: currentColor; width: 3px; height: 3px; margin: 0 4px; border-radius: 50%; }
 .kicker { color: var(--accent); font-size: 14px; font-weight: 600; letter-spacing: .08em; }
 .trip-layout { display: grid; grid-template-columns: 30% minmax(0,1fr); gap: 20px; align-items: start; padding-bottom: 32px; }
-.sheet { border: 1px solid var(--border); border-radius: 16px; background: var(--paper); box-shadow: var(--shade); min-width: 0; }
+.sheet { border: 1px solid var(--border); border-radius: var(--ui-card-radius); background: var(--paper); box-shadow: var(--shade); min-width: 0; }
 aside.sheet { padding: 22px 20px 15px; }
 .progress-caption { margin: 18px 0 8px; font-size: 13px; color: var(--muted); }
 .progress-caption b { color: var(--accent); font-size: 14px; }
@@ -82,7 +75,7 @@ nav { margin: 17px -6px 0; display: grid; gap: 6px; }
 .log form { display: grid; gap: 17px; padding-top: 18px; }
 .fields { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr); gap: 12px 22px; }
 .log .n-radio-group.n-radio-group--button-group {
-  display: flex; width: 100%; height: 40px; padding: 3px; gap: 3px;
+  display: flex; width: 100%; height: var(--ui-control-h); padding: 3px; gap: 3px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
 }
 .log .n-radio-group .n-radio-group__splitor { display: none; }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watchEffect } from "vue";
-import { darkTheme, dateZhTW, NButton, NConfigProvider, NMessageProvider, zhTW, type GlobalThemeOverrides } from "naive-ui";
+import { onMounted, onUnmounted, ref, watchEffect } from "vue";
+import { NButton, NMessageProvider } from "naive-ui";
+import UiProvider from "@/components/shared/UiProvider.vue";
 import FieldTrip from "./FieldTrip.vue";
 import BatchPicker from "./BatchPicker.vue";
 import Glyph from "./Glyph.vue";
@@ -15,30 +16,6 @@ const failed = ref(false);
 const work = ref<Batch>();
 const samples = ref(batches.map(b => ({ ...b })));
 const feedback = ref("");
-const theme = computed<GlobalThemeOverrides>(() => {
-  const deep = dark.value;
-  const primary = deep ? "#79d2ad" : "#21694e";
-  const hover = deep ? "#9be6c7" : "#308060";
-  return {
-    common: {
-      fontFamily: 'system-ui, "Microsoft JhengHei", sans-serif',
-      primaryColor: primary, primaryColorHover: hover, primaryColorPressed: deep ? "#54bb90" : "#18513c",
-      primaryColorSuppl: hover, successColor: primary, warningColor: deep ? "#edbc6a" : "#985a08",
-      heightMedium: "40px", borderRadius: "8px", borderRadiusSmall: "6px",
-      cardColor: deep ? "#1a2520" : "#fffefb", modalColor: deep ? "#1a2520" : "#fffefb",
-      borderColor: deep ? "#3d4e46" : "#d9ded6",
-    },
-    Button: { fontWeight: "600" },
-    Progress: { fillColor: primary },
-    Radio: {
-      buttonColor: "transparent", buttonColorActive: "var(--accent)", buttonTextColorActive: "var(--accent-text)",
-      buttonTextColor: "var(--muted)", buttonBorderColor: "transparent", buttonBorderColorActive: "transparent",
-      buttonBorderRadius: "6px", buttonHeightMedium: "32px", buttonBoxShadowHover: "none",
-    },
-    Card: { borderRadius: "16px" },
-    Form: { labelFontWeight: "600" },
-  };
-});
 watchEffect(() => { document.documentElement.dataset.theme = dark.value ? "dark" : "light"; });
 async function fullscreen() {
   failed.value = false;
@@ -76,8 +53,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <NConfigProvider :locale="zhTW" :date-locale="dateZhTW" :theme="dark ? darkTheme : null"
-    :theme-overrides="theme" preflight-style-disabled>
+  <UiProvider :dark="dark">
     <NMessageProvider>
       <header class="topbar">
         <div class="field-wrap spread">
@@ -118,5 +94,5 @@ onUnmounted(() => {
       </main>
       <BatchPicker v-model:show="picker" :items="samples" @select="choose"/>
     </NMessageProvider>
-  </NConfigProvider>
+  </UiProvider>
 </template>

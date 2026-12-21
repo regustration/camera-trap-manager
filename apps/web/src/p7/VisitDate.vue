@@ -93,8 +93,8 @@ function paste(e: ClipboardEvent) {
 <style scoped>
 .visit-date {
   display: flex; align-items: center; gap: 3px; width: 100%; padding: 3px 6px 3px 10px;
-  height: 40px; font-size: 15px; color: var(--text); background: var(--paper);
-  border: 1px solid var(--border); border-radius: 9px;
+  height: var(--ui-control-h); font-size: 15px; color: var(--text); background: var(--ui-paper);
+  border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .visit-date:hover, .visit-date:focus-within { border-color: var(--accent); }
 .visit-date[aria-invalid="true"] { border-color: var(--danger); }
