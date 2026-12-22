@@ -361,6 +361,8 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 
 新環境：`pnpm install` → `docker compose up -d` → `pnpm db:migrate` → `pnpm db:generate`（見下）。
 
+目前尚未對外部署，2026-12-22 已將原本五筆 migration 整併為 `20261222120000_init`。全新資料庫直接套用此初始 migration；本機既有開發及測試庫已完成結構核對與 migration 歷程整併。若需還原整併前的備份，請先使用備份對應的 Git 版本補齊舊 migration，確認結構與目前 schema 一致後再調整 migration 基準，避免重設有資料的資料庫。
+
 ## 資料庫備份
 
 `pnpm db:backup` 備份、`pnpm db:backup:verify` 做還原演練、`pnpm db:restore` 還原。資料庫整份備份（縮圖內容預設不含，可重建）；影片不整批備份，只備份人工標記的關鍵影片（事件上按 K，稀有物種會提示），用 `pnpm cli backup-videos <資料夾>` 複製。**目前還沒有排程**。細節見 [docs/backup.md](docs/backup.md)。

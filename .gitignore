@@ -9,3 +9,5 @@ dist/
 .p0-thumb.jpg
 .storage/
 backups/
+/tmp/
+/.claude/launch.json

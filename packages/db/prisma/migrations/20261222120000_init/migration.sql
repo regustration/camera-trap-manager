@@ -1,4 +1,3 @@
--- Baseline: all earlier migrations were squashed into this one on 2026-12-21 (nothing was deployed elsewhere).
 -- CreateSchema
 CREATE SCHEMA IF NOT EXISTS "public";
 
@@ -30,7 +29,19 @@ CREATE TYPE "JobType" AS ENUM ('PROBE', 'THUMBNAIL', 'PROXY', 'OCR_OVERLAY');
 CREATE TYPE "JobStatus" AS ENUM ('QUEUED', 'RUNNING', 'DONE', 'FAILED');
 
 -- CreateEnum
+CREATE TYPE "ScheduleStatus" AS ENUM ('ACTIVE', 'PAUSED', 'ENDED');
+
+-- CreateEnum
+CREATE TYPE "VisitStatus" AS ENUM ('PENDING', 'DONE');
+
+-- CreateEnum
+CREATE TYPE "VisitResult" AS ENUM ('COLLECTED', 'NO_DATA', 'NOT_REACHED');
+
+-- CreateEnum
 CREATE TYPE "InboxFileState" AS ENUM ('SEEN', 'READY', 'RUNNING', 'IMPORTED', 'DUPLICATE', 'FAILED', 'IGNORED');
+
+-- CreateEnum
+CREATE TYPE "UploadItemState" AS ENUM ('PENDING', 'IMPORTED', 'DUPLICATE', 'FAILED');
 
 -- CreateTable
 CREATE TABLE "User" (
@@ -64,6 +75,7 @@ CREATE TABLE "Project" (
     "name" TEXT NOT NULL,
     "description" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "reminderLeadDays" INTEGER NOT NULL DEFAULT 7,
 
     CONSTRAINT "Project_pkey" PRIMARY KEY ("id")
 );
@@ -109,8 +121,86 @@ CREATE TABLE "Deployment" (
     "deploymentStart" TIMESTAMP(3),
     "deploymentEnd" TIMESTAMP(3),
     "note" TEXT,
+    "retrievalMonths" INTEGER,
+    "nextRetrievalOn" DATE,
+    "lastVisitOn" DATE,
+    "scheduleStatus" "ScheduleStatus" NOT NULL DEFAULT 'ACTIVE',
+    "scheduleVersion" INTEGER NOT NULL DEFAULT 0,
 
     CONSTRAINT "Deployment_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "FieldTrip" (
+    "id" UUID NOT NULL,
+    "projectId" UUID NOT NULL,
+    "plannedOn" DATE NOT NULL,
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdById" UUID,
+
+    CONSTRAINT "FieldTrip_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "FieldVisit" (
+    "id" UUID NOT NULL,
+    "tripId" UUID NOT NULL,
+    "projectId" UUID NOT NULL,
+    "deploymentId" UUID NOT NULL,
+    "status" "VisitStatus" NOT NULL DEFAULT 'PENDING',
+    "dueOn" DATE,
+    "actualOn" DATE,
+    "result" "VisitResult",
+    "sdSwapped" BOOLEAN NOT NULL DEFAULT false,
+    "batterySwapped" BOOLEAN NOT NULL DEFAULT false,
+    "issues" TEXT[],
+    "batteryPercent" INTEGER,
+    "clockOffsetSec" INTEGER,
+    "scheduleAfter" "ScheduleStatus",
+    "nextRetrievalOn" DATE,
+    "scheduleApplied" BOOLEAN NOT NULL DEFAULT false,
+    "scheduleDecisionId" UUID,
+    "beforeScheduleOn" DATE,
+    "beforeScheduleStatus" "ScheduleStatus",
+    "beforeScheduleMonths" INTEGER,
+    "notes" TEXT,
+    "version" INTEGER NOT NULL DEFAULT 0,
+    "savedAt" TIMESTAMP(3),
+    "savedById" UUID,
+    "importBatchId" UUID,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "FieldVisit_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "VisitPhoto" (
+    "id" UUID NOT NULL,
+    "visitId" UUID NOT NULL,
+    "storageKey" TEXT NOT NULL,
+    "filename" TEXT NOT NULL,
+    "mime" TEXT NOT NULL,
+    "sizeBytes" INTEGER NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "VisitPhoto_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ScheduleChange" (
+    "id" UUID NOT NULL,
+    "deploymentId" UUID NOT NULL,
+    "projectId" UUID NOT NULL,
+    "fromOn" DATE,
+    "toOn" DATE,
+    "reason" TEXT NOT NULL,
+    "note" TEXT,
+    "visitId" UUID,
+    "userId" UUID,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ScheduleChange_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -131,12 +221,32 @@ CREATE TABLE "ImportBatch" (
     "name" TEXT,
     "retrievedOn" DATE,
     "curation" "Curation" NOT NULL DEFAULT 'IN_PROGRESS',
+    "completenessConfirmedAt" TIMESTAMP(3),
+    "uploadManifestLocked" BOOLEAN NOT NULL DEFAULT false,
     "completedAt" TIMESTAMP(3),
     "completedById" UUID,
     "archivedAt" TIMESTAMP(3),
     "archivedById" UUID,
 
     CONSTRAINT "ImportBatch_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "UploadItem" (
+    "id" UUID NOT NULL,
+    "batchId" UUID NOT NULL,
+    "key" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "sizeBytes" BIGINT,
+    "lastModified" BIGINT,
+    "state" "UploadItemState" NOT NULL DEFAULT 'PENDING',
+    "mediaId" UUID,
+    "error" TEXT,
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "UploadItem_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -454,10 +564,37 @@ CREATE INDEX "Deployment_projectId_idx" ON "Deployment"("projectId");
 CREATE INDEX "Deployment_cameraId_idx" ON "Deployment"("cameraId");
 
 -- CreateIndex
+CREATE INDEX "FieldTrip_projectId_plannedOn_idx" ON "FieldTrip"("projectId", "plannedOn");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "FieldVisit_importBatchId_key" ON "FieldVisit"("importBatchId");
+
+-- CreateIndex
+CREATE INDEX "FieldVisit_projectId_status_idx" ON "FieldVisit"("projectId", "status");
+
+-- CreateIndex
+CREATE INDEX "FieldVisit_deploymentId_actualOn_idx" ON "FieldVisit"("deploymentId", "actualOn");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "FieldVisit_tripId_deploymentId_key" ON "FieldVisit"("tripId", "deploymentId");
+
+-- CreateIndex
+CREATE INDEX "VisitPhoto_visitId_idx" ON "VisitPhoto"("visitId");
+
+-- CreateIndex
+CREATE INDEX "ScheduleChange_deploymentId_createdAt_idx" ON "ScheduleChange"("deploymentId", "createdAt");
+
+-- CreateIndex
 CREATE INDEX "ImportBatch_projectId_status_idx" ON "ImportBatch"("projectId", "status");
 
 -- CreateIndex
 CREATE INDEX "ImportBatch_status_heartbeatAt_idx" ON "ImportBatch"("status", "heartbeatAt");
+
+-- CreateIndex
+CREATE INDEX "UploadItem_batchId_state_idx" ON "UploadItem"("batchId", "state");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "UploadItem_batchId_key_key" ON "UploadItem"("batchId", "key");
 
 -- CreateIndex
 CREATE INDEX "InboxFile_batchId_state_idx" ON "InboxFile"("batchId", "state");
@@ -547,6 +684,33 @@ ALTER TABLE "Deployment" ADD CONSTRAINT "Deployment_projectId_fkey" FOREIGN KEY 
 ALTER TABLE "Deployment" ADD CONSTRAINT "Deployment_cameraId_fkey" FOREIGN KEY ("cameraId") REFERENCES "Camera"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "FieldTrip" ADD CONSTRAINT "FieldTrip_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldTrip" ADD CONSTRAINT "FieldTrip_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldVisit" ADD CONSTRAINT "FieldVisit_tripId_fkey" FOREIGN KEY ("tripId") REFERENCES "FieldTrip"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldVisit" ADD CONSTRAINT "FieldVisit_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldVisit" ADD CONSTRAINT "FieldVisit_deploymentId_fkey" FOREIGN KEY ("deploymentId") REFERENCES "Deployment"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldVisit" ADD CONSTRAINT "FieldVisit_savedById_fkey" FOREIGN KEY ("savedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FieldVisit" ADD CONSTRAINT "FieldVisit_importBatchId_fkey" FOREIGN KEY ("importBatchId") REFERENCES "ImportBatch"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "VisitPhoto" ADD CONSTRAINT "VisitPhoto_visitId_fkey" FOREIGN KEY ("visitId") REFERENCES "FieldVisit"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ScheduleChange" ADD CONSTRAINT "ScheduleChange_deploymentId_fkey" FOREIGN KEY ("deploymentId") REFERENCES "Deployment"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "ImportBatch" ADD CONSTRAINT "ImportBatch_deploymentId_fkey" FOREIGN KEY ("deploymentId") REFERENCES "Deployment"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -557,6 +721,9 @@ ALTER TABLE "ImportBatch" ADD CONSTRAINT "ImportBatch_assignedById_fkey" FOREIGN
 
 -- AddForeignKey
 ALTER TABLE "ImportBatch" ADD CONSTRAINT "ImportBatch_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UploadItem" ADD CONSTRAINT "UploadItem_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "ImportBatch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "InboxFile" ADD CONSTRAINT "InboxFile_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "ImportBatch"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -632,7 +799,6 @@ ALTER TABLE "ReportItem" ADD CONSTRAINT "ReportItem_reportId_fkey" FOREIGN KEY (
 
 -- AddForeignKey
 ALTER TABLE "ReportItem" ADD CONSTRAINT "ReportItem_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
 
 -- Not expressible in schema.prisma: ratings are 1 to 3 stars.
 ALTER TABLE "Media" ADD CONSTRAINT "Media_rating_range" CHECK ("rating" IS NULL OR ("rating" BETWEEN 1 AND 3));
