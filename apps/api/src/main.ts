@@ -1,6 +1,6 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
-import { assertPublicModeSafe, importFeatures, isPublicMode, r2FromEnv } from "@ctm/services";
+import { assertPublicModeSafe, importFeatures, isPublicMode, r2FromEnv, reportStoreFromEnv } from "@ctm/services";
 import { resolve } from "node:path";
 import { buildApp } from "./app.ts";
 import { pcloudShareFromEnv } from "./services/report-share.ts";
@@ -23,6 +23,7 @@ const reports = isPublicMode()
   : {
       share: await pcloudShareFromEnv(),
       viewerUrl: process.env.REPORT_VIEWER_URL?.trim() || null,
+      store: reportStoreFromEnv(),
     };
 // The report website (docs/report-viewer-design.md): which pages may read /public/reports/* from a browser.
 const reportViewer = {

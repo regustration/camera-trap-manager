@@ -1,0 +1,1 @@
+ALTER TABLE "Report" ADD COLUMN "publicRemoteAt" TIMESTAMP(3);

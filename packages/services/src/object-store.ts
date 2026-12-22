@@ -9,7 +9,7 @@ import { createHash, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 export interface PresignInput {
-  method: "GET" | "PUT" | "HEAD";
+  method: "GET" | "PUT" | "HEAD" | "DELETE";
   /** Full object address without a query. */
   url: string;
   accessKeyId: string;
@@ -17,6 +17,8 @@ export interface PresignInput {
   region: string;
   date: Date;
   expiresSec: number;
+  /** Extra query parameters (listing). */
+  query?: Record<string, string>;
 }
 
 const enc = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -33,7 +35,9 @@ export function presignUrl(i: PresignInput): string {
     ["X-Amz-Date", stamp],
     ["X-Amz-Expires", String(i.expiresSec)],
     ["X-Amz-SignedHeaders", "host"],
+    ...Object.entries(i.query ?? {}),
   ]
+    .sort(([a], [b]) => (a! < b! ? -1 : 1)) // the signature needs them in this order
     .map(([k, v]) => `${enc(k!)}=${enc(v!)}`)
     .join("&");
   const request = [i.method, url.pathname, query, `host:${url.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");

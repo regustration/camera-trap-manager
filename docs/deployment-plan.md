@@ -1,5 +1,15 @@
 # 部署規劃：雲端控制面 + R2 資料面（先期規劃，未實作）
 
+**2026-12-22 方向變更（取代下文的上雲部分）：** 外部讀者只需要看報告，所以**不租雲端主機**，資料庫、API、worker 都留在本機。發佈報告時把內容與縮圖複製到第二個私有 R2 bucket（`ctm-reports`），由 Cloudflare Worker（`apps/report-api`）依 token 提供給報告網站。下文的 S3 上雲、Tailscale、雲端資料庫不再做。
+
+設定步驟：
+1. 建私有 bucket `ctm-reports`，建一組只限它的「Object Read & Write」token，填進 `.env` 的 `R2_REPORTS_*`（見 `.env.example`），重啟 API。
+2. 部署 Worker：在 `apps/report-api` 執行 `pnpm dlx wrangler login`、`pnpm dlx wrangler deploy`，記下 `workers.dev` 網址。
+3. 重新部署報告網站，`REPORT_API_BASE` 設為該網址（`apps/report-viewer/scripts/deploy.mjs`）。
+4. 之前已發佈的報告：`pnpm --filter @ctm/api cli upload-reports`。
+
+注意：刪除影片後，R2 上的縮圖要重新「發佈更新」才會拿掉。撤銷、換網址、刪除報告會先處理 R2，失敗就不算完成。
+
 **2026-12-22 更新：S1 的程式已完成，尚未用真實的 R2 帳號驗證（S0 仍待做）。** 與下文的差異：
 - 本機仍保留瀏覽版檔案，R2 是另一份複本；上傳不在轉檔作業裡做，由 worker 另一個迴圈處理（失敗下次再傳，既有檔案也由它補傳）。也可手動 `cli upload-proxies [--dry-run]`。
 - 只有 `proxyStoredAt` 有值的影片才 302 到 R2，其餘照舊由本機串流。

@@ -29,12 +29,15 @@ import { dayParam, dayStart, nextDay } from "./dates.ts";
 import { loadProjectStats } from "./routes-stats.ts";
 import { clearedPublication, registerReportViewerRoutes } from "./routes-report-viewer.ts";
 import type { ShareProvider } from "./services/report-share.ts";
+import type { ReportStore } from "@ctm/services";
 
 export interface ReportDeps {
   /** null = pCloud sharing is not configured (PCLOUD_ACCESS_TOKEN / PCLOUD_STORAGE_PATH). */
   share: ShareProvider | null;
   /** Where the static report viewer is hosted (REPORT_VIEWER_URL); null = not set, the report website has no address to show. */
   viewerUrl?: string | null;
+  /** The copy readers get while this machine is off (R2); null/absent = only this server answers them. */
+  store?: ReportStore | null;
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -395,6 +398,16 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     const links = report.items.filter((i) => i.pcloudLinkId !== null);
     if (links.length && !deps.share) return { ok: false, status: 503, message: "尚未設定 pCloud 分享，無法撤銷連結", revoked: 0 };
     let revoked = 0;
+    // The copy in R2 goes first: it is what readers see. Nothing is reported as taken back while it may still be there.
+    if (report.publicRemoteAt) {
+      if (!deps.store) return { ok: false, status: 503, message: "這份報告在 R2 上有副本，但目前沒有設定 R2（R2_REPORTS_*），無法移除", revoked };
+      try {
+        await deps.store.remove(report.publicToken!);
+      } catch (e) {
+        return { ok: false, status: 502, message: `R2 上的副本刪除失敗（${e instanceof Error ? e.message : String(e)}），可再試一次`, revoked };
+      }
+      await prisma.report.update({ where: { id: report.id }, data: { publicRemoteAt: null } });
+    }
     const failed: string[] = [];
     for (const i of links) {
       try {
@@ -469,5 +482,5 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return { count: items.length };
   });
 
-  registerReportViewerRoutes(app, prisma, { share: deps.share, viewerUrl: deps.viewerUrl }, { local, loadReport, speciesLabel, otherMediaIds, teardown });
+  registerReportViewerRoutes(app, prisma, { share: deps.share, viewerUrl: deps.viewerUrl, store: deps.store }, { local, loadReport, speciesLabel, otherMediaIds, teardown });
 }

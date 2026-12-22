@@ -75,6 +75,10 @@ export function registerProjectRoutes(app: FastifyInstance, prisma: PrismaClient
         .send({ error: "has_deployments", message: `專案底下還有 ${deployments} 個布設，請先刪除布設（有檔案的布設不能刪除）` });
     }
     const project = await prisma.project.findUniqueOrThrow({ where: { id: req.params.id } });
+    const online = await prisma.report.count({ where: { projectId: req.params.id, publicRemoteAt: { not: null } } });
+    if (online > 0) {
+      return reply.code(409).send({ error: "has_published_reports", message: `專案還有 ${online} 份已發佈的報告，請先刪除或取消發佈` });
+    }
     // Cameras, species, tags and memberships go with it (cascade); none can hold media without a deployment.
     await prisma.project.delete({ where: { id: req.params.id } });
     await audit(who.userId, "project.delete", req.params.id, { name: project.name });
