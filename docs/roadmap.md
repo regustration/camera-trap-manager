@@ -1,11 +1,11 @@
 # 計畫與進度
 
-最後更新：2026-12-22　·　版本庫：`app/`，主分支 `main`，P7 試作分支 `feature/p7-naive-only`（`origin` 在 GitHub，提交後需另行 `git push`）
+最後更新：2026-12-22　·　版本庫：`app/`，主分支 `main`，開發分支 `feature/p7-naive-only`（`origin` 在 GitHub，提交後需另行 `git push`）
 
 這份文件記錄**整個計畫**與**目前做到哪**。功能的使用方式看 [README](../README.md)；
 樣本影片的分析看 [sample-analysis.md](sample-analysis.md)；pCloud 的設定看 [pcloud-setup.md](pcloud-setup.md)。
 
-**2026-12-22 進度**　管理平台（P0–P12）已在開發分支實作，介面採 **Naive UI**、以 [P7 調整版](p7-preview.md) 為視覺標準。資料庫與程式都留在自己的電腦；瀏覽版影片可由 Cloudflare R2 播放，已發佈的報告由 Cloudflare Worker 提供給外部讀者，不租雲端主機。部分畫面仍待實機簽收（§10）。現有功能見 §4，流程見 [產品計畫](product-plan.md) 與 [架構與流程圖](architecture.html)。
+**2026-12-22 進度**　管理平台（P0–P12）已在開發分支實作，介面採 **Naive UI**、以 [P7 調整版](styling.md#p7) 為視覺標準。資料庫與程式都留在自己的電腦；瀏覽版影片可由 Cloudflare R2 播放，已發佈的報告由 Cloudflare Worker 提供給外部讀者，不租雲端主機。部分畫面仍待實機簽收（§10）。現有功能見 §4，流程見 [產品計畫](product-plan.md) 與 [架構與流程圖](architecture.html)。
 
 ---
 
@@ -181,13 +181,13 @@ scripts/          資料庫備份、驗證、還原（db-backup.ts）
 
 ## 8. 品質現況
 
-`feature/p7-naive-only` 分支 2026-12-22 的驗證：`pnpm typecheck` 通過，`pnpm test` 共 **930 項**全過。
+`feature/p7-naive-only` 分支 2026-12-22 的驗證：`pnpm typecheck` 通過，`pnpm test` 共 **924 項**全過。
 
 | 套件 | 項數 | 備註 |
 |---|---|---|
-| `apps/api` | 479 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
+| `apps/api` | 477 | Postgres 整合測試，另用 `ctm_test` 資料庫，每次清空 |
 | `packages/core` | 208 | 含要用專案上一層 `tmp/` 真實樣本的測試（缺樣本時略過） |
-| `apps/web` | 182 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔、網址路由） |
+| `apps/web` | 178 | 純邏輯（格式、鍵盤、播放、圖表刻度、搜尋選檔、網址路由） |
 | `packages/services` | 38 | 收件匣、匯入功能開關、匯入反壓、R2 簽章與報告副本 |
 | `apps/worker` | 12 | 含用真實樣本跑 tesseract 的一項 |
 | `packages/report-view` | 8 | 報告頁渲染、圖表提示 |

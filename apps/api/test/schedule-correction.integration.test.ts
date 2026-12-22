@@ -1,5 +1,4 @@
-// R2 (review 03 and 11): saving a record is not rescheduling; corrections recompute only a schedule they still own;
-// a deployment with history cannot be deleted. Each case builds its own data.
+// Corrections after a note or a manual reschedule, a stale schedule editor, and large manifests and trip lists. Each case builds its own data.
 import { LocalStorage } from "@ctm/core";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,7 +10,7 @@ import { connect, login, makeWorld, truncateAll } from "./helpers.ts";
 process.env.NODE_ENV = "test";
 const { prisma, up } = await connect();
 
-describe.skipIf(!up)("schedule correction and deployment history", () => {
+describe.skipIf(!up)("later schedule corrections and large lists", () => {
   let root: string;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let w: Awaited<ReturnType<typeof makeWorld>>;

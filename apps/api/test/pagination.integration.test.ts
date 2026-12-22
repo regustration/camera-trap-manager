@@ -10,7 +10,7 @@ import { connect, login, makeWorld, plainMedia, truncateAll } from "./helpers.ts
 process.env.NODE_ENV = "test";
 const { prisma, up } = await connect();
 
-// R4 / review item 13: the 51st trip, the 31st candidate batch and the 201st file of an event are reachable, and nothing
+// The 51st trip, the 31st candidate batch and the 201st file of an event are reachable, and nothing
 // is dropped or repeated at a page edge.
 describe.skipIf(!up)("history, candidates and event files are paged on the server", () => {
   let root: string;

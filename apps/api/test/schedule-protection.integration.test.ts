@@ -1,4 +1,4 @@
-// R2 (review 03 and 11): saving a record is not rescheduling; corrections recompute only a schedule they still own;
+// Saving a record is not rescheduling; corrections recompute only a schedule they still own;
 // a deployment with history cannot be deleted. Each case builds its own data.
 import { LocalStorage, suggestNext } from "@ctm/core";
 import { mkdtemp, rm } from "node:fs/promises";

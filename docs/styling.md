@@ -4,27 +4,27 @@
 
 ## P7 視覺標準
 
-2026-12-21 起，`apps/web` 的新畫面與改版區域統一採用 **Naive UI**。對照 [巡檢表單與標記批次選單](p7-preview.md)，以 `e2f223e` 的調整版為準。導入進度見 [roadmap §10](roadmap.md#ui-rollout)。下列規則為正式導入的目標，後半部保留舊畫面的維護方式。
+2026-12-21 起，`apps/web` 的新畫面與改版區域統一採用 **Naive UI**。視覺以 `e2f223e` 的調整版為準（當時的試作頁已移除，需要時從 git 歷史取回）。導入進度見 [roadmap §10](roadmap.md#ui-rollout)。下列規則為正式導入的目標，後半部保留舊畫面的維護方式。
 
 ### 主題與版面
 
-- [正式入口](../apps/web/src/main.ts) 和 [試作入口](../apps/web/src/p7/Preview.vue) 各掛載一次 [UiProvider](../apps/web/src/components/shared/UiProvider.vue)。內部的 `NConfigProvider` 使用 `abstract`、`preflight-style-disabled`、`zhTW` 和 `dateZhTW`。正式入口由 [theme.ts](../apps/web/src/lib/theme.ts) 的 `isDark` 提供即時結果。試作切換只影響當頁，不修改管理端偏好。
+- [正式入口](../apps/web/src/main.ts) 掛載一次 [UiProvider](../apps/web/src/components/shared/UiProvider.vue)。內部的 `NConfigProvider` 使用 `abstract`、`preflight-style-disabled`、`zhTW` 和 `dateZhTW`。正式入口由 [theme.ts](../apps/web/src/lib/theme.ts) 的 `isDark` 提供即時結果。
 - 主題值統一在 [uiTheme.ts](../apps/web/src/lib/uiTheme.ts) 定義。淺色以暖灰底、米白卡片與森林綠為主，深色用深綠灰底與亮綠。一般按鈕主色為淺色模式 `#21694e`、深色模式 `#79d2ad`。自訂控制項和彈層從根元素繼承 `--ui-primary`、`--ui-accent`、`--ui-muted`、`--ui-canvas`、`--ui-paper`、`--ui-wash`、`--ui-border` 和 `--ui-font`。
 - 標準單行欄位與主要按鈕高 40px（`--ui-control-h`），一般圓角 8px（`--ui-radius`）、卡片 16px（`--ui-card-radius`）。標籤置上，字重 600。表單在可用寬度不足時改成單欄，操作列換行。密集的播放器控制列可保留專用尺寸。
-- 由主題管理共通外觀。重複的特殊互動放在共用元件內，單一畫面只處理排版。避免直接載入整份試作 CSS 或在各頁重複覆寫 `.n-*`。試作的範例資料、裝飾橫幅與頂部導覽僅用於展示。
+- 由主題管理共通外觀。重複的特殊互動放在共用元件內，單一畫面只處理排版。避免在各頁重複覆寫 `.n-*`。
 
 ### 四個共用設計
 
 | 用途 | 基準與做法 | 參考 |
 |---|---|---|
-| 狀態 | 無底框，7px 圓點與文字間隔 6px。「待登記」用琥珀色，「已暫存」用綠色。始終保留狀態名稱 | [FieldTrip.vue](../apps/web/src/p7/FieldTrip.vue) 的 `visit-status` |
+| 狀態 | 無底框，7px 圓點與文字間隔 6px。「待登記」用琥珀色，「已暫存」用綠色。始終保留狀態名稱 | [StatusDot.vue](../apps/web/src/components/shared/StatusDot.vue) |
 | 日期 | 同一外框內以斜線分隔年、月、日，聚焦時只強調該段。原生數字輸入搭配 `NPopover` 及 `NDatePicker`。左右移動、上下調整，可貼上完整日期。純日期傳遞 `YYYY-MM-DD`，無效值不可儲存 | [DateField.vue](../apps/web/src/components/shared/DateField.vue) |
 | 圖文按鈕 | `NButton` 內以 `inline-flex`、`align-items: center` 將圖示與文字置中，間隔 6px。純圖示按鈕需有可讀名稱 | 「調整佈設」的 `icon-label` |
-| 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，40px 外框內留 3px，選中項高 32px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | 「回收結果」及 [Radio 主題](../apps/web/src/p7/Preview.vue) |
+| 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，40px 外框內留 3px，選中項高 32px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | [SegmentedChoice.vue](../apps/web/src/components/shared/SegmentedChoice.vue) |
 
 ### 對話框與選單
 
-沿用 `askConfirm` 與 `toast` 的呼叫方式，逐步替換內部呈現。確認、取消及焦點行為見下方既有規則。參照 [BatchPicker.vue](../apps/web/src/p7/BatchPicker.vue) 的搜尋、分組和鍵盤選取。對話框內的日曆與選單要掛載在可互動的範圍，全螢幕時放在全螢幕元素內。輸入或選單開啟時暫停標記快捷鍵。Esc 一次關閉一層，焦點回到觸發控制項。
+沿用 `askConfirm` 與 `toast` 的呼叫方式，逐步替換內部呈現。確認、取消及焦點行為見下方既有規則。參照 [BatchPicker.vue](../apps/web/src/components/tagging/BatchPicker.vue) 的搜尋、分組和鍵盤選取。對話框內的日曆與選單要掛載在可互動的範圍，全螢幕時放在全螢幕元素內。輸入或選單開啟時暫停標記快捷鍵。Esc 一次關閉一層，焦點回到觸發控制項。
 
 <a id="ui-checks"></a>
 
