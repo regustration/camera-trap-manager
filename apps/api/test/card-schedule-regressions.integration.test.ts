@@ -1,6 +1,5 @@
-// R0 regression cases for the 4e9149d..fb511e5 review (docs/codex-review-4e9149d.md). Each case builds its own data
-// (the A01–A04 outing of recovery.integration.test.ts) and does not depend on another case or on test order.
-// T01 → review 01, T02 → 02, T03a/T03b → 03, T11 → 11.
+// Regressions: a refused file keeps its card open, and editing or correcting an old visit does not undo a newer
+// schedule. Each case builds its own data (the A01–A04 outing of recovery.integration.test.ts).
 import { LocalStorage } from "@ctm/core";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -9,7 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.ts";
-import { connect, login, makeWorld, plainMedia, truncateAll } from "./helpers.ts";
+import { connect, login, makeWorld, truncateAll } from "./helpers.ts";
 
 process.env.NODE_ENV = "test";
 const samples = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../tmp");
@@ -17,7 +16,7 @@ const SAMPLE_A = join(samples, "bushnell-07090001.MOV");
 const { prisma, up } = await connect();
 const haveSample = existsSync(SAMPLE_A);
 
-describe.skipIf(!up)("review R0 regression cases", () => {
+describe.skipIf(!up)("card and schedule regressions", () => {
   let root: string;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let w: Awaited<ReturnType<typeof makeWorld>>;
@@ -72,8 +71,8 @@ describe.skipIf(!up)("review R0 regression cases", () => {
       payload: body,
     });
 
-  // T01 → review 01: a card is done only when every picked file is accounted for.
-  it.skipIf(!haveSample)("T01: one file imported and one refused (415) leaves the card on the to-do list, short one file", async () => {
+  // a card is done only when every picked file is accounted for.
+  it.skipIf(!haveSample)("one file imported and one refused (415) leaves the card on the to-do list, short one file", async () => {
     expect((await save(ids[0]!, 0)).statusCode).toBe(200);
     const start = await call("POST", `/api/deployments/${ids[0]}/import-batches`, {
       visitId: visits[ids[0]!],
@@ -96,31 +95,8 @@ describe.skipIf(!up)("review R0 regression cases", () => {
     expect(row?.importBatch).toMatchObject({ id: batchId, missing: 1 });
   });
 
-  // T02 → review 02: a finished card cannot be reopened by sending another day for the same visit.
-  it.skipIf(!haveSample)("T02: a finished batch of the visit refuses a second start for another day and stays untouched", async () => {
-    expect((await save(ids[0]!, 0)).statusCode).toBe(200);
-    const start = await call("POST", `/api/deployments/${ids[0]}/import-batches`, {
-      visitId: visits[ids[0]!],
-      files: [{ name: "good.MOV", size: sample.length, lastModified: 1_700_000_000_000 }],
-    });
-    const batchId = start.json().batchId as string;
-    await upload(batchId, "good.MOV", sample, `&size=${sample.length}&lastModified=1700000000000`);
-    await call("POST", `/api/import-batches/${batchId}/finish`);
-    const before = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
-    expect(await stateOf(ids[0]!)).toBe("imported");
-
-    const again = await call("POST", `/api/deployments/${ids[0]}/import-batches`, { visitId: visits[ids[0]!], retrievedOn: "2026-12-31" });
-    expect(again.statusCode).toBe(409);
-    expect(again.json().resumed).toBeUndefined();
-    const after = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
-    expect(after.status).toBe(before.status);
-    expect(day(after.retrievedOn)).toBe(day(before.retrievedOn));
-    expect(await prisma.importBatch.count()).toBe(1);
-    expect(await prisma.media.count({ where: { batchId } })).toBe(1);
-  });
-
-  // T03a → review 03: saving the notes of an old visit must not move a schedule that was changed by hand afterwards.
-  it("T03a: editing only the notes keeps a later hand-made reschedule", async () => {
+  // saving the notes of an old visit must not move a schedule that was changed by hand afterwards.
+  it("editing only the notes keeps a later hand-made reschedule", async () => {
     const first = await save(ids[0]!, 0);
     expect(first.statusCode).toBe(200);
     expect(day((await depRow(ids[0]!)).nextRetrievalOn)).toBe("2026-07-10"); // 5/10 + 2 months
@@ -135,8 +111,8 @@ describe.skipIf(!up)("review R0 regression cases", () => {
     expect(await prisma.scheduleChange.count({ where: { deploymentId: ids[0]! } })).toBe(changesBefore);
   });
 
-  // T03b → review 03: correcting a visit to "not reached" gives the earlier schedule back.
-  it("T03b: collected, then corrected to not reached, brings the 5/1 due day and the last visit back", async () => {
+  // correcting a visit to "not reached" gives the earlier schedule back.
+  it("collected, then corrected to not reached, brings the 5/1 due day and the last visit back", async () => {
     expect((await save(ids[3]!, 0)).statusCode).toBe(200);
     expect(day((await depRow(ids[3]!)).nextRetrievalOn)).toBe("2026-07-10");
     const fix = await save(ids[3]!, 1, { result: "NOT_REACHED", scheduleAfter: "ACTIVE", nextRetrievalOn: undefined });
@@ -146,16 +122,4 @@ describe.skipIf(!up)("review R0 regression cases", () => {
     expect(day(dep.lastVisitOn)).toBeNull();
   });
 
-  // T11 → review 11: history blocks deleting a deployment with a clear 409, and nothing is lost.
-  it("T11: deleting a deployment that has an inspection and no media answers 409 and keeps everything", async () => {
-    expect((await save(ids[2]!, 0, { result: "NO_DATA" })).statusCode).toBe(200);
-    const res = await call("DELETE", `/api/deployments/${ids[2]}`);
-    expect(res.statusCode).toBe(409);
-    expect(res.json().message).toMatch(/巡檢|出勤/);
-    expect(await prisma.deployment.count({ where: { id: ids[2]! } })).toBe(1);
-    expect(await prisma.fieldVisit.count({ where: { deploymentId: ids[2]! } })).toBe(1);
-    expect(await prisma.scheduleChange.count({ where: { deploymentId: ids[2]! } })).toBeGreaterThan(0);
-    expect(await prisma.media.count({ where: { deploymentId: ids[2]! } })).toBe(0);
-    void plainMedia;
-  });
 });

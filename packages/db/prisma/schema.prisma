@@ -418,6 +418,8 @@ model Media {
   proxyWidth     Int?
   proxyHeight    Int?
   proxySizeBytes BigInt?
+  // when the browser version was confirmed in Cloudflare R2; null = not there (yet). The object key is proxyPath.
+  proxyStoredAt  DateTime?
 
   // set when the original was copied to the key-video backup folder and its sha256 re-checked there
   backedUpAt DateTime?
@@ -709,6 +711,8 @@ model Report {
   chartKeys    String[]     @default(["overview", "species", "monthly", "hourly", "speciesTable"])
   // Abundance index shown in the report: "RAI" (per 100 camera-days) or "OI" (per 1000 camera-hours).
   metric       String       @default("RAI")
+  /// Set while a copy of the published report is in R2 (report-store.ts): revoking has to delete it first.
+  publicRemoteAt      DateTime?
   // The report website (docs/report-viewer-design.md): custom markdown (null = made from bodyText), and what readers get.
   bodyMd            String?
   // Public address token (128 bits, base64url). Not derived from id. Null = not published on the report website.

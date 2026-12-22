@@ -1,6 +1,6 @@
 # 第二輪 Code Review 修正與驗收紀錄
 
-2026-12-22，`feature/p7-naive-only`。前次審核基準 `fb511e5`，接續的 HEAD 為 `d1b1ca3`。本輪在同一工作區修正 [第二輪審核的 15 項結果](codex-review-round2.md)，沿用 [R0–R7 計畫](claude-remediation-plan.md) 與 [P7 視覺規範](styling.md)。程式碼與增量遷移目前在工作樹中，尚未提交、合併或部署。
+2026-12-22，`feature/p7-naive-only`。前次審核基準 `fb511e5`，接續的 HEAD 為 `d1b1ca3`。本輪在同一工作區修正 第二輪審核的 15 項結果，沿用 R0–R7 計畫 與 [P7 視覺規範](styling.md)。程式碼與增量遷移目前在工作樹中，尚未提交、合併或部署。
 
 ## 驗收摘要
 
@@ -71,6 +71,6 @@
 
 在 `app/` 確認 `TEST_DATABASE_URL` 只指向已遷移且可清空的 `ctm_test`。再執行 `pnpm typecheck`、`pnpm test`、`pnpm check:css`、`pnpm db:validate` 及 `git diff --check`。回歸檔中的測試樣本位於專案上一層的 `tmp/`。
 
-隔離 UI 服務使用 `DATABASE_URL=postgresql://ctm:ctm@localhost:5432/ctm_codex_r2_ui`，先 `pnpm build` 再 `pnpm --filter @ctm/api exec node test/codex-r2-ui.ts`。僅允許指定 localhost QA 庫，程式會建立兩專案與隨機帳密、101 趟、兩批標記、真實影片及臨時獨立儲存區。服務為 `http://127.0.0.1:3128`。故障重現可寫入 `apps/api/test/codex-r2-ui.faults.json` 的 `path`、`delayMs`、`fail`，只針對指定 GET 路徑。結束時移除故障設定；建立 `apps/api/test/codex-r2-ui.stop` 後等服務退出並移除 stop 檔。測試資料和臨時原始儲存區均由 fixture 清理。
+當時用來手動驗收的隔離 UI 服務腳本已移除，需要時從 git 歷史取回 `apps/api/test/codex-r2-ui.ts`。
 
 合併前仍應確認原生全螢幕及中文輸入法、實際截圖下載、重新分組後返回原卡的所有篩選組合、匯出期間並行刪除及記憶體峰值，以及各角色各頁與深淺色全量抽查。現有證據以測試日誌、匿名 CSV、實機的介面狀態與數字為主，沒有保存整段操作錄影。

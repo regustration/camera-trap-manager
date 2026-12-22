@@ -173,7 +173,10 @@ function setRate(r: number) {
   rate.value = r;
   applyRate();
 }
-/** Save the frame on screen as a PNG (the video is same-origin, so the canvas stays readable). */
+/**
+ * Save the frame on screen as a PNG. The canvas stays readable because every <video> here asks for CORS
+ * (crossorigin="anonymous"): the 720p copy may be redirected to R2, whose bucket has to allow this origin.
+ */
 function saveSnapshot() {
   const v = videoEl.value;
   const m = current.value;
@@ -269,6 +272,7 @@ defineExpose({
             :key="`video-${src}`"
             ref="videoEl"
             :src="src"
+            crossorigin="anonymous"
             :muted="muted"
             :loop="clips.length === 1"
             :autoplay="!snapMode"
@@ -342,6 +346,7 @@ defineExpose({
       v-if="preloadSrc"
       :key="preloadSrc"
       :src="preloadSrc"
+      crossorigin="anonymous"
       preload="auto"
       muted
       aria-hidden="true"

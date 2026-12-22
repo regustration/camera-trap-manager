@@ -104,7 +104,7 @@
 <main>
   <header>
     <h1>Camera Trap Manager 架構與流程</h1>
-    <p>第 1–4 節說明程式分工、SD 卡匯入、部署與報告。第 3 節右半及第 4b 節的雲端播放仍在規劃中。<a href="#field-work">第 5 節的新工作流程</a>從安排野外出勤開始，示範如何追蹤每一台相機，直到輸出事件紀錄表。</p>
+    <p>第 1–4 節說明程式分工、SD 卡匯入、部署、報告與播放。資料庫和程式都在自己的電腦上，Cloudflare 只放瀏覽版影片和已發佈報告的副本。<a href="#field-work">第 5 節的新工作流程</a>從安排野外出勤開始，示範如何追蹤每一台相機，直到輸出事件紀錄表。</p>
   </header>
 
   <section>
@@ -147,14 +147,14 @@
           <text class="s" x="294" y="229">登入 · 專案角色檢查</text>
           <text class="s" x="294" y="247">媒體清單 · 時間校正</text>
           <text class="s" x="294" y="265">標記 · 搜尋 · 統計 · 匯出</text>
-          <text class="s" x="294" y="283">串流 · 縮圖（ETag）</text>
+          <text class="s" x="294" y="283">串流 · 縮圖 · 報告推到 R2</text>
           <text class="d" x="294" y="301">匯入路由依設定開關</text>
 
           <rect class="n-app" x="650" y="185" width="290" height="130" rx="6"/>
           <text class="t" x="664" y="208">apps/worker</text>
           <text class="s" x="664" y="229">縮圖 · 720p 瀏覽版（ffmpeg）</text>
           <text class="s" x="664" y="247">OCR 讀畫面燒錄的資訊條</text>
-          <text class="s" x="664" y="265">收件匣掃描與處理</text>
+          <text class="s" x="664" y="265">收件匣掃描 · 瀏覽版傳 R2</text>
           <text class="d" x="664" y="283">INBOX_DIR 有設才跑</text>
 
           <!-- P: drive zone -->
@@ -215,7 +215,7 @@
           <text class="lb" x="557" y="570">Drive 背景上傳</text>
         </svg>
       </div>
-      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；縮圖放在資料庫（約 60–100 KB 一張，備份預設不含），因為搜尋頁一次要 48 張，逐張從遠端讀會突然變慢；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 套件（<code>packages/pcloud</code>）只在「製作報告」發佈時用來建立與撤銷公開連結（見第 4 張圖），儲存與匯入不用它。</figcaption>
+      <figcaption>綠色是我們寫的程式，藍色是資料，黃色是放在 pCloud 的檔案。命令列 <code>pnpm cli</code>（建帳號、重算時間、備份）和 API、worker 共用同一組套件。<code>adopt</code> 在同一個磁碟上是改名，所以匯入不會多佔空間；Drive 的上傳是非同步的，本機看到檔案時雲端可能還沒收到；縮圖放在資料庫（約 60–100 KB 一張，備份預設不含），因為搜尋頁一次要 48 張，逐張從遠端讀會突然變慢；Drive 被強制結束再重啟後，未傳完的檔案會續傳（2026-11-30 實測 6 GiB，內容一致）。pCloud API 套件（<code>packages/pcloud</code>）只在「製作報告」發佈時用來建立與撤銷公開連結（見第 4 張圖），儲存與匯入不用它。有設定 R2 時，worker 與 API 另外把瀏覽版和已發佈的報告複製到 Cloudflare，見第 3 張圖。</figcaption>
     </figure>
   </section>
 
@@ -275,7 +275,7 @@
           <text class="step" x="656" y="284">⑤</text><text class="t" x="676" y="284">轉檔</text>
           <text class="s" x="656" y="306">縮圖</text>
           <text class="s" x="656" y="324">720p 瀏覽版</text>
-          <text class="s" x="656" y="342">OCR 資訊條</text>
+          <text class="s" x="656" y="342">OCR · 傳 R2</text>
           <text class="d" x="656" y="364">全部完成再整批</text>
           <text class="d" x="656" y="380">重查時間</text>
 
@@ -303,139 +303,91 @@
           <text class="d" x="4" y="524">程式從不刪除收件匣裡的檔案。指派之後才放進來的檔案會成為新的批次。</text>
         </svg>
       </div>
-      <figcaption>底部那一列是資料庫裡的批次狀態。①②③ 是收件匣流程；網頁上傳跳過 ②③，直接在上傳時選好布設。④ 搬進儲存區之前先在原地算雜湊並讀影片資訊，所以檔案的修改時間不會被改掉。⑤ 產生的縮圖與瀏覽版是 Media 變成「可用」的條件，OCR 失敗不會讓影片變成失敗。 規劃中（尚未實作）：⑤ 之後 worker 還會把瀏覽版上傳到 Cloudflare R2，上傳成功才記下 <code>proxyStoredAt</code>，見第 3、4 節。</figcaption>
+      <figcaption>底部那一列是資料庫裡的批次狀態。①②③ 是收件匣流程；網頁上傳跳過 ②③，直接在上傳時選好布設。④ 搬進儲存區之前先在原地算雜湊並讀影片資訊，所以檔案的修改時間不會被改掉。⑤ 產生的縮圖與瀏覽版是 Media 變成「可用」的條件，OCR 失敗不會讓影片變成失敗。 ⑤ 之後 worker 在另一個迴圈把瀏覽版上傳到 Cloudflare R2，確認大小一致才記下 <code>proxyStoredAt</code>；上傳失敗會重試，不影響影片變成「可用」。</figcaption>
     </figure>
   </section>
 
   <section>
-    <h2>3. 現在與之後的部署</h2>
-    <p class="claim">現在所有東西都在同一台電腦上。規劃中的做法是：API 與資料庫上雲、影片位元組由 Cloudflare R2 提供、原始檔留在 pCloud 並只有匯入機台碰得到，這樣雲端帳單不會隨觀看量上升。</p>
+    <h2>3. 部署：資料在自己的電腦，只有副本在雲端</h2>
+    <p class="claim">資料庫、API、worker 和原始檔都不搬。Cloudflare 放兩份可以重建的副本：瀏覽版影片，以及已發佈的報告。外面的讀者只看報告，電腦關機時也看得到。</p>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 590" role="img" aria-label="部署圖：左邊是現在的單機部署，網站、worker、資料庫與 pCloud Drive 在同一台電腦。右邊是規劃中的做法：瀏覽器連到雲端的網站與 API，資料庫也在雲端；影片由 Cloudflare R2 提供，瀏覽器用 API 簽發的短效網址直接向 R2 取影片；匯入機台的 worker 把瀏覽版上傳到 R2，並以 Tailscale 連雲端資料庫；原始影片留在 pCloud，只在匯入機台。右半全部尚未實作。">
+        <svg viewBox="0 0 940 510" role="img" aria-label="部署圖：你的電腦上有網站、API、worker、PostgreSQL 與 pCloud Drive。worker 把瀏覽版影片上傳到 Cloudflare R2 的影片 bucket，API 發佈或撤銷報告時寫入另一個報告 bucket。Cloudflare Worker 只讀報告 bucket。報告讀者從 pCloud Public Folder 載入網頁，向 Worker 取報告，並用 pCloud 公開連結下載原始檔。">
           <defs>
             <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
-            <marker id="a3m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
 
-          <text class="t" x="10" y="22">現在：單機（個人使用）</text>
-          <text class="t" x="490" y="22">計畫：雲端控制面 ＋ R2 資料面 ＋ 匯入機台</text>
-
-          <!-- left: one machine -->
           <rect class="machine" x="10" y="36" width="440" height="330" rx="8"/>
-          <text class="lb" x="24" y="58">同一台電腦</text>
-
+          <text class="t" x="24" y="58">你的電腦</text>
           <rect class="n-app" x="30" y="72" width="190" height="66" rx="6"/>
           <text class="t" x="44" y="95">網站 + API</text>
           <text class="m" x="44" y="115">apps/web · apps/api</text>
-
           <rect class="n-app" x="240" y="72" width="190" height="66" rx="6"/>
           <text class="t" x="254" y="95">worker</text>
           <text class="s" x="254" y="115">轉檔 · OCR · 收件匣</text>
-
           <rect class="n-data" x="30" y="180" width="190" height="60" rx="6"/>
           <text class="t" x="44" y="203">PostgreSQL（Docker）</text>
           <text class="m" x="44" y="223">只聽 127.0.0.1</text>
-
           <rect class="n-store" x="240" y="180" width="190" height="60" rx="6"/>
           <text class="t" x="254" y="203">P: pCloud Drive</text>
           <text class="s" x="254" y="223">儲存區 + 收件匣</text>
-
           <line class="e" x1="125" y1="138" x2="125" y2="180" marker-end="url(#a3)"/>
-          <text class="lb" x="135" y="163">Prisma</text>
           <line class="e" x1="335" y1="138" x2="335" y2="180" marker-end="url(#a3)"/>
-          <text class="lb" x="345" y="163">讀寫檔案</text>
-
-          <text class="m" x="24" y="272">INBOX_DIR 有設</text>
-          <text class="s" x="24" y="294">匯入與收件匣：只有專案管理員</text>
-          <text class="s" x="24" y="314">API 與 worker 共用同一個 .env</text>
-          <text class="d" x="24" y="338">網站與 API 也會讀同一個儲存區來串流影片</text>
-
-          <rect class="n-store" x="230" y="410" width="210" height="56" rx="6"/>
-          <text class="t" x="244" y="432">pCloud 雲端</text>
-          <text class="s" x="244" y="452">序列上傳，約 5 MB/s</text>
-          <line class="e" x1="335" y1="240" x2="335" y2="410" marker-end="url(#a3)"/>
-          <text class="lb" x="345" y="392">Drive 非同步上傳</text>
-
-          <!-- right: planned (R2 data plane); everything here is dashed = not built yet -->
-          <rect class="chip n-plan" x="724" y="44" width="190" height="50" rx="6"/>
-          <text class="t" x="738" y="66">瀏覽器</text>
-          <text class="s" x="738" y="84">標記 · 報告讀者</text>
-
-          <rect class="machine n-plan" x="500" y="116" width="430" height="120" rx="8"/>
-          <text class="lb" x="514" y="134">雲端（AWS 或 GCP，尚未決定）</text>
-
-          <rect class="n-data n-plan" x="516" y="150" width="168" height="66" rx="6"/>
-          <text class="t" x="530" y="172">PostgreSQL</text>
-          <text class="s" x="530" y="190">託管或自架</text>
-          <text class="d" x="530" y="207">標記 · 報告 · 縮圖</text>
-
-          <rect class="n-app n-plan" x="724" y="150" width="190" height="66" rx="6"/>
-          <text class="t" x="738" y="172">網站 + API</text>
-          <text class="m" x="738" y="189">PUBLIC_MODE=true</text>
-          <text class="s" x="738" y="207">驗權限 → 簽 R2 網址</text>
-
-          <rect class="n-store n-plan" x="724" y="268" width="172" height="62" rx="6"/>
-          <text class="t" x="738" y="290">Cloudflare R2</text>
-          <text class="s" x="738" y="308">瀏覽版 · 報告素材</text>
-          <text class="d" x="738" y="323">對外流量免費</text>
-
-          <rect class="machine n-plan" x="500" y="358" width="430" height="126" rx="8"/>
-          <text class="lb" x="790" y="376">匯入機台（特定一台）</text>
-
-          <rect class="n-app n-plan" x="724" y="392" width="172" height="60" rx="6"/>
-          <text class="t" x="738" y="414">worker</text>
-          <text class="s" x="738" y="430">轉檔 · OCR · 收件匣</text>
-          <text class="m" x="738" y="446">PUT 瀏覽版到 R2</text>
-
-          <rect class="n-store" x="516" y="420" width="180" height="56" rx="6"/>
-          <text class="t" x="530" y="442">P: pCloud Drive</text>
-          <text class="s" x="530" y="462">原始檔 + 收件匣</text>
-
-          <rect class="n-store" x="516" y="514" width="180" height="50" rx="6"/>
-          <text class="t" x="530" y="536">pCloud 雲端</text>
-          <text class="s" x="530" y="554">原始影片（冷資料）</text>
-
-          <line class="e plan" x1="819" y1="94" x2="819" y2="150" marker-end="url(#a3m)"/>
-          <text class="lb" x="829" y="112">頁面 · API · 302</text>
-
-          <line class="e plan" x1="722" y1="183" x2="686" y2="183" marker-end="url(#a3m)"/>
-          <text class="lb" x="704" y="176" text-anchor="middle">讀寫</text>
-
-          <polyline class="e plan" points="914,69 924,69 924,299 898,299" marker-end="url(#a3m)"/>
-          <text class="lb" x="916" y="256" text-anchor="end">影片 Range，不經 API</text>
-
-          <line class="e plan" x1="770" y1="392" x2="770" y2="330" marker-end="url(#a3m)"/>
-          <text class="lb" x="762" y="348" text-anchor="end">PUT 瀏覽版</text>
-
-          <polyline class="e plan" points="724,400 606,400 606,218" marker-end="url(#a3m)"/>
-          <text class="lb" x="614" y="320">Tailscale</text>
-          <text class="lb" x="614" y="338">先改批次更新</text>
-
-          <line class="e" x1="722" y1="440" x2="698" y2="440" marker-end="url(#a3)"/>
-
-          <line class="e" x1="606" y1="476" x2="606" y2="514" marker-end="url(#a3)"/>
-          <text class="lb" x="616" y="500">Drive 非同步上傳</text>
-
-          <!-- legend -->
-          <line class="e" x1="10" y1="570" x2="44" y2="570" marker-end="url(#a3)"/>
-          <text class="d" x="52" y="574">已做並測過</text>
-          <line class="e plan" x1="170" y1="570" x2="204" y2="570" marker-end="url(#a3m)"/>
-          <text class="d" x="212" y="574">規劃，還沒部署</text>
+          <text class="s" x="24" y="294">資料正本都在這裡</text>
+          <text class="s" x="24" y="314">登入、標記、管理只在本機</text>
+          <text class="d" x="24" y="338">R2 上的東西壞了可以重新上傳</text>
+          <rect class="machine" x="540" y="120" width="390" height="250" rx="8"/>
+          <text class="t" x="554" y="142">Cloudflare</text>
+          <rect class="n-store" x="560" y="154" width="170" height="74" rx="6"/>
+          <text class="t" x="572" y="176">R2：瀏覽版影片</text>
+          <text class="m" x="572" y="196">camera-trap-manager</text>
+          <text class="d" x="572" y="216">你播放時 302 到這裡</text>
+          <rect class="n-store" x="560" y="270" width="170" height="74" rx="6"/>
+          <text class="t" x="572" y="292">R2：報告副本</text>
+          <text class="m" x="572" y="312">ctm-reports</text>
+          <text class="d" x="572" y="332">不公開</text>
+          <rect class="n-app" x="758" y="270" width="156" height="74" rx="6"/>
+          <text class="t" x="770" y="292">Worker</text>
+          <text class="m" x="770" y="312">apps/report-api</text>
+          <text class="d" x="770" y="332">依 token 只讀一份</text>
+          <rect class="chip" x="750" y="32" width="164" height="56" rx="6"/>
+          <text class="t" x="764" y="55">報告讀者</text>
+          <text class="s" x="764" y="75">不用登入</text>
+          <rect class="n-store" x="230" y="420" width="210" height="66" rx="6"/>
+          <text class="t" x="244" y="443">pCloud 雲端</text>
+          <text class="s" x="244" y="463">原始影片 · 公開下載連結</text>
+          <text class="d" x="244" y="479">序列上傳，約 5 MB/s</text>
+          <rect class="n-store" x="560" y="420" width="190" height="66" rx="6"/>
+          <text class="t" x="574" y="443">pCloud Public Folder</text>
+          <text class="s" x="574" y="463">報告網站（靜態）</text>
+          <polyline class="e" points="430,105 470,105 470,190 560,190" marker-end="url(#a3)"/>
+          <text class="lb" x="486" y="206">上傳瀏覽版</text>
+          <polyline class="e" points="200,138 200,158 480,158 480,307 560,307" marker-end="url(#a3)"/>
+          <text class="lb" x="222" y="171">發佈／撤銷報告</text>
+          <polyline class="e" points="335,240 335,420" marker-end="url(#a3)"/>
+          <text class="lb" x="345" y="396">Drive 非同步上傳</text>
+          <polyline class="e" points="758,307 730,307" marker-end="url(#a3)"/>
+          <text class="lb" x="744" y="300" text-anchor="middle">只讀</text>
+          <polyline class="e" points="836,88 836,270" marker-end="url(#a3)"/>
+          <text class="lb" x="828" y="112" text-anchor="end">讀報告、縮圖</text>
+          <polyline class="e" points="914,60 924,60 924,453 750,453" marker-end="url(#a3)"/>
+          <text class="lb" x="916" y="440" text-anchor="end">載入網頁</text>
+          <polyline class="e" points="750,60 510,60 510,453 440,453" marker-end="url(#a3)"/>
+          <text class="lb" x="518" y="405">下載原始檔</text>
         </svg>
       </div>
-      <figcaption>左邊是現況；右邊是規劃（虛線，尚未實作，使用者決定先不排工）。API 與資料庫放雲端（AWS 或 GCP，尚未決定）。影片位元組不經過雲端主機：worker 把 720p 瀏覽版上傳到 R2，瀏覽器用 API 簽發的短效網址直接播放；原始檔留在 pCloud，只在匯入機台看。匯入機台以 Tailscale 連雲端資料庫，上雲前要先把 scanner 改成批次更新並實測斷線。<code>PUBLIC_MODE=true</code> 與「匯入只給專案管理員」的規則沿用。原本的「公開機台用 rclone 掛載 pCloud」與「第二帳號唯讀分享」降為備案。細節見 docs/deployment-plan.md。</figcaption>
+      <figcaption>兩個 R2 bucket 都是私有的，各用各的金鑰。影片走短效簽章網址（API 用唯讀金鑰簽，worker 用讀寫金鑰上傳），bucket 要設 CORS 才能截圖。報告由 Worker 依網址裡的 token 回傳單一份，沒有列出功能，Worker 本身也不能寫入或刪除。沒填 R2 金鑰時，影片與報告都只由本機提供。原本規劃的「API 與資料庫上雲、以 Tailscale 連線」已不做（2026-12-22）：外面的人只需要看報告。細節與設定步驟見 docs/deployment-plan.md。</figcaption>
     </figure>
   </section>
 
   <section>
     <h2>4. 製作報告與標記播放怎麼走</h2>
-    <p class="claim">報告已實作，只在本機製作：人確認內容後，原始檔走 pCloud 公開連結，報告發佈成一個不可猜網址的網頁。標記時的雲端播放（R2）仍是規劃。</p>
+    <p class="claim">報告只在本機製作：人確認內容後，原始檔走 pCloud 公開連結，內容與縮圖複製到 R2，由 Cloudflare Worker 提供給讀者。</p>
 
     <h3>4a. 製作報告（已實作，只在本機）</h3>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 600" role="img" aria-label="製作報告流程（已實作）：本機瀏覽器向本機 API 建立草稿，API 從資料庫算統計並每物種挑評星最高 3 個檔案，回傳預覽。使用者修改文字、markdown 內容與精選（可點開縮圖預覽，也可用最新資料重算統計快照）後，管理員確認發佈。API 向 pCloud 為每個精選原始檔建立公開連結，凍結內容並提供公開端點，回傳報告網址。讀者開啟網址，頁面向公開端點取內容，並用連結從 pCloud 下載原始檔。">
+        <svg viewBox="0 0 940 600" role="img" aria-label="製作報告流程（已實作）：本機瀏覽器向本機 API 建立草稿，API 從資料庫算統計並每物種挑評星最高 3 個檔案，回傳預覽。使用者修改文字、markdown 內容與精選（可點開縮圖預覽，也可用最新資料重算統計快照）後，管理員確認發佈。API 向 pCloud 為每個精選原始檔建立公開連結，把凍結的內容與縮圖上傳到 R2，回傳報告網址。讀者開啟網址，頁面向 Cloudflare Worker 取內容，並用連結從 pCloud 下載原始檔。">
           <defs>
             <marker id="a4k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
@@ -448,7 +400,7 @@
           <rect class="n-store" x="510" y="14" width="150" height="38" rx="6"/>
           <text class="t" x="585" y="38" text-anchor="middle">pCloud</text>
           <rect class="n-data" x="760" y="14" width="150" height="38" rx="6"/>
-          <text class="t" x="835" y="38" text-anchor="middle">報告網站（公開）</text>
+          <text class="t" x="835" y="38" text-anchor="middle">R2 ＋ Worker</text>
           <line class="n-note" x1="85" y1="52" x2="85" y2="588"/>
           <line class="n-note" x1="335" y1="52" x2="335" y2="588"/>
           <line class="n-note" x1="585" y1="52" x2="585" y2="588"/>
@@ -476,9 +428,9 @@
           <line class="e" x1="583" y1="340" x2="337" y2="340" marker-end="url(#a4k)"/>
           <text class="lb" x="460" y="334" text-anchor="middle">永久分享連結</text>
           <line class="e" x1="337" y1="372" x2="833" y2="372" marker-end="url(#a4k)"/>
-          <text class="lb" x="585" y="366" text-anchor="middle">凍結內容，由公開端點提供</text>
+          <text class="lb" x="585" y="366" text-anchor="middle">上傳凍結的內容與縮圖到 R2</text>
           <line class="e" x1="337" y1="402" x2="833" y2="402" marker-end="url(#a4k)"/>
-          <text class="lb" x="585" y="396" text-anchor="middle">產生不可猜的網址代碼</text>
+          <text class="lb" x="585" y="396" text-anchor="middle">網址代碼不可猜；上傳成功才記為已發佈</text>
           <line class="e" x1="333" y1="430" x2="87" y2="430" marker-end="url(#a4k)"/>
           <text class="lb" x="210" y="424" text-anchor="middle">已發佈：報告網址</text>
           <text class="d" x="350" y="452">失敗可重試：已建立的連結會跳過，不重做；內容有錯誤時發佈前就擋下，不會留下連結。</text>
@@ -486,49 +438,48 @@
           <line class="n-note" x1="10" y1="468" x2="930" y2="468"/>
           <text class="lane-name" x="10" y="490">③ 分享與下載</text>
           <line class="e" x1="87" y1="516" x2="833" y2="516" marker-end="url(#a4k)"/>
-          <text class="lb" x="460" y="510" text-anchor="middle">把網址交給讀者，讀者開頁面向公開端點取內容</text>
+          <text class="lb" x="460" y="510" text-anchor="middle">把網址交給讀者，讀者開頁面向 Worker 取內容</text>
           <line class="e" x1="87" y1="548" x2="583" y2="548" marker-end="url(#a4k)"/>
           <text class="lb" x="335" y="542" text-anchor="middle">讀者點「下載原始檔」</text>
-          <text class="d" x="10" y="580">撤下：管理員按「撤下」，網址立刻打不開、pCloud 連結失效；也可「更換網址」讓舊網址失效。再編輯草稿不影響公開頁，按「發佈更新」才換。</text>
+          <text class="d" x="10" y="580">撤下：先刪 R2 副本（刪不掉就不算撤下），再撤銷 pCloud 連結；「更換網址」讓舊網址失效。改草稿要按「發佈更新」才換。</text>
         </svg>
       </div>
-      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。報告內容是自訂 markdown（可插入圖表、物種表、精選影像），在「報告網站」分頁編輯並即時預覽；讀者開的是放在 pCloud Public Folder 的靜態頁面，頁面再向公開平台的 <code>/public/reports/:token</code> 取資料（只讀、不能列舉、發佈時才更新）。座標、時區與資料庫編號不會進公開資料。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-20 已用真實資料在本機驗證；用真實 pCloud 帳號建立與撤銷下載連結尚未驗證。原本的 Notion 發佈已於 2026-12-20 移除。草稿另有「用最新資料重算統計」（只換快照與圖表）與縮圖預覽。設計見 docs/report-viewer-design.md。</figcaption>
+      <figcaption>實線＝已實作。報告的路由只在本機註冊（<code>PUBLIC_MODE</code> 下不存在），且每個請求都要來自本機位址。發佈會公開分享<strong>原始檔</strong>，所以只有專案管理員能按，發佈前會列出檔案與總大小。報告內容是自訂 markdown（可插入圖表、物種表、精選影像），在「報告網站」分頁編輯並即時預覽；讀者開的是放在 pCloud Public Folder 的靜態頁面，頁面再向 Worker 的 <code>/public/reports/:token</code> 取資料（只讀、不能列舉、發佈時才更新），所以本機關機也看得到。刪掉的影片，它在 R2 上的縮圖要「發佈更新」後才會拿掉。座標、時區與資料庫編號不會進公開資料。pCloud 公開連結的流量算在你的 pCloud 帳號；<code>PCLOUD_ACCESS_TOKEN</code>、<code>PCLOUD_STORAGE_PATH</code> 要填好才能發佈。pCloud 應用程式是「Specific folder only」，所以儲存區放在 <code>P:\Applications\camera-trap-manager\storage</code>（<code>PCLOUD_STORAGE_PATH=/storage</code>），收件匣留在沙盒外。2026-12-20 已用真實資料在本機驗證；2026-12-22 用真實的 R2 與 Worker 驗證發佈內容、縮圖與手機開啟。原本的 Notion 發佈已於 2026-12-20 移除。草稿另有「用最新資料重算統計」（只換快照與圖表）與縮圖預覽。設計見 docs/report-viewer-design.md。</figcaption>
     </figure>
 
-    <h3>4b. 標記時播放（規劃）</h3>
-    <p class="claim">影片位元組永遠不經過 API：API 只驗權限、簽一個短效網址，瀏覽器再直接向 R2 拿影片。</p>
+    <h3>4b. 標記時播放</h3>
+    <p class="claim">已上傳到 R2 的影片，API 只驗權限、簽一個短效網址，瀏覽器直接向 R2 拿；還沒上傳的照舊由本機串流。</p>
     <figure>
       <div class="scroll">
-        <svg viewBox="0 0 940 270" role="img" aria-label="標記時播放（規劃）：瀏覽器向 API 要影片，API 驗專案權限並確認瀏覽版已上傳，簽出短效的 R2 網址並用 302 轉址，瀏覽器再帶 Range 標頭直接向 R2 取得影片。">
+        <svg viewBox="0 0 940 270" role="img" aria-label="標記時播放：瀏覽器向本機 API 要影片，API 驗專案權限並確認瀏覽版已上傳，簽出短效的 R2 網址並用 302 轉址，瀏覽器再帶 Range 標頭直接向 R2 取得影片。">
           <defs>
-            <marker id="a4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk-m" d="M0 0 L10 5 L0 10z"/></marker>
+            <marker id="a4m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0 L10 5 L0 10z"/></marker>
           </defs>
 
-          <rect class="chip n-plan" x="70" y="14" width="160" height="38" rx="6"/>
-          <text class="t" x="150" y="38" text-anchor="middle">瀏覽器</text>
-          <rect class="n-app n-plan" x="390" y="14" width="160" height="38" rx="6"/>
-          <text class="t" x="470" y="38" text-anchor="middle">API（雲端）</text>
-          <rect class="n-store n-plan" x="710" y="14" width="160" height="38" rx="6"/>
+          <rect class="chip" x="70" y="14" width="160" height="38" rx="6"/>
+          <text class="t" x="150" y="38" text-anchor="middle">瀏覽器（本機）</text>
+          <rect class="n-app" x="390" y="14" width="160" height="38" rx="6"/>
+          <text class="t" x="470" y="38" text-anchor="middle">API（本機）</text>
+          <rect class="n-store" x="710" y="14" width="160" height="38" rx="6"/>
           <text class="t" x="790" y="38" text-anchor="middle">Cloudflare R2</text>
           <line class="n-note" x1="150" y1="52" x2="150" y2="262"/>
           <line class="n-note" x1="470" y1="52" x2="470" y2="262"/>
           <line class="n-note" x1="790" y1="52" x2="790" y2="262"/>
-
           <text class="lane-name" x="10" y="78">標記時播放（已登入的專案成員）</text>
-          <line class="e plan" x1="152" y1="104" x2="468" y2="104" marker-end="url(#a4m)"/>
-          <text class="lb" x="310" y="98" text-anchor="middle">GET /api/media/:id/stream</text>
+          <line class="e" x1="152" y1="104" x2="468" y2="104" marker-end="url(#a4m)"/>
+          <text class="lb" x="310" y="98" text-anchor="middle">GET /api/media/:id/proxy</text>
           <rect class="n-note" style="fill:var(--surface)" x="350" y="114" width="240" height="40" rx="5"/>
           <text class="s" x="470" y="130" text-anchor="middle">驗專案權限、確認瀏覽版已上傳</text>
-          <text class="s" x="470" y="146" text-anchor="middle">簽 R2 網址（到期時間取整點）</text>
-          <line class="e plan" x1="468" y1="180" x2="152" y2="180" marker-end="url(#a4m)"/>
+          <text class="s" x="470" y="146" text-anchor="middle">簽 R2 網址（整點起算 2 小時）</text>
+          <line class="e" x1="468" y1="180" x2="152" y2="180" marker-end="url(#a4m)"/>
           <text class="lb" x="310" y="174" text-anchor="middle">302 → R2 簽章網址</text>
-          <line class="e plan" x1="152" y1="214" x2="788" y2="214" marker-end="url(#a4m)"/>
+          <line class="e" x1="152" y1="214" x2="788" y2="214" marker-end="url(#a4m)"/>
           <text class="lb" x="630" y="208" text-anchor="middle">GET，帶 Range 標頭（影片不經過 API）</text>
-          <line class="e plan" x1="788" y1="248" x2="152" y2="248" marker-end="url(#a4m)"/>
+          <line class="e" x1="788" y1="248" x2="152" y2="248" marker-end="url(#a4m)"/>
           <text class="lb" x="630" y="242" text-anchor="middle">206 影片位元組</text>
         </svg>
       </div>
-      <figcaption>虛線＝規劃，尚未實作。API 簽網址用的是 R2 的「Object 唯讀」憑證（可限定單一 bucket），寫入憑證只在匯入機台的 worker 上。預簽網址只能走 R2 的 S3 網域，沒有 Cloudflare 快取；R2 對外流量免費，所以不影響費用。<strong>官方文件沒寫預簽網址是否支援 Range，必須在 S0 實測</strong>，拖曳不能用就無法標記。原本規劃的「外部讀者用分享 token 看報告、影片經 R2 簽章」已被 4a 的報告網站取代。</figcaption>
+      <figcaption>API 簽網址用的是只限影片 bucket 的唯讀金鑰，寫入金鑰只給 worker 與命令列。同一小時內同一支影片的網址相同，瀏覽器才能重用快取。Range（拖曳進度條）與 CORS（截圖）已於 2026-12-22 用真實 R2 驗證。外面的讀者不在網站上播影片，原始檔由報告裡的 pCloud 連結下載。</figcaption>
     </figure>
   </section>
 
@@ -567,12 +518,12 @@
       <li><strong>1. 資料安全</strong><span>備份排程：腳本與資料庫還原演練都做過，但從沒排程執行，資料庫（標記與校正只在這裡）目前只有一份；先決定備份目的地。另外換掉資料庫預設密碼、確認 GitHub 庫是私有還是公開。</span></li>
       <li><strong>2. 驗證已做的功能</strong><span>匯入反壓已實作（Drive 快取超過 64 GB 暫停領取新檔案），還沒用 64 GB 級批量實測；在瀏覽器實際看一次新介面；用真實資料試用一輪；冷檔案讀取速度。</span></li>
       <li><strong>3. 能長期放著跑</strong><span>Drive 被結束後不會自己回來：Drive 與 worker 要開機自動啟動、異常結束後重啟；<code>STORAGE_DIR</code> 啟動檢查（Drive 沒掛載時不能默默建空資料夾）；監控與告警。</span></li>
-      <li><strong>4. 對外開放前</strong><span>反向代理、HTTPS 與登入保護；換掉資料庫預設密碼；資料庫上雲前先把 scanner 改成批次更新，並實測斷網與閒置後的重連；排程上線後再演練一次還原。公開平台改走 R2 後，不再需要第二個 pCloud 帳號與 rclone 授權（降為備案）；撤銷測試用的 rclone 授權仍要你自己做。</span></li>
-      <li><strong>5. 規劃中（先不做）</strong><span>R2 瀏覽版：S0 先驗證預簽網址能否拖曳（Range）與唯讀憑證，需要你建立 Cloudflare 帳號；S1 瀏覽版進 R2；S3 上雲。報告（原 S2）已改以報告網站實作，見第 4 張圖，待用真實 pCloud 帳號實測建立與撤銷下載連結。雲端用 AWS 或 GCP 尚未決定。見 docs/deployment-plan.md。</span></li>
+      <li><strong>4. 對外開放</strong><span>只對外開放報告（R2＋Worker，已完成），資料庫與 API 不對外，不需要反向代理、雲端主機或 Tailscale。</span></li>
+      <li><strong>5. 之後要處理</strong><span>刪除影片時一併清掉 R2 上的瀏覽版；資料量變大前，改寫事件重算（目前逐個事件查詢，且交易限時 5 秒）。</span></li>
     </ul>
   </section>
 
-  <footer>依 README、docs/roadmap.md、docs/split-architecture.md、docs/deployment-plan.md 與目前的程式整理（2026-12-02）。第 3 張圖右半與第 4 張圖的 4b（標記播放）是規劃，尚未實作，使用者決定先不排工；4a 製作報告已實作（2026-12-10；2026-12-16 更新撤銷與刪除，並新增草稿統計重算：POST /api/reports/:id/refresh，只換快照、文字與精選不動；2026-12-20 改為報告網站並移除 Notion，見 docs/report-viewer-design.md）。待辦的完整清單與順序以 docs/roadmap.md §10 為準。虛線與「待定」的部分尚未部署。</footer>
+  <footer>依 README、docs/roadmap.md、docs/deployment-plan.md 與目前的程式整理（2026-12-22）。2026-12-22 起瀏覽版影片可由 R2 播放、已發佈的報告由 Cloudflare Worker 提供；原本的雲端主機規劃不做。待辦的完整清單與順序以 docs/roadmap.md §10 為準。</footer>
 </main>
 </body>
 </html>

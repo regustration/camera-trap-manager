@@ -1,5 +1,21 @@
 # 部署規劃：雲端控制面 + R2 資料面（先期規劃，未實作）
 
+**2026-12-22 方向變更（取代下文的上雲部分）：** 外部讀者只需要看報告，所以**不租雲端主機**，資料庫、API、worker 都留在本機。發佈報告時把內容與縮圖複製到第二個私有 R2 bucket（`ctm-reports`），由 Cloudflare Worker（`apps/report-api`）依 token 提供給報告網站。下文的 S3 上雲、Tailscale、雲端資料庫不再做。
+
+設定步驟：
+1. 建私有 bucket `ctm-reports`，建一組只限它的「Object Read & Write」token，填進 `.env` 的 `R2_REPORTS_*`（見 `.env.example`），重啟 API。
+2. 部署 Worker：在 `apps/report-api` 執行 `pnpm dlx wrangler login`、`pnpm dlx wrangler deploy`，記下 `workers.dev` 網址。
+3. 重新部署報告網站，`REPORT_API_BASE` 設為該網址（`apps/report-viewer/scripts/deploy.mjs`）。
+4. 之前已發佈的報告：`pnpm --filter @ctm/api cli upload-reports`。
+
+注意：刪除影片後，R2 上的縮圖要重新「發佈更新」才會拿掉。撤銷、換網址、刪除報告會先處理 R2，失敗就不算完成。
+
+**2026-12-22 更新：S1 的程式已完成，尚未用真實的 R2 帳號驗證（S0 仍待做）。** 與下文的差異：
+- 本機仍保留瀏覽版檔案，R2 是另一份複本；上傳不在轉檔作業裡做，由 worker 另一個迴圈處理（失敗下次再傳，既有檔案也由它補傳）。也可手動 `cli upload-proxies [--dry-run]`。
+- 只有 `proxyStoredAt` 有值的影片才 302 到 R2，其餘照舊由本機串流。
+- `PUBLIC_MODE` 沒有強制要求 R2 設定（區網暫時開放也會用到這個開關）。
+- 設定方式見 `.env.example` 的 R2 段落。
+
 狀態（2026-12-21）：**R2 與上雲部分仍是規劃稿，沒有任何程式或環境被修改，使用者決定先不排工。** 「報告」部分已另外實作成報告網站（§3.3），不屬於這份規劃的 R2 範圍。 價格、額度與服務限制來自作者記憶，**動工前要對照官方頁面確認**（已標「待查證」）。§8 的決策已由使用者確認；§6 的容量與費用用 `proxies/` 的實際檔案推估。
 
 本文把兩件事合在一起：
@@ -20,6 +36,19 @@
 - **可以漸進**：第一步在單機階段就能做（先接 R2、降低家用上行頻寬壓力），不必等搬雲端。
 
 ## 2. 目標架構
+
+**現在的架構（2026-12-22，取代下圖）：**
+
+```
+你的電腦：網站＋API、worker、PostgreSQL、pCloud Drive（正本都在這裡）
+   │ worker 上傳瀏覽版            │ API 發佈／撤銷報告
+   ▼                              ▼
+R2 camera-trap-manager（私有）   R2 ctm-reports（私有）
+   ▲ 本機瀏覽器用簽章網址播放      ▲ 只讀
+                                  Cloudflare Worker ◀── 報告網站（pCloud Public Folder）◀── 讀者
+```
+
+下圖是先前的雲端規劃，不做了：
 
 ```
                          控制面（小流量、可預測）

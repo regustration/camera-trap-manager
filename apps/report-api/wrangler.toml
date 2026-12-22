@@ -1,0 +1,12 @@
+# Deploy (once, then after changes) from this folder:  pnpm dlx wrangler login  /  pnpm dlx wrangler deploy
+name = "ctm-report-api"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "REPORTS"
+bucket_name = "ctm-reports"
+
+[vars]
+# Where the report website is served from (REPORT_VIEWER_URL's origin).
+ORIGINS = "https://filedn.com"

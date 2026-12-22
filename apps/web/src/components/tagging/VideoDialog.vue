@@ -102,7 +102,7 @@ const downloadId = computed(() => current.value?.id ?? props.media.id);
         span(v-else)
         a(:href="api.streamUrl(downloadId)" :download="title") 下載原始檔
     template(v-else)
-      video(:key="src" :src="src" controls autoplay preload="metadata")
+      video(:key="src" :src="src" crossorigin="anonymous" controls autoplay preload="metadata")
       .bar
         template(v-if="media.hasProxy")
           .seg(role="group" aria-label="畫質")

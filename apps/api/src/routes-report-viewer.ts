@@ -20,6 +20,7 @@ import {
   MAX_MARKDOWN_CHARS,
 } from "@ctm/core";
 import { Prisma, type PrismaClient } from "@ctm/db";
+import { type ReportStore, putReport } from "@ctm/services";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -56,7 +57,7 @@ const withoutVolatile = (p: ReportPayload) => canon({ ...p, rev: 0, publishedAt:
 export function registerReportViewerRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  deps: { share: ShareProvider | null; viewerUrl?: string | null },
+  deps: { share: ShareProvider | null; viewerUrl?: string | null; store?: ReportStore | null },
   h: ViewerHelpers,
 ) {
   const markdownOf = (r: LoadedReport) => r.bodyMd ?? buildReportMarkdown(r.bodyText, r.chartKeys);
@@ -110,6 +111,11 @@ export function registerReportViewerRoutes(
     publishedAt: r.publicPublishedAt,
     viewerConfigured: !!deps.viewerUrl,
   });
+
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  /** A report with a copy outside cannot change its address or content when we cannot reach that copy. */
+  const unreachable = (r: LoadedReport) => r.publicRemoteAt !== null && !deps.store;
+  const NO_STORE = "這份報告在 R2 上有副本，但目前沒有設定 R2（R2_REPORTS_*），無法更新或移除";
 
   async function load(req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply, role: "EDITOR" | "ADMIN") {
     if (!h.local(req, reply)) return null;
@@ -209,16 +215,29 @@ export function registerReportViewerRoutes(
     const publishedAt = new Date();
     const p = await payloadOf(report, rev, publishedAt);
     const payload = buildReportPayload(p.input);
+    const token = report.publicToken ?? newReportToken();
+    // R2 before the database: the row never says "published" for a copy readers cannot get.
+    if (unreachable(report)) return reply.code(503).send({ error: "not_configured", message: NO_STORE });
+    if (deps.store) {
+      try {
+        await putReport({ prisma, store: deps.store }, { token, payload, mediaIds: p.mediaIds });
+      } catch (e) {
+        if (!report.publicToken) await deps.store.remove(token).catch(() => undefined);
+        return reply.code(502).send({ error: "publish_failed", message: `上傳到 R2 失敗：${message(e)}（可再按一次重試）` });
+      }
+    }
     const claimed = await prisma.report.updateMany({
       where: { id: report.id, publicRev: report.publicRev },
       data: {
-        publicToken: report.publicToken ?? newReportToken(),
+        publicToken: token,
+        publicRemoteAt: deps.store ? publishedAt : null,
         publicRev: rev,
         publicPayload: JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonValue,
         publicMediaIds: p.mediaIds,
         publicPublishedAt: publishedAt,
       },
     });
+    if (claimed.count === 0 && !report.publicToken) await deps.store?.remove(token).catch(() => undefined);
     if (claimed.count === 0) return reply.code(409).send({ error: "changed", message: "報告剛剛被別人發佈或修改，請重新整理後再試" });
     await prisma.auditLog.create({
       data: { userId: who.userId, action: "report.viewer.publish", entity: "Report", entityId: report.id, detail: { rev, items: report.items.length } },
@@ -242,7 +261,18 @@ export function registerReportViewerRoutes(
     if (!got) return reply;
     const { report, who } = got;
     if (report.publicToken === null) return reply.code(409).send({ error: "not_published", message: "這份報告沒有發佈在報告網站上" });
-    await prisma.report.update({ where: { id: report.id }, data: { publicToken: newReportToken() } });
+    if (unreachable(report)) return reply.code(503).send({ error: "not_configured", message: NO_STORE });
+    const token = newReportToken();
+    if (deps.store && report.publicRemoteAt) {
+      try {
+        await putReport({ prisma, store: deps.store }, { token, payload: report.publicPayload, mediaIds: report.publicMediaIds });
+        await deps.store.remove(report.publicToken);
+      } catch (e) {
+        await deps.store.remove(token).catch(() => undefined);
+        return reply.code(502).send({ error: "rotate_failed", message: `更換網址失敗，舊網址可能仍可讀：${message(e)}（請再試一次）` });
+      }
+    }
+    await prisma.report.update({ where: { id: report.id }, data: { publicToken: token } });
     await prisma.auditLog.create({ data: { userId: who.userId, action: "report.viewer.rotate", entity: "Report", entityId: report.id, detail: {} } });
     return { state: stateOf((await h.loadReport(report.id))!) };
   });
@@ -251,6 +281,7 @@ export function registerReportViewerRoutes(
 /** What "no longer on the report website" looks like in the row. Used by the teardown. */
 export const clearedPublication = {
   publicToken: null,
+  publicRemoteAt: null,
   publicRev: 0,
   publicPayload: Prisma.DbNull,
   publicMediaIds: [],

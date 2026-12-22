@@ -10,7 +10,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { hashPassword, validatePassword } from "./auth/password.ts";
-import { LocalInbox, importFiles, inboxConfig, scanInbox } from "@ctm/services";
+import { LocalInbox, importFiles, inboxConfig, pendingProxies, putReport, r2FromEnv, reportStoreFromEnv, scanInbox, syncProxies } from "@ctm/services";
 import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
 import { enqueueMissingDerived, jobSummary, migrateThumbnailsToDb, requeueFailed } from "./services/jobs.ts";
 import { recomputeDeploymentTimes } from "@ctm/services";
@@ -192,6 +192,30 @@ try {
     // One-off: thumbnails written before they moved into the database (thumbs/xx/<id>.jpg) -> MediaThumbnail
     const r = await migrateThumbnailsToDb(prisma, storage);
     console.log(`moved ${r.moved} thumbnail(s) into the database; sizes filled in for ${r.sized}; ${r.missing} media have none in storage (run enqueue-missing for those)`);
+  } else if (cmd === "upload-proxies") {
+    // Send browser versions to R2 now (the worker also does this by itself): upload-proxies [--dry-run]
+    if (args.includes("--dry-run")) {
+      const r = await prisma.media.aggregate({ where: pendingProxies, _count: true, _sum: { proxySizeBytes: true } });
+      console.log(`${r._count} browser version(s) not in R2 yet, ${(Number(r._sum.proxySizeBytes ?? 0) / 1024 / 1024).toFixed(1)} MB (--dry-run: nothing sent)`);
+    } else {
+      const store = r2FromEnv("WRITE");
+      if (!store) throw new Error("R2 is not set up: put R2_ACCOUNT_ID, R2_BUCKET, R2_WRITE_ACCESS_KEY_ID and R2_WRITE_SECRET_ACCESS_KEY in .env");
+      const r = await syncProxies({ prisma, storage, store });
+      console.log(`uploaded ${r.uploaded}, failed ${r.failed.length}`);
+      for (const f of r.failed) console.log(`failed: ${f.mediaId}: ${f.error}`);
+      if (r.failed.length) process.exitCode = 1;
+    }
+  } else if (cmd === "upload-reports") {
+    // Send every published report to R2 (those published before R2 was set up, or to repair the copy).
+    const store = reportStoreFromEnv();
+    if (!store) throw new Error("R2 is not set up for reports: put R2_ACCOUNT_ID and R2_REPORTS_* in .env");
+    const reports = await prisma.report.findMany({ where: { publicToken: { not: null } } });
+    for (const r of reports) {
+      await putReport({ prisma, store }, { token: r.publicToken!, payload: r.publicPayload, mediaIds: r.publicMediaIds });
+      await prisma.report.update({ where: { id: r.id }, data: { publicRemoteAt: new Date() } });
+      console.log(`uploaded: ${r.title}`);
+    }
+    console.log(`${reports.length} published report(s) in R2`);
   } else if (cmd === "requeue-failed") {
     console.log(`requeued ${await requeueFailed(prisma)} failed job(s)`);
   } else if (cmd === "backup-videos") {
@@ -244,7 +268,7 @@ try {
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
         "       inbox scan | inbox status\n" +
-        "       jobs | enqueue-missing [deploymentId] | migrate-thumbnails | requeue-failed | backup-videos [dir] [--dry-run]\n" +
+        "       jobs | enqueue-missing [deploymentId] | upload-proxies [--dry-run] | upload-reports | migrate-thumbnails | requeue-failed | backup-videos [dir] [--dry-run]\n" +
         "       import-taxa [--fetch] [--dry-run] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );
     process.exitCode = 2;

@@ -1,4 +1,4 @@
-// R1 (review 01 and 02): a card leaves the to-do list only when every picked file is accounted for, and a retry of the
+// A card leaves the to-do list only when every picked file is accounted for, and a retry of the
 // same card is a different act from the next card. Each case builds its own A01–A04 outing.
 import { LocalStorage } from "@ctm/core";
 import { existsSync } from "node:fs";

@@ -1,5 +1,5 @@
-// R1 (review 01 and 02): a card leaves the to-do list only when every picked file is accounted for, and a retry of the
-// same card is a different act from the next card. Each case builds its own A01–A04 outing.
+// Retrying a card must stay apart from the next card: a different card never joins the old batch, and the
+// replacement of a failed file can be matched. Each case builds its own A01–A04 outing.
 import { LocalStorage } from "@ctm/core";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -17,7 +17,7 @@ const FILE_B = join(samples, "bushnell-07220012.MOV");
 const { prisma, up } = await connect();
 const run = up && existsSync(FILE_A) && existsSync(FILE_B);
 
-describe.skipIf(!run)("card completeness and retry versus next card", () => {
+describe.skipIf(!run)("retrying a card", () => {
   let root: string;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let w: Awaited<ReturnType<typeof makeWorld>>;
