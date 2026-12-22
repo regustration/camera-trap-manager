@@ -72,10 +72,11 @@ export interface InboxResponse {
 
 export const importsApi = {
   inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
-  assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string) =>
-    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn })),
-  startImport: (deploymentId: string, retrievedOn?: string) =>
-    request<{ batchId: string }>(`/api/deployments/${deploymentId}/import-batches`, json("POST", { retrievedOn })),
+  assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
+    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn, ...link })),
+  /** visitId: the inspection this card belongs to. A second round for it continues the same batch. */
+  startImport: (deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
+    request<{ batchId: string; resumed?: boolean }>(`/api/deployments/${deploymentId}/import-batches`, json("POST", { retrievedOn, ...link })),
   finishImport: (batchId: string) =>
     request<{ imported: number; suspect: number }>(`/api/import-batches/${batchId}/finish`, json("POST")),
   uploadFile,

@@ -2,13 +2,9 @@
 // The app's main navigation: which project you are in, and which task you are doing.
 // Presentational only: App.vue owns the state and reacts to the events.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { DeploymentSummary, MeResponse, ProjectBatch } from "@/api";
-import { ALL_BATCHES, CURATION_LABEL, batchTitle } from "@/lib/batches";
+import type { MeResponse } from "@/api";
 import { floatNextTo } from "@/lib/floating";
 import { ROLE_LABEL } from "@/lib/format";
-
-const batchOption = (b: ProjectBatch) =>
-  `${batchTitle(b)}${b.curation === "IN_PROGRESS" ? "" : `（${CURATION_LABEL[b.curation]}）`}${b.untaggedEventCount ? ` · 待標 ${b.untaggedEventCount}` : ""}`;
 
 export type PageKey =
   | "overview"
@@ -17,6 +13,7 @@ export type PageKey =
   | "events"
   | "upload"
   | "inbox"
+  | "trips"
   | "batches"
   | "search"
   | "stats"
@@ -36,13 +33,6 @@ type ProjectRow = MeResponse["projects"][number];
 const props = defineProps<{
   me: MeResponse;
   activeProject: ProjectRow | null;
-  /** Deployments of the active project only. */
-  deployments: DeploymentSummary[];
-  deploymentId: string;
-  /** Batches (SD cards) of the selected deployment, oldest first. */
-  batches: ProjectBatch[];
-  /** "" = all batches. */
-  batchId: string;
   page: PageKey;
   collapsed: boolean;
   /** Mobile drawer state. */
@@ -61,9 +51,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   go: [page: PageKey];
+  /** 開始標記: opens the batch picker. The tagging page itself has no entry in the menu. */
+  "start-tagging": [];
   "switch-project": [id: string];
-  "select-deployment": [id: string];
-  "select-batch": [id: string];
   toggle: [];
   close: [];
   logout: [];
@@ -87,6 +77,7 @@ const ICONS: Record<string, string[]> = {
   camera: ["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z", "M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
   users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z", "M22 21v-2a4 4 0 0 0-3-3.9", "M16 3.1a4 4 0 0 1 0 7.8"],
   package: ["M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z", "m3.3 7 8.7 5 8.7-5", "M12 22V12"],
+  calendar: ["M8 2v4", "M16 2v4", "M3 10h18", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"],
   layers: ["m12 2 10 5-10 5L2 7z", "m2 17 10 5 10-5", "m2 12 10 5 10-5"],
   shield: ["M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"],
   settings: ["M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.2a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.2a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
@@ -113,9 +104,8 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   {
     label: "工作",
     items: [
-      { key: "batches", label: "批次整理", icon: "layers", show: !!props.activeProject },
-      { key: "files", label: "檔案與時間", icon: "folder", show: true, needsDeployment: true },
-      { key: "events", label: "標記事件", icon: "tag", show: true, needsDeployment: true },
+      { key: "trips", label: "回收管理", icon: "calendar", show: !!props.activeProject },
+      { key: "files", label: "校時與檔案", icon: "folder", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
       { key: "inbox", label: "收件匣", icon: "inbox", show: props.canInbox && !!props.activeProject },
     ],
@@ -123,7 +113,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   {
     label: "分析",
     items: [
-      { key: "search", label: "搜尋全專案", icon: "search", show: true, needsDeployment: true },
+      { key: "search", label: "媒體", icon: "search", show: true, needsDeployment: true },
       { key: "stats", label: "統計", icon: "stats", show: true, needsDeployment: true },
       { key: "map", label: "地圖", icon: "map", show: true, needsDeployment: true },
       { key: "report", label: "製作報告", icon: "report", show: props.canReport },
@@ -273,22 +263,18 @@ onBeforeUnmount(() => {
             )
               span.mark(aria-hidden="true")
               |  管理所有專案…
-      label.dep(v-if="!collapsed && deployments.length")
-        span.sw-label 布設
-        select(
-          :value="deploymentId"
-          @change="emit('select-deployment', ($event.target as HTMLSelectElement).value)"
-        )
-          option(v-for="d in deployments" :key="d.id" :value="d.id") {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}（{{ d.mediaCount }}）
-      label.dep(v-if="!collapsed && batches.length")
-        span.sw-label 批次（SD 卡）
-        select(
-          :value="batchId"
-          aria-label="批次"
-          @change="emit('select-batch', ($event.target as HTMLSelectElement).value)"
-        )
-          option(:value="ALL_BATCHES") 全部批次（{{ batches.length }}）
-          option(v-for="b in batches" :key="b.id" :value="b.id") {{ batchOption(b) }}
+      button.start-tag(
+        v-if="activeProject"
+        type="button"
+        :disabled="!hasDeployment"
+        :title="collapsed ? '開始標記' : !hasDeployment ? '這個專案還沒有布設' : ''"
+        :aria-label="badges.events ? `開始標記（${badges.events} 件待標記）` : '開始標記'"
+        @click="emit('start-tagging'); emit('close')"
+      )
+        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+          path(v-for="d in ICONS.tag" :key="d" :d="d")
+        span.lbl(v-if="!collapsed") 開始標記
+        span.count(v-if="badges.events && !collapsed") {{ badges.events }}
       nav.nav
         template(v-for="g in groups" :key="g.label")
           section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
@@ -491,15 +477,35 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
 }
 
-.dep {
+/* ---- 開始標記: the one prominent action */
+.start-tag {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 2px 6px;
+  padding: 10px 12px;
+  font-weight: 600;
+  color: var(--ui-accent-text, #fff);
+  background: var(--ui-accent);
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--ui-radius);
 }
-.dep select {
-  width: 100%;
-  min-width: 0;
+.start-tag:disabled {
+  opacity: 0.5;
+}
+.start-tag .ico {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.start-tag .count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 0.8rem;
 }
 
 /* ---- navigation */

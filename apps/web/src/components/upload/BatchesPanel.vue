@@ -17,6 +17,8 @@ const props = defineProps<{
   projectName: string;
   batches: ProjectBatch[];
   canEdit: boolean;
+  /** Shown inside 回收管理: no title and no close button of its own. */
+  embedded?: boolean;
 }>();
 const emit = defineEmits<{ close: []; changed: []; open: [batch: ProjectBatch] }>();
 
@@ -106,8 +108,8 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
 </script>
 
 <template lang="pug">
-  section.panel(aria-label="批次整理")
-    header
+  section.panel(:class="{ embedded }" aria-label="批次整理")
+    header(v-if="!embedded")
       h2
         | 批次整理 
         span.muted · {{ projectName }}

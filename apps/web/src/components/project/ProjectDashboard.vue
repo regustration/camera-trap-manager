@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The project's home: what needs doing, how work is going, and when people last did something.
 import { computed, ref, watch } from "vue";
-import { api, type DayCounts, type ProjectBatch, type ProjectDashboard } from "@/api";
+import { api, type DayCounts, type ProjectBatch, type ProjectDashboard, type Recovery } from "@/api";
 import { batchTitle } from "@/lib/batches";
 import { ago, progressPct } from "@/lib/project/calendar";
 import { formatInstant } from "@/lib/format";
 import ActivityCalendar from "./ActivityCalendar.vue";
+import ReminderStrip from "@/components/trips/ReminderStrip.vue";
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
@@ -15,6 +16,8 @@ const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string, batchId?: 
 const data = ref<ProjectDashboard | null>(null);
 // Per-batch state (events still to tag, curation) is the reliable source for the batch to-dos; null = could not be read.
 const batches = ref<ProjectBatch[] | null>(null);
+// Collected cards still to import: the same list 回收管理 → 待匯入 shows (null = could not be read).
+const recovery = ref<Recovery | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(true);
 
@@ -22,8 +25,13 @@ async function load() {
   loading.value = true;
   error.value = null;
   try {
-    const [d, b] = await Promise.all([api.projectDashboard(props.projectId), api.batches(props.projectId).catch(() => null)]);
+    const [d, b, r] = await Promise.all([
+      api.projectDashboard(props.projectId),
+      api.batches(props.projectId).catch(() => null),
+      api.recovery(props.projectId).catch(() => null),
+    ]);
     data.value = d;
+    recovery.value = r;
     batches.value = b?.batches ?? null;
   } catch (e) {
     error.value = (e as Error).message;
@@ -74,6 +82,13 @@ const todos = computed<Todo[]>(() => {
   const d = data.value;
   if (!d) return [];
   const list: Todo[] = [];
+  // cards collected but not imported: the first thing after due dates (those are the strip above)
+  const waiting = recovery.value?.pending.length ?? 0;
+  if (waiting > 0) {
+    const c = recovery.value!.counts;
+    const detail = [c.none && `${c.none} 張待匯入`, c.running && `${c.running} 張匯入中`, c.failed && `${c.failed} 張匯入失敗`].filter(Boolean).join("、");
+    list.push({ key: "import", label: `張回收的記憶卡還沒匯入完成（${detail}）`, n: waiting, page: "trips", tone: "warn", targets: [] });
+  }
   // events still to tag: by batch when the batch list is there, else by deployment
   const untaggedTargets: TodoTarget[] = batches.value
     ? batches.value
@@ -121,6 +136,7 @@ function pickTodo(t: Todo) {
     const x = t.targets[0]!;
     emit("go", t.page, x.deploymentId, x.batchId, x.filter);
   } else if (t.targets.length > 1) openTodo.value = openTodo.value === t.key ? "" : t.key;
+  else if (t.key === "import") emit("go", "trips", undefined, undefined, "import");
   else emit("go", t.page);
 }
 
@@ -135,6 +151,8 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
       button.link(@click="load") 重試
     p.muted(v-else-if="loading && !data") 載入中…
     template(v-else-if="data")
+      //- ============================================ collection reminders (due dates first)
+      ReminderStrip(:project-id="projectId" @open="emit('go', 'trips')")
       //- ============================================ what needs doing
       section.todo(aria-label="待辦")
         p.status-line(v-if="statusLine") {{ statusLine }}

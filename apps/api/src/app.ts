@@ -7,6 +7,7 @@ import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
 import { type PublicReportOptions, registerPublicReportRoutes } from "./routes-public-report.ts";
 import { type ReportDeps, registerReportRoutes } from "./routes-report.ts";
 import { registerExportRoutes } from "./routes-export.ts";
+import { registerEventSheetRoutes } from "./routes-event-sheet.ts";
 import { registerManageRoutes } from "./routes-manage.ts";
 import { registerProjectRoutes } from "./routes-projects.ts";
 import { registerSearchRoutes } from "./routes-search.ts";
@@ -19,6 +20,9 @@ import { registerSpeciesLinkRoutes } from "./routes-species-link.ts";
 import { registerStatsRoutes } from "./routes-stats.ts";
 import { registerTaxaRoutes } from "./routes-taxa.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
+import { registerTripRoutes } from "./routes-trips.ts";
+import { registerRecoveryRoutes } from "./routes-recovery.ts";
+import { registerEventCardRoutes } from "./routes-event-cards.ts";
 import { registerDataRoutes } from "./routes.ts";
 import { previewBody } from "./schemas.ts";
 
@@ -82,6 +86,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerDataRoutes(app, deps);
     registerTaggingRoutes(app, deps.prisma);
     registerExportRoutes(app, deps.prisma);
+    registerEventSheetRoutes(app, deps.prisma);
     registerManageRoutes(app, deps.prisma);
     registerProjectRoutes(app, deps.prisma);
     // Import features that are off are not registered (404), not merely hidden: the database is shared with the
@@ -91,6 +96,9 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerUserRoutes(app, deps.prisma);
     registerSearchRoutes(app, deps.prisma);
     registerBatchRoutes(app, deps.prisma);
+    registerTripRoutes(app, deps);
+    registerRecoveryRoutes(app, deps.prisma);
+    registerEventCardRoutes(app, deps.prisma);
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);

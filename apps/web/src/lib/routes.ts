@@ -1,12 +1,12 @@
 // The address of each page. App.vue keeps the page state; these two functions turn it into a URL and back.
 //
 //   /                                  所有專案            /account   /settings   /projects   /users   /manage
-//   /p/:projectId/:page                dashboard inbox batches search stats map report species export members
+//   /p/:projectId/:page                dashboard inbox trips batches search stats map report species export members
 //   /p/:projectId/d/:deploymentId/:page   files events upload  (?batch=<id>|all  &event=<id>  &filter=SUSPECT…)
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const GLOBAL_PAGES: PageKey[] = ["overview", "account", "settings", "projects", "users", "manage"];
-const PROJECT_PAGES: PageKey[] = ["dashboard", "inbox", "batches", "search", "stats", "map", "report", "species", "export", "members"];
+const PROJECT_PAGES: PageKey[] = ["dashboard", "inbox", "trips", "batches", "search", "stats", "map", "report", "species", "export", "members"];
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 const ALL_PAGES: PageKey[] = [...GLOBAL_PAGES, ...PROJECT_PAGES, ...DEPLOYMENT_PAGES];
 

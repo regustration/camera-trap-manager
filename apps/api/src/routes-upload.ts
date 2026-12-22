@@ -18,6 +18,7 @@ import { Transform } from "node:stream";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
 import { finishBatch, importFiles } from "@ctm/services";
+import { linkVisitToBatch, toDay } from "./visit-link.ts";
 
 export { ALLOWED_FILE, safeName };
 const DEFAULT_MAX_BYTES = 2 * 1024 ** 3;
@@ -47,14 +48,53 @@ export function registerUploadRoutes(
     const who = await authorize(prisma, req, reply, dep?.projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
     // Optional collection day (YYYY-MM-DD); left out, the batch is dated when it is named.
-    const body = z.object({ retrievedOn: z.iso.date().optional() }).safeParse(req.body ?? {});
+    // visitId: the inspection this card belongs to. It supplies the collection day and the link is made together with
+    // the batch; a repeat for the same visit continues its unfinished batch instead of starting another.
+    const body = z.object({ retrievedOn: z.iso.date().optional(), visitId: z.uuid().optional(), confirmDateMismatch: z.boolean().optional() }).safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: "invalid_body", message: "回收日期格式為 YYYY-MM-DD" });
-    const retrievedOn = body.data.retrievedOn ? new Date(`${body.data.retrievedOn}T00:00:00Z`) : undefined;
-    const batch = await prisma.importBatch.create({
-      data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn },
-    });
-    await audit(who.userId, "import.start", batch.id, { deploymentId: dep!.id, retrievedOn: body.data.retrievedOn });
-    return reply.code(201).send({ batchId: batch.id });
+    let day = body.data.retrievedOn;
+    if (body.data.visitId) {
+      const visit = await prisma.fieldVisit.findUnique({
+        where: { id: body.data.visitId },
+        include: { importBatch: { select: { id: true, status: true, source: true, curation: true } } },
+      });
+      if (!visit || visit.deploymentId !== dep!.id || visit.status !== "DONE" || visit.result !== "COLLECTED") {
+        return reply.code(400).send({ error: "invalid_visit", message: "這筆巡檢不屬於這個佈設，或結果不是「已回收」" });
+      }
+      // A second round for the same card (the files that failed the first time) continues the same batch.
+      const prev = visit.importBatch;
+      if (prev && prev.source === "WEB") {
+        if (prev.curation === "ARCHIVED") return reply.code(409).send({ error: "batch_archived", message: "這張卡的批次已經歸檔，請先解除歸檔再補匯入" });
+        if (prev.status !== "UPLOADING") {
+          await prisma.importBatch.update({ where: { id: prev.id }, data: { status: "UPLOADING" } });
+          await audit(who.userId, "import.resume", prev.id, { visitId: visit.id });
+        }
+        return reply.code(200).send({ batchId: prev.id, resumed: true });
+      }
+      const visitDay = toDay(visit.actualOn);
+      if (day && visitDay && day !== visitDay && !body.data.confirmDateMismatch) {
+        return reply.code(409).send({ error: "date_mismatch", message: `巡檢日期是 ${visitDay}，回收日填了 ${day}，請確認`, visitDay, batchDay: day });
+      }
+      day = day ?? visitDay ?? undefined;
+    }
+    const retrievedOn = day ? new Date(`${day}T00:00:00Z`) : undefined;
+    const created = await prisma.$transaction(async (tx) => {
+      const b = await tx.importBatch.create({
+        data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn },
+      });
+      if (body.data.visitId) {
+        const r = await linkVisitToBatch(tx, body.data.visitId, b.id, { confirmDateMismatch: true, batchDay: day ?? null });
+        if (!r.ok) throw Object.assign(new Error(r.message), { link: r });
+      }
+      return b;
+    }).catch((e: { link?: { code: number; error: string; message: string } }) => e);
+    if (!("id" in created)) {
+      const l = (created as { link?: { code: number; error: string; message: string } }).link;
+      if (!l) throw created;
+      return reply.code(l.code).send({ error: l.error, message: l.message });
+    }
+    await audit(who.userId, "import.start", created.id, { deploymentId: dep!.id, retrievedOn: day, visitId: body.data.visitId });
+    return reply.code(201).send({ batchId: created.id });
   });
 
   async function loadBatch(id: string) {

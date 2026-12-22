@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./report": "./src/report-browser.ts"
+    "./report": "./src/report-browser.ts",
+    "./schedule": "./src/schedule.ts"
   },
   "scripts": {
     "test": "vitest run",

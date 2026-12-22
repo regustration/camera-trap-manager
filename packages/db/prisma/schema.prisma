@@ -78,6 +78,25 @@ enum JobStatus {
   FAILED
 }
 
+// Where a deployment stands in the collection schedule. PAUSED and ENDED stop the reminders; a deployment that is
+// used again is set back to ACTIVE and scheduled afresh.
+enum ScheduleStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum VisitStatus {
+  PENDING // planned for the trip, nothing recorded yet
+  DONE // an inspection was recorded (whatever its result)
+}
+
+enum VisitResult {
+  COLLECTED // the card was swapped / collected
+  NO_DATA // arrived, the card held nothing
+  NOT_REACHED // could not get there: the due date stays
+}
+
 model User {
   id              String           @id @default(uuid(7)) @db.Uuid
   email           String           @unique
@@ -92,6 +111,8 @@ model User {
   memberships     ProjectMember[]
   batches         ImportBatch[]    @relation("BatchUploadedBy")
   assignedBatches ImportBatch[]    @relation("BatchAssignedBy")
+  tripsCreated    FieldTrip[]      @relation("TripCreatedBy")
+  visitsSaved     FieldVisit[]     @relation("VisitSavedBy")
   corrections     TimeCorrection[]
   auditLogs       AuditLog[]
 }
@@ -124,6 +145,10 @@ model Project {
   tags        Tag[]
   albums      Album[]
   reports     Report[]
+  // Days before a due collection when the dashboard starts listing it under "coming up".
+  reminderLeadDays Int @default(7)
+  trips       FieldTrip[]
+  visits      FieldVisit[]
 }
 
 model ProjectMember {
@@ -177,9 +202,98 @@ model Deployment {
   media                 Media[]
   corrections           TimeCorrection[]
   events                Event[]
+  // Collection schedule. The schedule belongs to the deployment, so moving a camera elsewhere keeps its history.
+  retrievalMonths       Int? // cycle in calendar months, usually 1 or 2
+  nextRetrievalOn       DateTime?        @db.Date // null = not scheduled yet
+  lastVisitOn           DateTime?        @db.Date // actual day of the newest visit that set the schedule
+  scheduleStatus        ScheduleStatus   @default(ACTIVE)
+  visits                FieldVisit[]
+  scheduleChanges       ScheduleChange[]
 
   @@index([projectId])
   @@index([cameraId])
+}
+
+// One outing: several deployments visited the same day. Each deployment is its own FieldVisit.
+model FieldTrip {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  projectId   String       @db.Uuid
+  plannedOn   DateTime     @db.Date
+  note        String?
+  createdAt   DateTime     @default(now())
+  createdById String?      @db.Uuid
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User?        @relation("TripCreatedBy", fields: [createdById], references: [id])
+  visits      FieldVisit[]
+
+  @@index([projectId, plannedOn])
+}
+
+// The inspection of one deployment on one trip. A deployment appears once per trip.
+model FieldVisit {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  tripId           String         @db.Uuid
+  projectId        String         @db.Uuid
+  deploymentId     String         @db.Uuid
+  status           VisitStatus    @default(PENDING)
+  dueOn            DateTime?      @db.Date // the deployment's due day when the visit was planned (kept when rescheduled)
+  actualOn         DateTime?      @db.Date
+  result           VisitResult?
+  sdSwapped        Boolean        @default(false)
+  batterySwapped   Boolean        @default(false)
+  issues           String[]
+  batteryPercent   Int?
+  clockOffsetSec   Int?
+  scheduleAfter    ScheduleStatus? // what the visit decided about the deployment
+  nextRetrievalOn  DateTime?      @db.Date // the next collection day this visit chose
+  scheduleApplied  Boolean        @default(false) // this visit moved the deployment's schedule
+  notes            String?
+  version          Int            @default(0) // bumped on every save; a stale screen cannot overwrite a newer one
+  savedAt          DateTime?
+  savedById        String?        @db.Uuid
+  importBatchId    String?        @unique @db.Uuid // P9: the card that was imported for this visit
+  createdAt        DateTime       @default(now())
+  trip             FieldTrip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deployment       Deployment     @relation(fields: [deploymentId], references: [id])
+  savedBy          User?          @relation("VisitSavedBy", fields: [savedById], references: [id])
+  importBatch      ImportBatch?   @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  photos           VisitPhoto[]
+
+  @@unique([tripId, deploymentId])
+  @@index([projectId, status])
+  @@index([deploymentId, actualOn])
+}
+
+// Field photos of an inspection. Kept apart from camera media: never part of events, statistics or public reports.
+model VisitPhoto {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  visitId    String     @db.Uuid
+  storageKey String
+  filename   String
+  mime       String
+  sizeBytes  Int
+  createdAt  DateTime   @default(now())
+  visit      FieldVisit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@index([visitId])
+}
+
+// Every change to a deployment's next collection day, so a reschedule keeps the day it started from.
+model ScheduleChange {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  deploymentId String     @db.Uuid
+  projectId    String     @db.Uuid
+  fromOn       DateTime?  @db.Date
+  toOn         DateTime?  @db.Date
+  reason       String // VISIT | RESCHEDULE | SCHEDULE | PAUSE | END | RESUME
+  note         String?
+  visitId      String?    @db.Uuid
+  userId       String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([deploymentId, createdAt])
 }
 
 model ImportBatch {
@@ -212,6 +326,7 @@ model ImportBatch {
   media        Media[]
   inboxFiles   InboxFile[]
   events       Event[]
+  visit        FieldVisit?
 
   @@index([projectId, status])
   @@index([status, heartbeatAt])

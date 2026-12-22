@@ -8,11 +8,13 @@ import {
   setUnauthorizedHandler,
   type CorrectionRow,
   type DeploymentSummary,
+  type EventCard,
   type EventRow,
   type MeResponse,
   type MediaRow,
   type PlayableMedia,
   type ProjectBatch,
+  type RecoveryItem,
   type Species,
 } from "@/api";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
@@ -23,13 +25,17 @@ import NameMismatchPanel from "@/components/tagging/NameMismatchPanel.vue";
 import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
+const EventSheetPanel = defineAsyncComponent(() => import("@/components/analysis/EventSheetPanel.vue"));
 import InboxPanel from "@/components/upload/InboxPanel.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
-import SearchView from "@/components/analysis/SearchView.vue";
+const SearchView = defineAsyncComponent(() => import("@/components/analysis/SearchView.vue"));
+import ScopeBar from "@/components/layout/ScopeBar.vue";
+const BatchPicker = defineAsyncComponent(() => import("@/components/tagging/BatchPicker.vue"));
+import TaggingBar from "@/components/tagging/TaggingBar.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
 import ReportView from "@/components/analysis/ReportView.vue";
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
@@ -53,13 +59,15 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
+type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "trips" | "batches" | "users" | "settings" | null;
 
 // Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
 const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
 const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
 const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
 const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
+const TripsPanel = defineAsyncComponent(() => import("@/components/trips/TripsPanel.vue"));
+type TripsTab = "plan" | "import" | "history";
 const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
 const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
 const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
@@ -470,6 +478,121 @@ async function actOnBatch(action: BatchAction) {
   batchBusy.value = false;
 }
 
+// ---- 回收管理 tabs. 批次整理 lives inside it as 歷史批次 (its old address still opens that tab).
+const tripsSection = ref<"plan" | "import">("plan");
+const tripsTab = computed<TripsTab>(() => (panel.value === "batches" ? "history" : tripsSection.value));
+function onTripsTab(t: TripsTab) {
+  if (t === "history") return go("batches");
+  tripsSection.value = t;
+  go("trips");
+}
+/** The inspection an upload was started from (its day pre-fills the collection day and the link is made with the batch). */
+const uploadVisit = ref<{ id: string; day: string | null; label: string } | null>(null);
+async function startVisitImport(v: RecoveryItem) {
+  uploadVisit.value = { id: v.id, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}` };
+  const why = await openTarget(v.deploymentId, "", "upload");
+  if (why) {
+    uploadVisit.value = null;
+    toast(why, "error");
+  }
+}
+watch(panel, (p) => {
+  if (p !== "upload") uploadVisit.value = null;
+});
+
+// ---- 開始標記: the batch picker first, then the focused tagging workspace.
+const pickerOpen = ref(false);
+const pickerLoading = ref(false);
+const pickerError = ref<string | null>(null);
+const tagPanelRef = ref<InstanceType<typeof TagPanel> | null>(null);
+const listOpen = ref(true);
+const isFullscreen = ref(false);
+onMounted(() => document.addEventListener("fullscreenchange", syncFullscreen));
+onBeforeUnmount(() => document.removeEventListener("fullscreenchange", syncFullscreen));
+function syncFullscreen() {
+  isFullscreen.value = !!document.fullscreenElement;
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen?.().catch(() => toast("這個瀏覽器不能進入全螢幕。", "error"));
+}
+
+/** An unsaved tag in the form must not vanish silently when the person leaves the batch. */
+async function keepDraft(): Promise<boolean> {
+  if (!tagPanelRef.value?.hasDraft()) return true;
+  return askConfirm({
+    title: "還有沒儲存的標記",
+    message: ["表單裡的內容還沒加入標記，離開後會消失。"],
+    confirmLabel: "放棄並離開",
+    cancelLabel: "繼續標記",
+    danger: true,
+  });
+}
+async function refreshPicker() {
+  pickerLoading.value = true;
+  pickerError.value = null;
+  try {
+    batches.value = (await api.batches(activeProjectId.value)).batches;
+  } catch (e) {
+    pickerError.value = `無法讀取批次：${(e as Error).message}`;
+  } finally {
+    pickerLoading.value = false;
+  }
+}
+/** 開始標記 always asks which batch first; it never opens the newest one by itself. */
+async function startTagging() {
+  if (!current.value) return toast("這個專案還沒有布設，先建立布設並匯入影片。", "error");
+  pickerOpen.value = true;
+  await refreshPicker();
+}
+async function pickBatch(b: ProjectBatch) {
+  if (focusMode.value && !(await keepDraft())) {
+    pickerOpen.value = true;
+    return;
+  }
+  const why = await openTarget(b.deploymentId, b.id, "events");
+  if (why) return void toast(why, "error");
+  await goFirstUntagged();
+}
+/** The first event of the chosen batch that still needs a tag; the list when everything is tagged. */
+async function goFirstUntagged() {
+  await nextTick();
+  tagging.value = null;
+  const first = nextUntaggedInBatch(events.value, null);
+  if (first) showEvent(first);
+  else tagNote.value = events.value.length ? "這一批的事件都標記完了。" : "這一批還沒有事件。";
+}
+async function exitTagging() {
+  if (!(await keepDraft())) return;
+  tagging.value = null;
+  tagNote.value = null;
+  go(tagReturn === "events" ? "dashboard" : tagReturn);
+}
+async function switchBatchFromBar() {
+  if (!(await keepDraft())) return;
+  await startTagging();
+}
+async function unlockFromPicker(b: ProjectBatch) {
+  if (!(await askConfirm({ title: "解除歸檔？", message: [`${b.cameraName} ${batchTitle(b)} 會回到「整理中」，標記與校正可以再修改。`], confirmLabel: "解除歸檔" }))) return;
+  try {
+    await api.batchAction(b.id, "reopen");
+    toast("已解除歸檔。", "ok");
+  } catch (e) {
+    toast((e as Error).message, "error");
+  }
+  await refreshPicker();
+}
+
+/** From an event card: open that event on the tagging page, inside its own batch. */
+async function tagEventFromCard(card: EventCard) {
+  const why = await openTarget(card.deploymentId, card.batchId ?? "", "events");
+  if (why) return void toast(why, "error");
+  await nextTick();
+  const ev = events.value.find((e) => e.id === card.id);
+  if (ev) showEvent(ev);
+  else toast("這個事件在批次裡找不到，可能剛被重新分組。已開啟該批次的事件清單。", "error");
+}
+
 async function afterChange() {
   correcting.value = null;
   await run(async () => {
@@ -647,12 +770,13 @@ const VIEWS: PageKey[] = ["overview", "dashboard", "files", "events", "search", 
 const PAGE_TITLE: Record<PageKey, string> = {
   overview: "所有專案",
   dashboard: "專案儀表板",
-  files: "檔案與時間校正",
+  files: "校時與檔案",
   events: "標記事件",
   upload: "匯入",
   inbox: "收件匣",
+  trips: "回收管理",
   batches: "批次整理",
-  search: "搜尋全專案",
+  search: "媒體",
   stats: "統計",
   map: "地圖",
   report: "製作報告",
@@ -676,6 +800,15 @@ const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.val
 const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
 const focusPanel = computed(() => panel.value !== null || showAccount.value);
+/** The page the person came from, so 退出 goes back there. */
+let tagReturn: PageKey = "dashboard";
+watch(page, (now, before) => {
+  if (now === "events" && before !== "events" && before !== "overview" && !SETTINGS_PAGES.includes(before)) tagReturn = before;
+});
+const focusMode = computed(() => page.value === "events" && !!current.value && !inSettings.value);
+watch(focusMode, (on) => {
+  if (!on && document.fullscreenElement) void document.exitFullscreen();
+});
 
 // 設定 replaces the sidebar; "返回" goes back to the page that was open before it.
 let pageBeforeSettings: PageKey = "overview";
@@ -877,13 +1010,24 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
 }
 
 /** A project card on the home page: open it on its dashboard, or straight into tagging when it has somewhere to tag. */
-function openFromOverview(id: string, target: "dashboard" | "events") {
+async function openFromOverview(id: string, target: "dashboard" | "events") {
   switchProject(id);
-  go(target === "events" && deploymentFor(id) ? "events" : "dashboard");
+  go("dashboard");
+  if (target !== "events" || !deploymentFor(id)) return;
+  await nextTick();
+  await loadSettled(); // the project's deployment must be loaded before the picker can name its batches
+  await startTagging();
 }
 
 /** From the project dashboard: a page, optionally on one deployment, batch and filter (a to-do keeps its scope). */
 async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?: string) {
+  if (key === "trips") tripsSection.value = flt === "import" ? "import" : "plan";
+  if (key === "events" && bId === undefined) return void startTagging(); // no batch named: ask which one
+  if (key === "events" && bId) {
+    const why = await openTarget(depId ?? deploymentId.value, bId, "events");
+    if (why) return void toast(why, "error");
+    return void (await goFirstUntagged());
+  }
   if (!depId) return go(key);
   if (bId === undefined) {
     if (depId !== deploymentId.value) deploymentId.value = depId;
@@ -1029,6 +1173,8 @@ async function applyRoute(r: RouteState) {
     }
     const target = r.deploymentId ? deployments.value.find((d) => d.id === r.deploymentId) : undefined;
     pendingEventId = r.page === "events" ? r.eventId : null;
+    // A load the boot (or the previous page) started would otherwise land after this and put its default batch back.
+    if (loadingCount.value) await loadSettled();
     if (target && target.projectId === activeProjectId.value) {
       pendingBatch = r.batchId;
       if (target.id !== deploymentId.value) deploymentId.value = target.id; // its watcher loads it, on pendingBatch
@@ -1058,15 +1204,13 @@ function openDeployment(id: string) {
   template(v-else-if="!me")
     p.session-note(v-if="sessionNote" role="status") {{ sessionNote }}
     LoginView(@logged-in="enter")
-  .app(v-else :class="{ 'events-open': page === 'events' }")
+  .app(v-else :class="{ 'events-open': page === 'events', 'focus-mode': focusMode }")
     Sidebar(
+      v-if="!focusMode"
+      @start-tagging="startTagging"
       :me="me"
       :active-project="activeProject"
-      :deployments="projectDeployments"
-      :deployment-id="deploymentId"
-      :batches="deploymentBatches"
-      :batch-id="batchId"
-      :page="page"
+      :page="page === 'batches' ? 'trips' : page"
       :collapsed="sidebarCollapsed"
       :open="drawerOpen"
       :inert="narrow && !drawerOpen"
@@ -1078,8 +1222,6 @@ function openDeployment(id: string) {
       :badges="navBadges"
       @go="key => key === page ? go(key) : leaveReport(() => go(key))"
       @switch-project="id => id !== activeProjectId && leaveReport(() => switchProject(id))"
-      @select-deployment="deploymentId = $event"
-      @select-batch="selectBatch"
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="leaveReport(logout)"
@@ -1087,7 +1229,23 @@ function openDeployment(id: string) {
     )
     .content(:inert="narrow && drawerOpen")
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
-      header.page-head(v-if="!(page === 'report' && current)" :class="{ 'settings-head': inSettings }")
+      TaggingBar(
+        v-if="focusMode && currentBatch"
+        :camera="currentBatch.cameraName"
+        :batch="batchTitle(currentBatch)"
+        :total="events.length"
+        :pending="untaggedEvents"
+        :list-open="listOpen"
+        :fullscreen="isFullscreen"
+        :can-complete="canEdit && currentBatch.curation === 'IN_PROGRESS'"
+        :locked="taggingLocked || currentLocked"
+        @exit="exitTagging"
+        @switch-batch="switchBatchFromBar"
+        @toggle-list="listOpen = !listOpen"
+        @toggle-fullscreen="toggleFullscreen"
+        @complete="actOnBatch('complete')"
+      )
+      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :class="{ 'settings-head': inSettings }")
         button.menu-btn(type="button" aria-label="開啟選單" :aria-expanded="drawerOpen" @click="openDrawer") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -1102,6 +1260,16 @@ function openDeployment(id: string) {
             span.sep(aria-hidden="true") ›
           h1 {{ pageTitle }}
         span.role(v-if="activeProject") {{ ROLE_LABEL[activeProject.role] }}
+      ScopeBar(
+        v-if="current && (page === 'files' || page === 'upload')"
+        :deployments="projectDeployments"
+        :deployment-id="deploymentId"
+        :batches="deploymentBatches"
+        :batch-id="batchId"
+        :deployment-only="page === 'upload'"
+        @select-deployment="deploymentId = $event"
+        @select-batch="selectBatch"
+      )
       main
         AppearancePanel(v-if="panel === 'settings'")
         AccountPanel(v-if="showAccount" :me="me")
@@ -1145,6 +1313,14 @@ function openDeployment(id: string) {
           :can-edit="canEdit"
           @changed="afterTag"
         )
+        EventSheetPanel(
+          v-if="panel === 'export' && activeProject"
+          :key="'sheet-' + activeProject.id"
+          :project-id="activeProject.id"
+          :project-name="activeProject.name"
+          :deployments="projectDeployments"
+          :batches="batches"
+        )
         ExportPanel(
           v-if="panel === 'export' && activeProject"
           :key="activeProject.id"
@@ -1167,21 +1343,30 @@ function openDeployment(id: string) {
           @review="openReview"
           @dismiss-review-error="reviewError = null"
         )
-        BatchesPanel(
-          v-if="panel === 'batches' && activeProject"
+        TripsPanel(
+          v-if="(panel === 'trips' || panel === 'batches') && activeProject"
           :key="activeProject.id"
+          :project-id="activeProject.id"
           :project-name="activeProject.name"
+          :can-manage="isAdmin"
+          :tab="tripsTab"
+          :can-upload="canUpload"
+          :can-inbox="canInbox"
           :batches="batches"
           :can-edit="canEdit"
           @close="panel = null"
-          @changed="run(loadDeployment)"
-          @open="openBatch"
+          @tab="onTripsTab"
+          @upload="startVisitImport"
+          @inbox="go('inbox')"
+          @batches-changed="run(loadDeployment)"
+          @open-batch="openBatch"
         )
         UploadPanel(
           v-if="panel === 'upload' && canUpload && current"
           :key="current.id"
           :deployment-id="current.id"
           :deployment-label="deploymentLabel"
+          :visit="uploadVisit"
           @close="panel = null"
           @changed="afterChange"
         )
@@ -1221,14 +1406,11 @@ function openDeployment(id: string) {
             template(v-else-if="current")
               //- on the events tab the batch card already shows files, timezone and progress: only warnings are left here
               section.summary(
-                v-if="page !== 'report' && (page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount)"
+                v-if="page !== 'report' && !ANALYSIS_PAGES.includes(page) && (page !== 'events' || counts.SUSPECT || counts.CORRECTED || processingCount || failedCount)"
                 aria-label="摘要"
               )
                 template(v-if="page !== 'events'")
-                  //- search / stats / map answer for the whole project: say that this line is the working batch, used elsewhere
-                  span.muted(v-if="ANALYSIS_PAGES.includes(page)" title="側欄選的批次，供「檔案與時間」「標記事件」使用；本頁的數字以頁內條件為準")
-                    | 工作批次（檔案與時間、標記事件使用）：{{ currentBatch ? batchTitle(currentBatch) : "全部批次" }}
-                  span.muted(v-else-if="!currentBatch && deploymentBatches.length > 1") 全部批次
+                  span.muted(v-if="!currentBatch && deploymentBatches.length > 1") 全部批次
                   span.muted 時區 {{ tz }}
                   span 共 {{ counts.ALL }} 個檔案
                   span {{ events.length }} 個事件
@@ -1244,7 +1426,9 @@ function openDeployment(id: string) {
                 :deployments="projectDeployments"
                 :batches="batches"
                 :species="species"
+                :can-tag="canEdit"
                 @play="playing = $event"
+                @tag-event="tagEventFromCard"
               )
               StatsView(
                 v-else-if="view === 'stats'"
@@ -1352,8 +1536,8 @@ function openDeployment(id: string) {
                   @edit-overlay="startOverlayEdit"
                 )
                 CorrectionList(:rows="corrections" :can-edit="canEdit && !currentLocked" @revert="revert")
-              .split(v-else ref="splitEl")
-                aside.list-col(ref="listCol" aria-label="事件清單")
+              .split(v-else ref="splitEl" :class="{ 'list-hidden': !listOpen }")
+                aside.list-col(v-show="listOpen" ref="listCol" aria-label="事件清單")
                   EventsView(
                     :events="events"
                     :tz="tz"
@@ -1371,6 +1555,7 @@ function openDeployment(id: string) {
                   p.ok(v-if="tagNote" role="status") {{ tagNote }}
                   TagPanel(
                     v-if="tagging"
+                    ref="tagPanelRef"
                     :event="tagging"
                     :species="species"
                     :project-id="current.projectId"
@@ -1396,6 +1581,18 @@ function openDeployment(id: string) {
       :readonly="playingReadonly"
       @changed="refreshQuiet"
       @close="playing = null"
+    )
+    BatchPicker(
+      v-model:show="pickerOpen"
+      :batches="batches"
+      :loading="pickerLoading"
+      :error="pickerError"
+      :can-unlock="canEdit"
+      :can-upload="canUpload"
+      @select="pickBatch"
+      @unlock="unlockFromPicker"
+      @retry="refreshPicker"
+      @go-upload="go('upload')"
     )
     ConfirmDialog
     ToastHost
@@ -1546,6 +1743,9 @@ h1 {
 }
 .ok {
   color: var(--ok);
+}
+.split.list-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 .split {
   display: grid;

@@ -49,9 +49,14 @@ const formEl = ref<HTMLFormElement | null>(null);
 /** After a species is chosen, Enter or Space on the focused button adds the tag. */
 const focusSave = () => nextTick(() => saveBtn.value?.focus());
 
+// What the form held when it was last emptied or filled from a saved tag: anything else is an unsaved draft.
+let baseline = JSON.stringify(blankForm());
 function reset() {
   Object.assign(form, blankForm());
+  baseline = JSON.stringify({ ...form });
 }
+/** True while the person has typed or picked something that is not stored yet. */
+const hasDraft = () => JSON.stringify({ ...form }) !== baseline;
 function load(o: Observation) {
   Object.assign(form, {
     type: o.type,
@@ -64,9 +69,10 @@ function load(o: Observation) {
     behavior: o.behavior ?? "",
     comments: o.comments ?? "",
   });
+  baseline = JSON.stringify({ ...form });
   void nextTick(() => formEl.value?.scrollIntoView({ block: "nearest", behavior: "smooth" })); // the list is below the form
 }
-defineExpose({ reset, load });
+defineExpose({ reset, load, hasDraft });
 </script>
 
 <template lang="pug">

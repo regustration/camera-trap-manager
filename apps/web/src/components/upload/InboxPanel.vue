@@ -2,7 +2,8 @@
 // 收件匣: files the worker found in the inbox folder. A person says which deployment each batch (one SD card) belongs to;
 // after that the worker imports it. See docs/inbox-design.md.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, api } from "@/api";
+import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, type RecoveryItem, api } from "@/api";
+import { type DayClash, dayClashOf, waitingVisitFor } from "@/lib/trips";
 import { ago } from "@/lib/project/calendar";
 import { formatBytes } from "@/lib/format";
 import { INBOX_STATUS_LABEL, assignHint, defaultDeploymentId, deploymentChoices, folderLabel, inboxOverview, scannerStale, syncNote, today } from "@/lib/upload/inbox";
@@ -24,6 +25,18 @@ const retrievedOn = reactive<Record<string, string>>({}); // batch id -> the day
 const busy = reactive<Record<string, boolean>>({});
 const notes = reactive<Record<string, string>>({}); // per-batch message (e.g. someone else assigned it first)
 const now = ref(Date.now());
+// Collected inspections still waiting for their card: the chosen deployment's oldest one is offered as the link.
+const waiting = ref<RecoveryItem[]>([]);
+const linkVisit = reactive<Record<string, boolean>>({}); // batch id -> tie it to the waiting visit (default yes)
+const clashes = reactive<Record<string, DayClash | undefined>>({});
+const visitFor = (b: InboxBatch) => (picked[b.id] ? waitingVisitFor(waiting.value, picked[b.id]!) : null);
+async function loadWaiting() {
+  try {
+    waiting.value = (await api.recovery(props.projectId)).pending;
+  } catch {
+    waiting.value = []; // the inbox still works without the link
+  }
+}
 let timer: ReturnType<typeof setInterval> | undefined;
 let loading = false;
 
@@ -32,7 +45,8 @@ async function load() {
   loading = true;
   try {
     const before = data.value?.batches.filter((b) => b.status === "REVIEW" || b.status === "PROCESSING").length ?? 0;
-    data.value = await api.inbox(props.projectId);
+    const [inbox] = await Promise.all([api.inbox(props.projectId), loadWaiting()]);
+    data.value = inbox;
     error.value = null;
     // An unset v-model shows a blank select; "" selects the disabled placeholder option instead.
     // Preselect only when it is unambiguous (see defaultDeploymentId); the person still presses the button.
@@ -68,20 +82,33 @@ const hintFor = (b: InboxBatch) => {
 const mmdd = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 const dayRange = (a: string, z: string) => (a === z ? mmdd(a) : `${mmdd(a)}–${mmdd(z)}`);
 
-async function assign(b: InboxBatch) {
+async function assign(b: InboxBatch, confirmed = false) {
   const dep = picked[b.id];
   if (!dep || busy[b.id]) return;
   busy[b.id] = true;
   delete notes[b.id];
+  clashes[b.id] = undefined;
+  const v = visitFor(b);
+  const link = v && linkVisit[b.id] !== false ? { visitId: v.id, ...(confirmed ? { confirmDateMismatch: true } : {}) } : undefined;
   try {
-    await api.assignInboxBatch(b.id, dep, retrievedOn[b.id] || undefined);
+    await api.assignInboxBatch(b.id, dep, retrievedOn[b.id] || undefined, link);
     await load();
   } catch (e) {
+    const clash = e instanceof ApiError ? dayClashOf(e.body) : null;
+    if (clash) {
+      clashes[b.id] = clash;
+      return;
+    }
     notes[b.id] = e instanceof ApiError && e.status === 409 ? "這個批次剛剛已經被別人指派了，已重新整理。" : e instanceof Error ? e.message : String(e);
     await load();
   } finally {
     busy[b.id] = false;
   }
+}
+/** Choosing a deployment that has a waiting inspection: the collection day follows that inspection. */
+function onPick(b: InboxBatch) {
+  const v = visitFor(b);
+  if (v?.actualOn) retrievedOn[b.id] = v.actualOn;
 }
 
 const range = (b: InboxBatch) => {
@@ -146,13 +173,20 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
         .assign
           label
             | 這批檔案屬於哪個布設？ 
-            select(v-model="picked[b.id]")
+            select(v-model="picked[b.id]" @change="onPick(b)")
               option(value="" disabled) 選擇相機與布設
               option(v-for="c in choicesFor(b)" :key="c.id" :value="c.id") {{ c.label }}{{ c.fits ? "（時間吻合）" : "" }}
           label
             | 回收日 
             input(v-model="retrievedOn[b.id]" type="date" required)
           button.primary(:disabled="!picked[b.id] || !retrievedOn[b.id] || busy[b.id]" @click="assign(b)") {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
+        label.small(v-if="visitFor(b)")
+          input(type="checkbox" :checked="linkVisit[b.id] !== false" @change="linkVisit[b.id] = ($event.target as HTMLInputElement).checked")
+          |  這是巡檢「{{ visitFor(b)!.cameraName }} · {{ visitFor(b)!.actualOn }} 回收」的記憶卡（匯入完成後待匯入才會消失）
+        p.note.warn.small(v-if="clashes[b.id]" role="alert")
+          | 巡檢日期是 {{ clashes[b.id]!.visitDay }}，回收日填了 {{ clashes[b.id]!.batchDay }}。
+          button.link(@click="assign(b, true)") 確定是同一張卡，仍要連結
+          |  或把回收日改成巡檢日期。
         template(v-if="hintFor(b)")
           p.note.warn.small(v-if="hintFor(b)!.overlap" role="status") 這張卡的檔案從 {{ hintFor(b)!.firstDay }} 開始，早於這個布設上一批（{{ hintFor(b)!.previous!.name ?? "未命名" }}）的回收日 {{ hintFor(b)!.previous!.retrievedOn }}，日期重疊了。可能是 SD 卡放錯布設，或相機時鐘不對，請確認；確定沒問題仍可指派。
           p.muted.small(v-else)

@@ -5,6 +5,8 @@ export class ApiError extends Error {
   /** Extra detail some errors carry (e.g. export problems). */
   issues?: ExportIssue[];
   status: number;
+  /** The parsed error body, for callers that need more than the message (a stale save returns the current record). */
+  body?: unknown;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
@@ -31,19 +33,21 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     // Wrong credentials on the login form are a normal 401, not an expired session.
     if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/me") onUnauthorized();
-    throw new ApiError(res.status, body?.message ?? body?.error ?? `HTTP ${res.status}`);
+    const err = new ApiError(res.status, body?.message ?? body?.error ?? `HTTP ${res.status}`);
+    err.body = body;
+    throw err;
   }
   return body as T;
 }
 
 /** POST JSON, expect a file back. Errors come back as JSON like everywhere else. */
-export async function download(path: string, body: unknown): Promise<{ blob: Blob; filename: string }> {
-  const res = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+export async function download(path: string, body?: unknown): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(
+    path,
+    body === undefined
+      ? { method: "GET", credentials: "same-origin" }
+      : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  );
   if (!res.ok) {
     if (res.status === 401) onUnauthorized();
     const err = await res.json().catch(() => null);
