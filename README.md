@@ -11,6 +11,7 @@ apps/web        Vue 3 + Vite + vue-router：登入、媒體清單、時間校正
 packages/core   純邏輯：時間（牆上時鐘/UTC/校正/異常偵測）、檔名、ffprobe、儲存介面（`LocalStorage`，指到資料夾；可指到 pCloud Drive）、事件分組
 packages/services 匯入、時間重算、事件分組、收件匣（掃描器/處理器）：要讀寫資料庫的邏輯，api 與 worker 共用
 packages/db     Prisma schema 與 migration
+apps/report-api Cloudflare Worker：從 R2 提供已發佈的報告（只讀）
 packages/pcloud pCloud API client + P0 驗證腳本（OAuth App 已核准；只有「製作報告」發佈時用來建立／撤銷公開連結，檔案本身仍走 pCloud Drive）
 docs/           計畫與進度、架構圖、部署與報告規劃（R2）、拆開部署的驗證記錄、收件匣設計、備份、樣本分析、pCloud API 申請（見文末「文件」）
 ```
@@ -44,7 +45,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 ```
 
 - **限制**：API 與 worker 必須跑在裝了 pCloud Drive 的 Windows 電腦上，Drive 要保持開啟。放到一般伺服器就不能用，要等 API 版 `PCloudStorage`（見 [roadmap §5](docs/roadmap.md)）。
-- **規劃中（尚未實作，2026-12-02）**：之後要把 API 與資料庫放到雲端時，**影片不會經過雲端主機**：720p 瀏覽版改放 Cloudflare R2，由 API 簽發短效網址讓瀏覽器直接播放；原始檔留在 pCloud，只在匯入機台（worker 與 pCloud Drive 所在的電腦）觀看。（「分析報告」已不走這條路：改用報告網站加 pCloud 公開連結，見下方「製作報告」。）**目前程式仍是上面的單機架構，不需要任何新設定。** 完整規劃與費用推估見 [docs/deployment-plan.md](docs/deployment-plan.md)。
+- **Cloudflare 上的副本（2026-12-22，選用）**：資料庫與程式都留在本機。填了 R2 金鑰後，worker 把 720p 瀏覽版複製到私有 bucket，播放改由 R2 提供；發佈的報告也複製到另一個 bucket，由 Cloudflare Worker（`apps/report-api`）提供，本機關機時讀者仍看得到。沒填就和單機一樣。設定見 `.env.example` 與 [docs/deployment-plan.md](docs/deployment-plan.md)。
 - **本機快取**：pCloud Drive 讀寫會經過本機快取，預設放在系統碟。本專案已把它搬到 `D:\.pcloud`（在 pCloud Drive 的設定裡改），並在 `.env` 設 `PCLOUD_CACHE_DIR` 讓匯入反壓知道要看哪個資料夾。
 - **一次不要匯入太多**：實測（[split-architecture.md](docs/split-architecture.md) E4）Drive 的「快取上限」**不限制還沒上傳完的檔案**：8 GiB 一次丟進去，本機 9 秒就「複製完成」，快取卻長到上限的近 2 倍，雲端要約 27 分鐘（約 5 MB/s）才完整。程式有加反壓（見「收件匣匯入」的「匯入反壓」），但門檻是估計值、**64 GB 批量沒實測過**（只測到 8 GiB），所以**每批仍不要超過一張 SD 卡（約 64 GB）**，並確認快取所在磁碟夠用。
 - **Drive 要自己重新啟動**：實測強制結束 Drive 後，重啟會把未傳完的檔案續傳完（內容一致），但 Drive 不會自己回來；長期使用要設開機自動啟動。
@@ -110,7 +111,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 
 **已移除的 Notion 發佈**（2026-12-20）：報告不再上傳到 Notion，`NOTION_TOKEN`、`NOTION_PARENT_PAGE_ID` 已不使用，可從 `.env` 刪掉。之前發佈的 Notion 頁面不會自動刪除，需要時請在 Notion 自行刪除。
 
-**費用與限制**：pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。viewer 的設定檔目前指向 `http://localhost:3000`，只有這台電腦能讀到資料；要給別人看，需先讓 API 有對外網址再重新部署 viewer。
+**費用與限制**：pCloud 公開連結的下載流量算在你的 pCloud 帳號。設計與流程圖見 [docs/deployment-plan.md §3.3](docs/deployment-plan.md)。讀者要在本機關機時也能看，需設定 `R2_REPORTS_*`、部署 `apps/report-api`，再用它的網址當 `REPORT_API_BASE` 重新部署 viewer；步驟見 [docs/deployment-plan.md](docs/deployment-plan.md)。之前已發佈的報告用 `pnpm --filter @ctm/api cli upload-reports` 補傳。
 
 ## 媒體（搜尋全專案）
 
@@ -198,7 +199,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 | `UPLOAD_ENABLED=false`（也接受 `0`、`off`、`no`） | 網頁上傳不存在；沒設或其他值＝開 |
 | `PUBLIC_MODE=true` | 保險：只要 `INBOX_DIR` 有設，或 API 的 `UPLOAD_ENABLED` 沒關，**API 與 worker 拒絕啟動**並印出原因 |
 
-**單機（個人使用）**：不用設任何東西，行為和以前一樣，只是只有專案管理員看得到。**公開機台**：不設 `INBOX_DIR`、設 `UPLOAD_ENABLED=false`、設 `PUBLIC_MODE=true`，這樣就算誤把匯入機台的 `.env` 複製過去，也會在啟動時被擋下來，而不是悄悄開著。資料庫是兩台共用的，所以必須在後端關掉，只靠前端隱藏擋不住直接呼叫 API。設計與理由見 [docs/split-architecture.md §7.2](docs/split-architecture.md)（2026-12-02 的新規劃沿用這套開關，公開平台另外還要有 R2 設定，見 [docs/deployment-plan.md](docs/deployment-plan.md)；尚未實作）。
+**單機（個人使用）**：不用設任何東西，行為和以前一樣，只是只有專案管理員看得到。**公開機台**：不設 `INBOX_DIR`、設 `UPLOAD_ENABLED=false`、設 `PUBLIC_MODE=true`，這樣就算誤把匯入機台的 `.env` 複製過去，也會在啟動時被擋下來，而不是悄悄開著。資料庫是兩台共用的，所以必須在後端關掉，只靠前端隱藏擋不住直接呼叫 API。設計與理由見 [docs/split-architecture.md §7.2](docs/split-architecture.md)（目前沒有架公開機台：外部讀者只看報告，由 Cloudflare Worker 提供，見 [docs/deployment-plan.md](docs/deployment-plan.md)。這套開關保留備用）。
 
 ## 專案與成員
 
@@ -372,11 +373,11 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 | 文件 | 內容 |
 |---|---|
 | [docs/roadmap.md](docs/roadmap.md) | 整個計畫與目前進度、還沒做的事、已知限制 |
-| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開）：程式分工、匯入流程、現在與規劃中的部署（R2）、製作報告流程（已實作）與規劃中的播放流程 |
+| [docs/architecture.html](docs/architecture.html) | 架構與流程圖（用瀏覽器開）：程式分工、匯入流程、部署（本機＋R2＋Worker）、製作報告流程與播放流程 |
 | [docs/report-viewer-design.md](docs/report-viewer-design.md) | 報告網站設計：pCloud 靜態 viewer、公開唯讀 API、公開資料的白名單、發佈流程與驗證記錄 |
 | [docs/batch-plan.md](docs/batch-plan.md) | 批次整理的設計（SD 卡批次、整理狀態與歸檔、事件分組）；已實作 |
 | [docs/inbox-design.md](docs/inbox-design.md) | 收件匣匯入的設計與實作時的調整 |
-| [docs/deployment-plan.md](docs/deployment-plan.md) | **上雲規劃（尚未實作，先不排工）**：API／資料庫上雲、影片走 Cloudflare R2、容量與費用推估、決策記錄；§3.3 是報告網站的流程 |
+| [docs/deployment-plan.md](docs/deployment-plan.md) | R2 與報告 Worker 的現況和設定步驟；原本的上雲規劃（不做了）留作紀錄，含容量與費用推估；§3.3 是報告網站的流程 |
 | [docs/split-architecture.md](docs/split-architecture.md) | 公開機台與匯入機台拆開部署的驗證實驗與結果（E0–E7）、匯入反壓與縮圖存資料庫的設計 |
 | [docs/backup.md](docs/backup.md) | 資料庫與關鍵影片備份 |
 | [docs/lan-serve.md](docs/lan-serve.md) | 暫時對區網開放（`pnpm serve:lan`）：啟動步驟、防火牆、帳號、worker、風險與疑難排解 |

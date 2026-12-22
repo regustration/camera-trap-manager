@@ -1,6 +1,6 @@
 # 第二輪 Code Review 修正與驗收紀錄
 
-2026-12-22，`feature/p7-naive-only`。前次審核基準 `fb511e5`，接續的 HEAD 為 `d1b1ca3`。本輪在同一工作區修正 [第二輪審核的 15 項結果](codex-review-round2.md)，沿用 [R0–R7 計畫](claude-remediation-plan.md) 與 [P7 視覺規範](styling.md)。程式碼與增量遷移目前在工作樹中，尚未提交、合併或部署。
+2026-12-22，`feature/p7-naive-only`。前次審核基準 `fb511e5`，接續的 HEAD 為 `d1b1ca3`。本輪在同一工作區修正 第二輪審核的 15 項結果，沿用 R0–R7 計畫 與 [P7 視覺規範](styling.md)。程式碼與增量遷移目前在工作樹中，尚未提交、合併或部署。
 
 ## 驗收摘要
 

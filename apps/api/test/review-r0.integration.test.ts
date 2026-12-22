@@ -1,4 +1,4 @@
-// R0 regression cases for the 4e9149d..fb511e5 review (docs/codex-review-4e9149d.md). Each case builds its own data
+// R0 regression cases for the 4e9149d..fb511e5 review (report in git history: docs/codex-review-4e9149d.md). Each case builds its own data
 // (the A01–A04 outing of recovery.integration.test.ts) and does not depend on another case or on test order.
 // T01 → review 01, T02 → 02, T03a/T03b → 03, T11 → 11.
 import { LocalStorage } from "@ctm/core";

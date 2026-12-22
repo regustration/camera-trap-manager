@@ -18,7 +18,7 @@
 | 用途 | 基準與做法 | 參考 |
 |---|---|---|
 | 狀態 | 無底框，7px 圓點與文字間隔 6px。「待登記」用琥珀色，「已暫存」用綠色。始終保留狀態名稱 | [FieldTrip.vue](../apps/web/src/p7/FieldTrip.vue) 的 `visit-status` |
-| 日期 | 同一外框內以斜線分隔年、月、日，聚焦時只強調該段。原生數字輸入搭配 `NPopover` 及 `NDatePicker`。左右移動、上下調整，可貼上完整日期。純日期傳遞 `YYYY-MM-DD`，無效值不可儲存 | [VisitDate.vue](../apps/web/src/p7/VisitDate.vue) |
+| 日期 | 同一外框內以斜線分隔年、月、日，聚焦時只強調該段。原生數字輸入搭配 `NPopover` 及 `NDatePicker`。左右移動、上下調整，可貼上完整日期。純日期傳遞 `YYYY-MM-DD`，無效值不可儲存 | [DateField.vue](../apps/web/src/components/shared/DateField.vue) |
 | 圖文按鈕 | `NButton` 內以 `inline-flex`、`align-items: center` 將圖示與文字置中，間隔 6px。純圖示按鈕需有可讀名稱 | 「調整佈設」的 `icon-label` |
 | 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，40px 外框內留 3px，選中項高 32px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | 「回收結果」及 [Radio 主題](../apps/web/src/p7/Preview.vue) |
 

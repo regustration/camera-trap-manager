@@ -37,6 +37,19 @@
 
 ## 2. 目標架構
 
+**現在的架構（2026-12-22，取代下圖）：**
+
+```
+你的電腦：網站＋API、worker、PostgreSQL、pCloud Drive（正本都在這裡）
+   │ worker 上傳瀏覽版            │ API 發佈／撤銷報告
+   ▼                              ▼
+R2 camera-trap-manager（私有）   R2 ctm-reports（私有）
+   ▲ 本機瀏覽器用簽章網址播放      ▲ 只讀
+                                  Cloudflare Worker ◀── 報告網站（pCloud Public Folder）◀── 讀者
+```
+
+下圖是先前的雲端規劃，不做了：
+
 ```
                          控制面（小流量、可預測）
 ┌────────────┐        ┌─────────────────────────┐       ┌────────────────┐
