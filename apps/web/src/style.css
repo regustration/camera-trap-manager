@@ -174,12 +174,37 @@
   body {
     margin: 0;
   }
-  button,
-  input,
-  select,
-  textarea {
-    font: inherit;
-    color: inherit;
+  /* Leave Naive's own controls alone, including controls in teleported panels.
+     Match the full class prefix, even if a caller supplies an extra class first. */
+  :where(:not([class^="n-"], [class*=" n-"])) {
+    &:is(button, input, select, textarea) {
+      font: inherit;
+      color: inherit;
+    }
+    &:is(button) {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      &:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+    &:is(input, select) {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    /* Low specificity lets individual components size their own controls. */
+    &:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="image"]), select) {
+      height: var(--control-h);
+    }
   }
   .mono {
     font-variant-numeric: tabular-nums;
@@ -190,20 +215,6 @@
     color: var(--muted);
   }
 
-  button {
-    border: 1px solid var(--line);
-    background: var(--surface);
-    border-radius: 6px;
-    padding: 6px 12px;
-    cursor: pointer;
-  }
-  button:hover:not(:disabled) {
-    border-color: var(--accent);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
   button.primary {
     background: var(--accent);
     border-color: var(--accent);
@@ -237,22 +248,9 @@
     padding: 2px 6px;
     color: var(--accent);
   }
-  :focus-visible {
+  :focus-visible:where(:not(.n-input input, .n-input textarea, .n-base-selection input)) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-
-  input,
-  select {
-    border: 1px solid var(--line);
-    background: var(--surface);
-    border-radius: 6px;
-    padding: 6px 8px;
-  }
-  /* One height for every single-line control, so a text box, a number box, a date box and a select side by side line up.
-     :where() keeps this at the lowest specificity: a component can still size its own. Check boxes, radios and the like keep theirs. */
-  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="image"]), select) {
-    height: var(--control-h);
   }
 
   .badge {

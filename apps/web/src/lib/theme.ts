@@ -1,7 +1,7 @@
 // Manual colour theme: "system" follows the OS (prefers-color-scheme), "light"/"dark" force one.
 // The choice lives in localStorage and as data-theme on <html>; style.css reads the attribute.
 // index.html applies the stored value before the first paint (keep THEME_KEY there in step).
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -33,6 +33,18 @@ function apply(mode: ThemeMode) {
 
 export const themeMode = ref<ThemeMode>(read());
 apply(themeMode.value);
+
+// CSS follows the same media query when data-theme is absent. Share the resolved
+// value between the Naive UI provider and the appearance settings.
+const scheme = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+const systemDark = ref(scheme?.matches ?? false);
+function updateScheme(event: MediaQueryListEvent) {
+  systemDark.value = event.matches;
+}
+scheme?.addEventListener("change", updateScheme);
+import.meta.hot?.dispose(() => scheme?.removeEventListener("change", updateScheme));
+
+export const isDark = computed(() => themeMode.value === "system" ? systemDark.value : themeMode.value === "dark");
 
 export function cycleTheme() {
   setTheme(nextTheme(themeMode.value));

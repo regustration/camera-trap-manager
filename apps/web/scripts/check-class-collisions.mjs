@@ -13,9 +13,10 @@ import { fileURLToPath } from "node:url";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const assets = path.join(web, "dist/assets");
-const cssFile = fs.readdirSync(assets).find((f) => f.endsWith(".css"));
-if (!cssFile) throw new Error("no built css in dist/assets: run the build first");
-const css = fs.readFileSync(path.join(assets, cssFile), "utf8");
+// Screens loaded on demand have CSS files of their own; the utilities layer is in the entry stylesheet.
+const cssFiles = fs.readdirSync(assets).filter((f) => f.endsWith(".css"));
+if (!cssFiles.length) throw new Error("no built css in dist/assets: run the build first");
+const css = cssFiles.map((f) => fs.readFileSync(path.join(assets, f), "utf8")).find((text) => text.includes("@layer utilities{")) ?? "";
 
 // the utilities layer: from "@layer utilities{" to its matching brace
 const start = css.indexOf("@layer utilities{");

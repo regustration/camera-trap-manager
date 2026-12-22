@@ -12,7 +12,7 @@ export const toasts = reactive<Toast[]>([]);
 let seq = 0;
 
 /** Long messages stay a little longer so they can be read. */
-const lifetime = (text: string) => Math.min(9000, 3500 + text.length * 60);
+export const toastLifetime = (text: string) => Math.min(9000, 3500 + text.length * 60);
 
 export function dismissToast(id: number) {
   const at = toasts.findIndex((t) => t.id === id);
@@ -22,5 +22,5 @@ export function dismissToast(id: number) {
 export function toast(text: string, kind: Toast["kind"] = "ok") {
   const id = ++seq;
   toasts.push({ id, text, kind });
-  setTimeout(() => dismissToast(id), lifetime(text));
+  setTimeout(() => dismissToast(id), toastLifetime(text) + 1000); // the message layer removes it first; this is the backstop
 }

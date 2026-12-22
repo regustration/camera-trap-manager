@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { buildPath, parsePath, type RouteState } from "@/lib/routes";
 import {
@@ -15,8 +15,6 @@ import {
   type ProjectBatch,
   type Species,
 } from "@/api";
-import AccountPanel from "@/components/layout/AccountPanel.vue";
-import AppearancePanel from "@/components/layout/AppearancePanel.vue";
 import BatchesPanel from "@/components/upload/BatchesPanel.vue";
 import type { BatchAction } from "@/components/upload/BatchBar.vue";
 import CorrectionList from "@/components/tagging/CorrectionList.vue";
@@ -26,24 +24,18 @@ import OverlayValuesPanel from "@/components/tagging/OverlayValuesPanel.vue";
 import EventsView from "@/components/tagging/EventsView.vue";
 import ExportPanel from "@/components/analysis/ExportPanel.vue";
 import InboxPanel from "@/components/upload/InboxPanel.vue";
-import LoginView from "@/components/layout/LoginView.vue";
 import ManagePanel from "@/components/manage/ManagePanel.vue";
 import MediaTable from "@/components/tagging/MediaTable.vue";
-import MembersPanel from "@/components/project/MembersPanel.vue";
 import MapView from "@/components/manage/MapView.vue";
 import OverviewView from "@/components/project/OverviewView.vue";
-import ConfirmDialog from "@/components/shared/ConfirmDialog.vue";
-import ToastHost from "@/components/shared/ToastHost.vue";
 import ProjectDashboard from "@/components/project/ProjectDashboard.vue";
 import SearchView from "@/components/analysis/SearchView.vue";
 import StatsView from "@/components/analysis/StatsView.vue";
-import ProjectsPanel from "@/components/project/ProjectsPanel.vue";
 import ReportView from "@/components/analysis/ReportView.vue";
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
 import SpeciesPanel from "@/components/species/SpeciesPanel.vue";
 import TagPanel from "@/components/tagging/TagPanel.vue";
 import UploadPanel from "@/components/upload/UploadPanel.vue";
-import UsersPanel from "@/components/project/UsersPanel.vue";
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
 import { ROLE_LABEL, canEditRole, canUseImport, isAdminRole, isProcessing, overlayMismatches } from "@/lib/format";
 import { ALL_BATCHES, batchTitle, batchesOf, defaultBatchId, lockedBatchIds, resolveReviewTarget, validBatchId } from "@/lib/batches";
@@ -62,6 +54,16 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
 type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "batches" | "users" | "settings" | null;
+
+// Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
+const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
+const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
+const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
+const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
+const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
+const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
+const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
+const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);

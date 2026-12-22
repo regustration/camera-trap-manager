@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
 import { reactive, ref } from "vue";
+import { NButton, NInput } from "naive-ui";
 import { api, type MeResponse } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
@@ -76,26 +77,26 @@ const remove = (id: string) =>
           td {{ ROLE_LABEL[p.role] }}
           td.end
             template(v-if="p.role === 'ADMIN'")
-              button.link(v-if="confirmDelete !== p.id" @click="emit('members', p.id)") 成員
+              NButton(v-if="confirmDelete !== p.id" text type="primary" @click="emit('members', p.id)") 成員
               template(v-if="confirmDelete === p.id")
-                button.danger(:disabled="busy" @click="remove(p.id)") 確定刪除
-                button.link(@click="confirmDelete = null") 取消
+                NButton(type="error" size="small" :disabled="busy" @click="remove(p.id)") 確定刪除
+                NButton(text type="primary" @click="confirmDelete = null") 取消
               template(v-else)
-                button.link(@click="startEdit(p)") 編輯
-                button.link(title="專案底下沒有任何布設時才能刪除" @click="confirmDelete = p.id") 刪除
+                NButton(text type="primary" @click="startEdit(p)") 編輯
+                NButton(text type="primary" title="專案底下沒有任何布設時才能刪除" @click="confirmDelete = p.id") 刪除
     p.muted(v-else) 你還沒有任何專案。建立一個開始使用。
     form(@submit.prevent="save")
       h3 {{ editingId ? "編輯專案" : "建立專案" }}
       .fields
         label
           | 名稱 
-          input(v-model="form.name" type="text" maxlength="100" required placeholder="例如：2026 夏季樣區")
+          NInput(v-model:value="form.name" :input-props="{ maxlength: 100, required: true }" placeholder="例如：2026 夏季樣區")
         label.wide
           | 說明（選填） 
-          input(v-model="form.description" type="text" maxlength="2000")
+          NInput(v-model:value="form.description" placeholder="" :input-props="{ maxlength: 2000 }")
       .actions
-        button.primary(type="submit" :disabled="busy || !form.name.trim()") {{ editingId ? "儲存變更" : "建立專案" }}
-        button(v-if="editingId" type="button" @click="reset") 取消編輯
+        NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || !form.name.trim()") {{ editingId ? "儲存變更" : "建立專案" }}
+        NButton(v-if="editingId" @click="reset") 取消編輯
     p.err(v-reveal v-if="error" role="alert") {{ error }}
     p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
@@ -169,8 +170,8 @@ label.wide {
   }
 }
 /* edit / members / delete sit a little apart, so a slip does not hit 刪除 */
-td.end button + button,
-td.end button + template + button {
+td.end .n-button + .n-button,
+td.end .n-button + template + .n-button {
   margin-left: 14px;
 }
 </style>

@@ -2,10 +2,16 @@
 // 批次整理: every batch (one SD card of one camera) of the project, grouped by the day it was collected.
 // Where a batch stands (整理中 → 已完成 → 已歸檔), and the moves between those states. The list itself belongs to
 // App.vue, which reloads it after a change (`changed`).
-import { computed, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, reactive, ref } from "vue";
 import { ApiError, type ProjectBatch, api } from "@/api";
+import StatusDot from "@/components/shared/StatusDot.vue";
+import { type BatchEdit, planBatchEdit } from "@/lib/batchEdit";
+import type { DateFieldState } from "@/lib/dates";
 import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "@/lib/batches";
 import type { BatchAction } from "./BatchBar.vue";
+
+// The form pulls in Naive UI inputs and the date field: load it the first time someone edits.
+const BatchEditForm = defineAsyncComponent(() => import("./BatchEditForm.vue"));
 
 const props = defineProps<{
   projectName: string;
@@ -24,7 +30,10 @@ const asking = reactive<{ id: string | null; action: "complete" | "archive" | nu
 const askingAbout = (b: ProjectBatch, action: "complete" | "archive") => asking.id === b.id && asking.action === action;
 
 // One batch being renamed.
-const editing = reactive<{ id: string | null; name: string; retrievedOn: string }>({ id: null, name: "", retrievedOn: "" });
+const editing = reactive<{ id: string | null; name: string; retrievedOn: string | null; dayState: DateFieldState; tried: boolean; error: { field: "name" | "retrievedOn" | "save"; message: string } | null }>({
+  id: null, name: "", retrievedOn: null, dayState: "empty", tried: false, error: null,
+});
+const stateTone = (b: ProjectBatch) => (b.curation === "IN_PROGRESS" ? "pending" : b.curation === "COMPLETED" ? "ok" : "muted");
 
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
@@ -55,29 +64,38 @@ function ask(b: ProjectBatch, action: "complete" | "archive") {
 }
 
 function startEdit(b: ProjectBatch) {
+  if (b.curation === "ARCHIVED" || !props.canEdit) return; // locked, or read-only: the server refuses it as well
   editing.id = b.id;
   editing.name = b.name ?? "";
-  editing.retrievedOn = b.retrievedOn ?? "";
+  editing.retrievedOn = b.retrievedOn;
+  editing.dayState = b.retrievedOn ? "valid" : "empty";
+  editing.tried = false;
+  editing.error = null;
   failed.value = null;
+}
+function cancelEdit() {
+  editing.id = null;
+  editing.error = null;
 }
 async function saveEdit(b: ProjectBatch) {
   if (busy.value) return;
-  const name = editing.name.trim();
-  const body: { name?: string; retrievedOn?: string } = {};
-  if (name && name !== b.name) body.name = name;
-  if (editing.retrievedOn && editing.retrievedOn !== b.retrievedOn) body.retrievedOn = editing.retrievedOn;
-  if (!Object.keys(body).length) {
-    editing.id = null;
+  editing.tried = true;
+  const plan: BatchEdit = planBatchEdit(b, { name: editing.name, retrievedOn: editing.retrievedOn, dayState: editing.dayState });
+  if (plan.kind === "none") return cancelEdit();
+  if (plan.kind === "error") {
+    editing.error = { field: plan.field, message: plan.message };
     return;
   }
   busy.value = true;
-  failed.value = null;
+  editing.error = null;
   try {
-    await api.updateBatch(b.id, body);
+    await api.updateBatch(b.id, plan.body);
     editing.id = null;
-    emit("changed");
+    emit("changed"); // regroup by the (possibly new) collection day
   } catch (e) {
-    failed.value = message(e);
+    // Keep the draft so it can be corrected and sent again. A name clash belongs next to the name.
+    editing.error = { field: e instanceof ApiError && e.status === 409 ? "name" : "save", message: message(e) };
+    if (e instanceof ApiError && e.status === 409 && !/同名/.test(e.message)) emit("changed"); // it moved under us: show what it is now
   } finally {
     busy.value = false;
   }
@@ -109,7 +127,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
             .line
               strong {{ b.cameraName }}
               span.name.mono {{ batchTitle(b) }}
-              span.state(:class="b.curation") {{ CURATION_LABEL[b.curation] }}
+              StatusDot(:tone="stateTone(b)") {{ b.curation === 'ARCHIVED' ? '已歸檔・已鎖定' : CURATION_LABEL[b.curation] }}
             .muted.small
               template(v-if="b.locationName") {{ b.locationName }} ·
               template(v-if="rangeLabel(b)") {{ rangeLabel(b) }} ·
@@ -127,15 +145,18 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
                 template(v-if="b.untaggedEventCount") 待標 {{ b.untaggedEventCount }}
                 template(v-else-if="b.eventCount") 全部標完
                 template(v-else) 沒有事件
-            form.edit(v-if="editing.id === b.id" @submit.prevent="saveEdit(b)")
-              label
-                | 名稱 
-                input(v-model="editing.name" maxlength="60" required)
-              label
-                | 回收日 
-                input(v-model="editing.retrievedOn" type="date" required)
-              button.primary(type="submit" :disabled="busy") 儲存
-              button(type="button" :disabled="busy" @click="editing.id = null") 取消
+            BatchEditForm(
+              v-if="editing.id === b.id"
+              :batch="b"
+              :busy="busy"
+              :error="editing.error"
+              v-model:name="editing.name"
+              v-model:retrieved-on="editing.retrievedOn"
+              @state="editing.dayState = $event"
+              @touch="editing.error = null"
+              @save="saveEdit(b)"
+              @cancel="cancelEdit"
+            )
             p.ask.small(v-if="askingAbout(b, 'complete')")
               | 還有 {{ b.untaggedEventCount }} 個事件沒標記，仍要標記為完成？ 
               button.primary(type="button" :disabled="busy" @click="act(b, 'complete')") 確定
@@ -226,18 +247,6 @@ h3 {
   gap: 8px;
   flex-wrap: wrap;
 }
-.state {
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  background: var(--ok-bg);
-  color: var(--accent);
-}
-.state.ARCHIVED {
-  background: var(--surface);
-  color: var(--muted);
-}
 .prog {
   display: flex;
   align-items: center;
@@ -265,19 +274,12 @@ h3 {
   align-items: flex-start;
   gap: 6px;
 }
-.edit,
 .ask {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 4px 0 0;
-}
-.edit label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.85rem;
 }
 .empty {
   margin: 12px 0;

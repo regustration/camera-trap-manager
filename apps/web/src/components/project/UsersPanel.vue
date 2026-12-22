@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { floatNextTo } from "@/lib/floating";
 import { vReveal } from "@/lib/reveal";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { NButton, NDropdown, NInput } from "naive-ui";
 import { api, type UserRow } from "@/api";
 import { ROLE_LABEL } from "@/lib/format";
 
@@ -40,42 +40,42 @@ async function act(fn: () => Promise<unknown>, done: string) {
   }
 }
 
-// Row actions live in one "⋯" menu. It is position: fixed because the table scrolls and would clip a dropdown; it
-// follows its button while the page scrolls and closes once the button is out of sight.
+// Row actions live in one "⋯" menu (a Naive UI dropdown, mounted outside the scrolling table so it is never clipped).
 const menuFor = ref<string | null>(null);
-const menuAnchor = ref<HTMLElement | null>(null);
-const menuEl = ref<HTMLElement | null>(null);
-const menuUser = computed(() => users.value.find((u) => u.id === menuFor.value) ?? null);
-let stopFloat: (() => void) | null = null;
-watch(menuEl, (el) => {
-  stopFloat?.();
-  stopFloat = el && menuAnchor.value ? floatNextTo(menuAnchor.value, el, { onHidden: () => (menuFor.value = null) }) : null;
-});
-
-function toggleMenu(u: UserRow, e: MouseEvent) {
-  if (menuFor.value === u.id) {
-    menuFor.value = null;
-    return;
-  }
-  menuAnchor.value = e.currentTarget as HTMLElement;
-  menuFor.value = u.id;
+const setMenu = (id: string, open: boolean) => {
+  if (open) menuFor.value = id;
+  else if (menuFor.value === id) menuFor.value = null;
+};
+// Esc closes the menu (and only the menu) and hands focus back to the button that opened it.
+function onEsc(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !menuFor.value) return;
+  const id = menuFor.value;
+  menuFor.value = null;
+  e.stopPropagation();
+  void nextTick(() => document.querySelector<HTMLElement>(`[data-kebab="${id}"]`)?.focus());
 }
-const closeMenu = () => (menuFor.value = null);
-function onDocClick(e: MouseEvent) {
-  if (menuFor.value && !(e.target as HTMLElement).closest(".kebab, .kmenu")) closeMenu();
+onMounted(() => window.addEventListener("keydown", onEsc, true));
+onBeforeUnmount(() => window.removeEventListener("keydown", onEsc, true));
+type RowAction = "reset" | "enable" | "disable" | "super-off" | "super-on";
+function menuOptions(u: UserRow) {
+  const self = u.id === props.currentUserId;
+  return [
+    { key: "reset", label: self ? "重設密碼（自己請用「帳號」）" : "重設密碼", disabled: busy.value || self },
+    u.disabled
+      ? { key: "enable", label: "啟用", disabled: busy.value }
+      : { key: "disable", label: self ? "停用（不能停用自己）" : "停用", disabled: busy.value || self },
+    u.isSuperuser
+      ? { key: "super-off", label: "取消系統管理員", disabled: busy.value }
+      : { key: "super-on", label: "設為系統管理員", disabled: busy.value || u.disabled },
+  ];
 }
-function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape") closeMenu();
+function onMenu(u: UserRow, key: RowAction) {
+  menuFor.value = null;
+  if (key === "reset") startReset(u);
+  else if (key === "enable") void setDisabled(u, false);
+  else if (key === "disable") askDisable(u);
+  else void setSuper(u, key === "super-on");
 }
-onMounted(() => {
-  document.addEventListener("click", onDocClick);
-  document.addEventListener("keydown", onKey);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener("click", onDocClick);
-  document.removeEventListener("keydown", onKey);
-  stopFloat?.();
-});
 
 onMounted(async () => {
   try {
@@ -88,7 +88,6 @@ onMounted(async () => {
 });
 
 function startReset(u: UserRow) {
-  closeMenu();
   resetting.value = u.id;
   resetPassword.value = "";
   confirmDisable.value = null;
@@ -102,23 +101,18 @@ const doReset = (u: UserRow) =>
   }, `已重設 ${u.email} 的密碼，對方已被登出。請私下把新密碼告訴對方，並請他登入後到「帳號」改密碼`);
 
 function askDisable(u: UserRow) {
-  closeMenu();
   confirmDisable.value = u.id;
   resetting.value = null;
 }
 
 const setDisabled = (u: UserRow, disabled: boolean) =>
   act(async () => {
-    closeMenu();
     confirmDisable.value = null;
     await api.updateUser(u.id, { disabled });
   }, disabled ? `已停用 ${u.email}，對方已被登出` : `已啟用 ${u.email}`);
 
 const setSuper = (u: UserRow, isSuperuser: boolean) =>
-  act(() => {
-    closeMenu();
-    return api.updateUser(u.id, { isSuperuser });
-  }, isSuperuser ? `${u.email} 現在是系統管理員` : `${u.email} 不再是系統管理員`);
+  act(() => api.updateUser(u.id, { isSuperuser }), isSuperuser ? `${u.email} 現在是系統管理員` : `${u.email} 不再是系統管理員`);
 
 const doCreate = () =>
   act(async () => {
@@ -174,78 +168,51 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
                 td.small.nw {{ when(u.lastLoginAt) }}
                 td.end
                   template(v-if="confirmDisable === u.id")
-                    button.danger(:disabled="busy" @click="setDisabled(u, true)") 確定停用
-                    button.link(@click="confirmDisable = null") 取消
-                  button.kebab(
+                    NButton(type="error" size="small" :disabled="busy" @click="setDisabled(u, true)") 確定停用
+                    NButton(text type="primary" @click="confirmDisable = null") 取消
+                  NDropdown(
                     v-else
-                    type="button"
-                    aria-haspopup="menu"
-                    :aria-expanded="menuFor === u.id"
-                    :aria-label="`${u.email} 的操作`"
-                    title="更多操作"
-                    @click="toggleMenu(u, $event)"
+                    trigger="click"
+                    :show="menuFor === u.id"
+                    @update:show="(open) => setMenu(u.id, open)"
+                    placement="bottom-end"
+                    :options="menuOptions(u)"
+                    @select="(key) => onMenu(u, key as RowAction)"
                   )
-                    svg(viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true")
-                      circle(cx="12" cy="5" r="2")
-                      circle(cx="12" cy="12" r="2")
-                      circle(cx="12" cy="19" r="2")
+                    NButton.kebab(quaternary size="small" :data-kebab="u.id" aria-haspopup="menu" :aria-expanded="menuFor === u.id" :aria-label="`${u.email} 的操作`" title="更多操作")
+                      svg(viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true")
+                        circle(cx="12" cy="5" r="2")
+                        circle(cx="12" cy="12" r="2")
+                        circle(cx="12" cy="19" r="2")
               tr.users-panel__reset-row(v-if="resetting === u.id")
                 td(colspan="5")
                   form.row(@submit.prevent="doReset(u)")
                     label
                       | {{ u.email }} 的新密碼（至少 {{ MIN_PASSWORD }} 個字元）&#32;
-                      input(
-                        v-model="resetPassword"
-                        type="password"
-                        :minlength="MIN_PASSWORD"
-                        maxlength="500"
-                        required
-                        autocomplete="new-password"
+                      NInput(
+                        v-model:value="resetPassword"
+                        placeholder=""
+                        :input-props="{ type: 'password', minlength: MIN_PASSWORD, maxlength: 500, required: true, autocomplete: 'new-password' }"
                       )
-                    button.primary(type="submit" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
-                    button(type="button" @click="resetting = null") 取消
-    ul.kmenu(v-if="menuUser" ref="menuEl" role="menu")
-      li(role="none")
-        button(
-          type="button"
-          role="menuitem"
-          :disabled="busy || menuUser.id === props.currentUserId"
-          :title="menuUser.id === props.currentUserId ? '改自己的密碼請用「帳號」' : ''"
-          @click="startReset(menuUser)"
-        ) 重設密碼
-      li(role="none")
-        button(v-if="menuUser.disabled" type="button" role="menuitem" :disabled="busy" @click="setDisabled(menuUser, false)") 啟用
-        button(
-          v-else
-          type="button"
-          role="menuitem"
-          :disabled="busy || menuUser.id === props.currentUserId"
-          :title="menuUser.id === props.currentUserId ? '不能停用自己' : ''"
-          @click="askDisable(menuUser)"
-        ) 停用
-      li(role="none")
-        button(v-if="menuUser.isSuperuser" type="button" role="menuitem" :disabled="busy" @click="setSuper(menuUser, false)") 取消系統管理員
-        button(v-else type="button" role="menuitem" :disabled="busy || menuUser.disabled" @click="setSuper(menuUser, true)") 設為系統管理員
+                    NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || resetPassword.length < MIN_PASSWORD") 設定並登出對方
+                    NButton(@click="resetting = null") 取消
     form.create(@submit.prevent="doCreate" aria-labelledby="create-user-title")
       h3#create-user-title 建立新帳號
       .row
         label
           | Email 
-          input(v-model="create.email" type="email" required placeholder="name@example.com" autocomplete="off")
+          NInput(v-model:value="create.email" placeholder="name@example.com" :input-props="{ type: 'email', required: true, autocomplete: 'off' }")
         label
           | 名稱（選填） 
-          input(v-model="create.name" type="text" maxlength="100" autocomplete="off")
+          NInput(v-model:value="create.name" placeholder="" :input-props="{ maxlength: 100, autocomplete: 'off' }")
         label
           | 初始密碼（至少 {{ MIN_PASSWORD }} 個字元） 
-          input(
-            v-model="create.password"
-            type="password"
-            :minlength="MIN_PASSWORD"
-            maxlength="500"
-            required
-            autocomplete="new-password"
+          NInput(
+            v-model:value="create.password"
+            placeholder=""
+            :input-props="{ type: 'password', minlength: MIN_PASSWORD, maxlength: 500, required: true, autocomplete: 'new-password' }"
           )
-        button.primary(type="submit" :disabled="busy || !create.email || create.password.length < MIN_PASSWORD") 建立
+        NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || !create.email || create.password.length < MIN_PASSWORD") 建立
     p.err(v-reveal v-if="error" role="alert") {{ error }}
     p.ok(v-reveal v-if="notice" role="status") {{ notice }}
 </template>
@@ -300,43 +267,7 @@ tr.users-panel__reset-row td {
   white-space: nowrap;
 }
 .kebab {
-  display: inline-grid;
-  place-items: center;
-  padding: 4px 6px;
   color: var(--muted);
-}
-.kebab:hover:not(:disabled),
-.kebab[aria-expanded="true"] {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.kmenu {
-  position: fixed;
-  top: 0;
-  left: 0;
-  max-height: var(--float-max-h);
-  overflow-y: auto;
-  z-index: var(--z-menu);
-  min-width: 160px;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-}
-.kmenu button {
-  display: block;
-  width: 100%;
-  padding: 7px 10px;
-  border: none;
-  background: none;
-  text-align: left;
-  border-radius: 6px;
-}
-.kmenu button:hover:not(:disabled) {
-  background: var(--ok-bg);
 }
 .badge {
   display: inline-block;
