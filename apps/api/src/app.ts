@@ -1,6 +1,6 @@
 import { type Storage, planCorrection } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
-import { ALL_FEATURES, type ImportFeatures } from "@ctm/services";
+import { ALL_FEATURES, type ImportFeatures, type ProxySigner } from "@ctm/services";
 import Fastify from "fastify";
 import { authPlugin } from "./auth/plugin.ts";
 import { type AuthRouteOptions, registerAuthRoutes } from "./auth/routes.ts";
@@ -33,6 +33,8 @@ export interface AppDeps {
   fetchJson?: (url: string) => Promise<unknown>;
   /** Report publishing (the report website + pCloud links). Left out = the report routes do not exist (404): a public server never gets it. */
   reports?: ReportDeps;
+  /** Signs R2 play addresses for browser versions. Left out = they are streamed from this machine. */
+  proxyStore?: ProxySigner;
 }
 
 export interface AppOptions extends AuthRouteOptions {

@@ -168,6 +168,7 @@ async function processJob(deps: WorkerDeps, job: ClaimedJob): Promise<void> {
           proxyWidth: made.width,
           proxyHeight: made.height,
           proxySizeBytes: BigInt((await stat(out)).size),
+          proxyStoredAt: null, // a rebuilt file has to be sent to R2 again (syncProxies)
         },
       });
       return;

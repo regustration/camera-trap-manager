@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authorize } from "./auth/authz.ts";
 import { toLocal } from "./routes-manage.ts";
 import { applyBody } from "./schemas.ts";
-import { BatchArchivedError, applyCorrection, previewDeploymentCorrection, revertCorrection } from "@ctm/services";
+import { BatchArchivedError, type ProxySigner, applyCorrection, previewDeploymentCorrection, revertCorrection } from "@ctm/services";
 import { z } from "zod";
 
 function parseRange(header: string, size: number): { start: number; end: number } | null {
@@ -24,7 +24,7 @@ function parseRange(header: string, size: number): { start: number; end: number 
   return start <= end && start < size ? { start, end } : null;
 }
 
-export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaClient; storage: Storage }) {
+export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaClient; storage: Storage; proxyStore?: ProxySigner }) {
   const { prisma, storage } = deps;
 
   // Only deployments of projects the caller belongs to.
@@ -239,6 +239,12 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         reply.header("Cache-Control", "private, max-age=86400").header("ETag", etag);
         if (req.headers["if-none-match"] === etag) return reply.code(304).send();
         return reply.header("Content-Type", t.contentType).header("Content-Length", t.bytes.length).send(Buffer.from(t.bytes));
+      }
+
+      // Once a browser version is in R2 the player goes there directly: no video bytes through this server.
+      if (variant === "proxy" && deps.proxyStore && m!.proxyPath && m!.proxyStoredAt) {
+        // Cached for less than the address stays valid (1 hour at least).
+        return reply.header("Cache-Control", "private, max-age=900").redirect(deps.proxyStore.playUrl(m!.proxyPath), 302);
       }
 
       const file =

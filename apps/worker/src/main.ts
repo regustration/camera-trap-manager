@@ -1,8 +1,9 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
-import { assertPublicModeSafe, inboxConfig, runInboxProcessor, runInboxScanner, sameDiskWarning } from "@ctm/services";
+import { assertPublicModeSafe, inboxConfig, r2FromEnv, runInboxProcessor, runInboxScanner, sameDiskWarning } from "@ctm/services";
 import { resolve } from "node:path";
 import { closeOcr } from "./ocr.ts";
+import { runProxySyncLoop } from "./proxy-sync-loop.ts";
 import { runLoop } from "./runner.ts";
 
 // PUBLIC_MODE=true refuses to start if the inbox is configured (throws, process exits).
@@ -34,6 +35,14 @@ if (inbox) {
   loops.push(runInboxScanner(deps), runInboxProcessor(deps));
 } else {
   log("inbox off (INBOX_DIR is not set)");
+}
+// Browser versions go to R2 when it is configured; without it they are played from this machine.
+const r2 = r2FromEnv("WRITE");
+if (r2) {
+  log("R2 upload on");
+  loops.push(runProxySyncLoop({ prisma, storage, store: r2, signal: stop.signal, log }));
+} else {
+  log("R2 upload off (R2_WRITE_* is not set)");
 }
 await Promise.all(loops);
 await closeOcr();

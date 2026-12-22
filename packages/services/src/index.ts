@@ -10,3 +10,5 @@ export * from "./inbox/processor.ts";
 export * from "./inbox/loops.ts";
 export * from "./inbox/backpressure.ts";
 export * from "./batch.ts";
+export * from "./object-store.ts";
+export * from "./proxy-sync.ts";

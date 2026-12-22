@@ -418,6 +418,8 @@ model Media {
   proxyWidth     Int?
   proxyHeight    Int?
   proxySizeBytes BigInt?
+  // when the browser version was confirmed in Cloudflare R2; null = not there (yet). The object key is proxyPath.
+  proxyStoredAt  DateTime?
 
   // set when the original was copied to the key-video backup folder and its sha256 re-checked there
   backedUpAt DateTime?

@@ -1,6 +1,6 @@
 import { LocalStorage } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
-import { assertPublicModeSafe, importFeatures, isPublicMode } from "@ctm/services";
+import { assertPublicModeSafe, importFeatures, isPublicMode, r2FromEnv } from "@ctm/services";
 import { resolve } from "node:path";
 import { buildApp } from "./app.ts";
 import { pcloudShareFromEnv } from "./services/report-share.ts";
@@ -32,8 +32,11 @@ const reportViewer = {
     .filter(Boolean),
   allowLocalhost: process.env.REPORT_VIEWER_ALLOW_LOCALHOST === "true",
 };
-const app = await buildApp({ prisma, storage, reports }, { secureCookie, allowedOrigins, features, reportViewer });
+const proxyStore = r2FromEnv("READ") ?? undefined;
+const app = await buildApp({ prisma, storage, reports, proxyStore }, { secureCookie, allowedOrigins, features, reportViewer });
 app.log.info(`import features: inbox ${features.inbox ? "on" : "off"}, web upload ${features.upload ? "on" : "off"}`);
+
+app.log.info(`browser versions: ${proxyStore ? "played from R2 once uploaded" : "streamed from this server"}`);
 
 const host = process.env.API_HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost" && !secureCookie) {
