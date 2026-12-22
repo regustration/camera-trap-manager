@@ -13,7 +13,7 @@ export interface SearchFilters {
   species?: string;
   type?: ObservationType;
   tagged?: "tagged" | "untagged";
-  status?: TimeStatus;
+  status?: TimeStatus | "NAME_MISMATCH";
   /** File name or note. */
   q?: string;
   /** At least this many stars. */

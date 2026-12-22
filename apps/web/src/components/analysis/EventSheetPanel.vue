@@ -70,7 +70,7 @@ let seq = 0;
 // A change of conditions (or of project) takes the old summary away at once: the request number moves on, so an answer
 // still on its way is ignored, the numbers go, and the button is off during the wait as well as during the query.
 watch(
-  [filter, () => props.projectId],
+  [filter, () => props.projectId, dateOrder],
   ([f, projectId]) => {
     clearTimeout(timer);
     const mine = ++seq;
@@ -107,12 +107,13 @@ onBeforeUnmount(() => {
 const canDownload = computed(() => !!summary.value && !!snapshot.value && summary.value.events > 0 && !loading.value && !dateOrder.value && !downloading.value);
 
 async function download() {
+  const snap = snapshot.value;
+  if (!snap || !canDownload.value) return;
   downloading.value = true;
   failure.value = null;
   try {
-    const snap = snapshot.value;
-    if (!snap) return;
-    const { blob, filename } = await api.eventSheetCsv(snap.projectId, snap.filter);
+    const expected = summary.value?.events;
+    const { blob, filename, vanished, events } = await api.eventSheetCsv(snap.projectId, snap.filter);
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -121,9 +122,15 @@ async function download() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    if (snapshot.value !== snap) return;
     note.value = `已下載 ${filename}（${(blob.size / 1024).toFixed(1)} KB）`;
+    if (vanished || (events !== undefined && events !== expected)) {
+      note.value += `。匯出期間資料已變更，實際匯出 ${events ?? "部分"} 個事件，請重新核對摘要後再匯出。`;
+      const refreshed = await api.eventSheetSummary(snap.projectId, snap.filter);
+      if (snapshot.value === snap) summary.value = refreshed;
+    }
   } catch (e) {
-    failure.value = e instanceof ApiError ? e.message : String(e);
+    if (snapshot.value === snap) failure.value = e instanceof ApiError ? e.message : String(e);
   } finally {
     downloading.value = false;
   }

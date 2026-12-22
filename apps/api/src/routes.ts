@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authorize } from "./auth/authz.ts";
 import { toLocal } from "./routes-manage.ts";
 import { applyBody } from "./schemas.ts";
-import { BatchArchivedError, applyCorrection, revertCorrection } from "@ctm/services";
+import { BatchArchivedError, applyCorrection, previewDeploymentCorrection, revertCorrection } from "@ctm/services";
 import { z } from "zod";
 
 function parseRange(header: string, size: number): { start: number; end: number } | null {
@@ -168,6 +168,19 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
     }));
   });
 
+  app.post<{ Params: { id: string } }>("/api/deployments/:id/corrections/preview", async (req, reply) => {
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id } });
+    if (!(await authorize(prisma, req, reply, dep?.projectId, "EDITOR")) || !dep) return reply;
+    const parsed = applyBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "校時條件不正確" });
+    try {
+      const { plan, ...details } = await previewDeploymentCorrection(prisma, { deploymentId: dep.id, input: parsed.data.input, batchId: parsed.data.batchId });
+      return { ...plan, ...details };
+    } catch (e) {
+      return reply.code(e instanceof BatchArchivedError ? 409 : 422).send({ error: "cannot_preview", message: (e as Error).message });
+    }
+  });
+
   app.post<{ Params: { id: string } }>("/api/deployments/:id/corrections", async (req, reply) => {
     const dep = await prisma.deployment.findUnique({ where: { id: req.params.id } });
     const who = await authorize(prisma, req, reply, dep?.projectId, "EDITOR");
@@ -181,6 +194,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         input: parsed.data.input,
         reason: parsed.data.reason,
         batchId: parsed.data.batchId,
+        fingerprint: parsed.data.fingerprint,
       });
       return reply.code(201).send(result);
     } catch (e) {

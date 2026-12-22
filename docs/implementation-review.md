@@ -111,7 +111,7 @@
 ## 資料與相容性（本輪）
 
 - 遷移：**一個**，`20261222090000_r1_upload_items`，只新增資料表 `UploadItem` 與列舉 `UploadItemState`、`ImportState` 不變動既有資料（`partial` 是 API 推導的狀態，不是資料庫列舉）。已套用到 `ctm_test` 與 `ctm_p8_dev`；**未套用到正式庫 `ctm`**。
-- 套用：先 `pnpm db:backup`，再 `prisma migrate deploy`。回退：丟棄 `UploadItem` 資料表即可，不會失去其他資料；舊版程式不讀它。沒有 `UploadItem` 紀錄的舊批次沿用舊的完整性規則，API 標為 `verifiable:false`。
+- 套用：先 `pnpm db:backup`，再 `prisma migrate deploy`。**2026-12-22 更正回退說明**：必須保留 `UploadItem`，其中的選取、缺件及失敗明細是整卡核對的證據。程式回退先在隔離副本演練，必要時使用同時間點的資料庫、附件及原始影像備份還原。第二輪已變更舊批次規則，未有逐檔證據的舊卡列待核對，須人工確認完整才能退出待辦。完整遷移與還原實測見 [第二輪修正與驗收紀錄](codex-round2-fixes.md#資料庫升級及復原)。
 - API 變更：`POST .../import-batches` 接受 `files[]`（清單）與 `retryBatchId`；重複開新卡且該巡檢已有批次回 409 `visit_has_batch`；`GET .../schedule` 多一個 `trips` 欄位；`GET .../trips`、`.../candidate-batches` 接受 `limit`／`offset`（回應仍是陣列，總數在 `x-total-count`）；**`GET .../event-cards` 的卡片不再含 `files`、`moreFiles`，改為 `matchedCount`、`firstHitId`**，逐檔資料改由 `GET .../event-cards/:eventId/files`（分頁、可 `focus`）取得；事件紀錄表回應多 `X-Export-Events`、`X-Export-Vanished` 標頭。
 - 網址：`/p/:id/media` 為媒體頁；`/p/:id/search` 仍可開並轉為 `/media`。
 - 本機暫存（可清除）：API 埠 3100、vite 埠 5191、資料庫 `ctm_p8_dev`（含我加進去的 QA 專案、120 與 205 個事件的測試資料、數趟測試出勤）、scratchpad 內的儲存資料夾。`D:\__CODE_FARM__\自動相機資料管理\.claude\launch.json`（專案資料夾外、原有檔案）我加了 `qa-api`、`qa-web` 兩筆設定。
@@ -155,3 +155,7 @@
 - **實測抓到的缺陷（已修）**：表單對話框裡的下拉開著時按一次 Esc，**選單與整個對話框一起關掉**（填一半的表單會遺失）。原因是 NModal 與 NSelect 各自監聽 Esc。修正：新增 `lib/layeredEsc.ts`（捕獲階段先記下是否有上層開著），`FormDialog`、`FloatingPanel` 改為自己處理 Esc（`:close-on-esc="false"`），`UiSelect` 自己管選單開關並在 Esc 時攔下按鍵。實測：選單開著按 Esc 只關選單、對話框仍在；再按一次才關對話框。
 - **另一個小缺陷（已修）**：`FormDialog` 開啟後的第一個欄位焦點會略過下拉（相機）；選取器已納入 `.n-select`。
 - **仍未驗**：日曆彈層開著時按 Esc 的分層（`DateField` 原本就自己攔 Esc，沒有重測）、`FloatingPanel` 寬螢幕模式在日曆開著時的 Esc、中文輸入法、深色模式、390px 的標記頁與報告頁、第一次 Esc 的結果在一次重複測試中出現過不一致（疑為點擊時對話框還沒穩定，之後以事件紀錄確認行為正確，但沒有做自動化測試）。
+
+## 第二輪 Codex 修正交付（2026-12-22）
+
+沿用 feature/p7-naive-only，完成第二輪 15 項程式修正。逐項狀態、檔案、回歸測試、瀏覽器驗收、遷移與回退證據已獨立記錄於 [第二輪修正與驗收紀錄](codex-round2-fixes.md)，並同步更新 [roadmap](roadmap.md#ui-rollout)。完整套件 915 項通過，未部署。R7 部分實機驗收門檻仍依該報告列出的限制保留。

@@ -1,0 +1,29 @@
+2026-12-22　同趟四站最終連續驗收（ctm_codex_r2_ui，合成 QA 資料）
+
+4 inspections recorded; recovery starts at 2
+A01 WEB: selected 2, failed 1; replaced original missing item, same two IDs, recovery 2 -> 1
+A02 INBOX: imported 1, failed 1, recovery remains 1
+
+Trip: 01a29b91-43c5-73af-8793-a58064ebe667
+WEB original batch: 01a29b91-45d6-74c9-9f3e-96fc8cb15966
+INBOX original batch: 01a29b92-055c-72a5-bb9a-829a47c2face
+
+UI before retry after reload: 待匯入 1，cam-2 缺件，待補齊，1 個檔案，還缺 1 個（預計 2 個）。
+UI confirmation: 已排入原批次 1 個缺件。
+Independent background worker invocation: worked; original inbox item IDs match.
+
+01a29b92-0564-722c-8d3b-17f4019b4cdb  Project A/QA-A02/C.MP4  IMPORTED
+01a29b92-0564-722c-8d3b-199903959b1c  Project A/QA-A02/D.MOV  IMPORTED
+Unrelated file: READY, different batch.
+
+Final database/API verification (PASS):
+cam-a  COLLECTED    2026-07-10  01a29b91-45d6-74c9-9f3e-96fc8cb15966
+cam-2  COLLECTED    2026-07-10  01a29b92-055c-72a5-bb9a-829a47c2face
+cam-3  NO_DATA      2026-07-10  null
+cam-4  NOT_REACHED  2026-05-01  null
+recovery: pending [], imported 2, none 0, running 0, partial 0, failed 0, unverified 0
+
+UI after reload: 沒有等待匯入的記憶卡。（已匯入 2 張）
+Inbox: 等待指派 1（無關而獨立的另一檔）；原 A02 2 / 2 個檔案已處理 · 匯入 2。
+
+本紀錄整理自實際 API、資料庫斷言及瀏覽器畫面。四站建立及 A01 作業使用 HTTP API，A02 確認補件及最終狀態由瀏覽器驗證。此前已分別完成四站逐站登記、A01 網頁損壞檔修復及 A02 收件匣指派等瀏覽器操作。

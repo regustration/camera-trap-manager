@@ -38,6 +38,28 @@ describe.skipIf(!up)("batches", () => {
     prisma.media.create({ data: { ...plainMedia(deploymentId), batchId, takenAt: new Date(`${iso}Z`), durationSec: 20 } });
   const get = (url: string, cookie = viewer) => app.inject({ method: "GET", url, headers: { cookie } });
 
+  it("previews both affected batches and refuses an obsolete confirmation", async () => {
+    const a = await batch(w.depA.id, { name: "A" });
+    const b = await batch(w.depA.id, { name: "B" });
+    const anchor = await media(w.depA.id, a.id, "2026-07-22T02:00:00");
+    await media(w.depA.id, b.id, "2026-07-22T02:00:10");
+    const editor = await login(app, "editor@example.com");
+    const input = { method: "ANCHOR", anchorId: anchor.id, trueWall: "2026-07-22T11:00:00.000Z", spanDays: 30 };
+    const url = `/api/deployments/${w.depA.id}/corrections`;
+    const post = (path: string, payload: object) => app.inject({ method: "POST", url: path, headers: { cookie: editor }, payload });
+    const preview = await post(url + "/preview", { input });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().batches).toEqual(expect.arrayContaining([{ id: a.id, name: "A", count: 1 }, { id: b.id, name: "B", count: 1 }]));
+    await media(w.depA.id, b.id, "2026-07-22T02:00:20");
+    const rejected = await post(url, { input, fingerprint: preview.json().fingerprint });
+    expect(rejected.statusCode).toBe(422);
+    expect(await prisma.timeCorrection.count()).toBe(0);
+    const latest = await post(url + "/preview", { input });
+    const applied = await post(url, { input, fingerprint: latest.json().fingerprint });
+    expect(applied.statusCode).toBe(201);
+    expect(applied.json().affected).toBe(3);
+  });
+
   describe("events are grouped inside one batch", () => {
     it("two batches 10 seconds apart stay separate events, each tied to its batch", async () => {
       const b1 = await batch(w.depA.id);

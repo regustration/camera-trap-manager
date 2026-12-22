@@ -6,6 +6,10 @@ import { onMounted, ref, watch } from "vue";
 import { NButton } from "naive-ui";
 import { ApiError, type BatchBrief, type Recovery, type RecoveryItem, api } from "@/api";
 import StatusDot from "@/components/shared/StatusDot.vue";
+import DateField from "@/components/shared/DateField.vue";
+import type { DateFieldState } from "@/lib/dates";
+import { dayUnfinished } from "@/lib/dateModel";
+import { computed } from "vue";
 import { askConfirm } from "@/lib/confirm";
 import { IMPORT_LABEL, batchLine, dayClashOf, importTone } from "@/lib/trips";
 import { toast } from "@/lib/toast";
@@ -33,10 +37,17 @@ defineExpose({ reload: load });
 
 const CAND_PAGE = 30;
 const candidatesMore = ref(false);
+const candidateFrom = ref<string | null>(null);
+const candidateTo = ref<string | null>(null);
+const candidateFromState = ref<DateFieldState>("empty");
+const candidateToState = ref<DateFieldState>("empty");
+const candidateDates = ref<{ from?: string; to?: string }>({});
+const candidateInvalid = computed(() => dayUnfinished(candidateFromState.value) || dayUnfinished(candidateToState.value) || (!!candidateFrom.value && !!candidateTo.value && candidateFrom.value > candidateTo.value));
 /** The 31st candidate and the ones after it: another page of the same list. */
 async function moreCandidates(i: RecoveryItem) {
   try {
-    const page = await api.candidateBatches(i.id, candidates.value.length, CAND_PAGE);
+    const page = await api.candidateBatches(i.id, candidates.value.length, CAND_PAGE, candidateDates.value);
+    if (picking.value !== i.id) return;
     candidates.value = [...candidates.value, ...page];
     candidatesMore.value = page.length === CAND_PAGE;
   } catch (e) {
@@ -46,10 +57,18 @@ async function moreCandidates(i: RecoveryItem) {
 async function openPick(i: RecoveryItem) {
   if (picking.value === i.id) return void (picking.value = null);
   picking.value = i.id;
+  candidateFrom.value = candidateTo.value = null;
+  candidateDates.value = {};
+  await filterCandidates(i);
+}
+async function filterCandidates(i: RecoveryItem) {
+  if (candidateInvalid.value) return;
+  candidateDates.value = { from: candidateFrom.value ?? undefined, to: candidateTo.value ?? undefined };
   candidates.value = [];
   candidatesMore.value = false;
   try {
-    const page = await api.candidateBatches(i.id, 0, CAND_PAGE);
+    const page = await api.candidateBatches(i.id, 0, CAND_PAGE, candidateDates.value);
+    if (picking.value !== i.id) return;
     candidates.value = page;
     candidatesMore.value = page.length === CAND_PAGE;
   } catch (e) {
@@ -90,7 +109,41 @@ async function unlink(i: RecoveryItem) {
   if (!yes) return;
   busy.value = true;
   try {
-    await api.unlinkBatch(i.id);
+    await api.unlinkBatch(i.id, i.importBatch?.id);
+    await load();
+    emit("changed");
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+  } finally {
+    busy.value = false;
+  }
+}
+async function verify(i: RecoveryItem) {
+  if (!i.importBatch || busy.value) return;
+  const batchId = i.importBatch.id;
+  if (!(await askConfirm({ title: "確認舊批次已完整匯入？", message: ["請先與原始記憶卡或備份逐檔核對。確認後此卡將從待匯入移除。"], confirmLabel: "已核對完整" }))) return;
+  busy.value = true;
+  try {
+    await api.verifyImport(i.id, batchId);
+    await load();
+    emit("changed");
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+  } finally {
+    busy.value = false;
+  }
+}
+async function retryInbox(i: RecoveryItem) {
+  if (!i.importBatch || busy.value) return;
+  if (!(await askConfirm({
+    title: "補齊原收件匣批次",
+    message: ["請確認已將這張卡的缺件放回原收件匣資料夾及相同檔案路徑。系統只會接續已掃描完成且與原缺件路徑相符的檔案。"],
+    confirmLabel: "確認並補件",
+  }))) return;
+  busy.value = true;
+  try {
+    const r = await api.retryInbox(i.importBatch.id, i.id);
+    toast(`已排入原批次 ${r.restored} 個缺件`);
     await load();
     emit("changed");
   } catch (e) {
@@ -118,12 +171,21 @@ async function unlink(i: RecoveryItem) {
           </div>
           <div class="muted small">回收日 {{ i.actualOn ?? "—" }} · {{ batchLine(i.importBatch) }}</div>
           <div v-if="canManage" class="rec__actions">
-            <NButton v-if="canUpload" size="small" type="primary" @click="emit('upload', i)">{{ i.importState === "none" ? "上傳匯入" : i.importState === "partial" ? "補傳缺件" : "重新上傳" }}</NButton>
-            <NButton v-if="canInbox" size="small" @click="emit('inbox')">到收件匣指派</NButton>
+            <NButton v-if="i.importState === 'unverified'" size="small" type="primary" :disabled="busy" @click="verify(i)">確認舊批次完整</NButton>
+            <NButton v-if="canUpload && i.importState !== 'unverified' && i.importState !== 'running' && (!i.importBatch || i.importBatch.source === 'WEB')" size="small" type="primary" @click="emit('upload', i)">{{ i.importState === "none" ? "上傳匯入" : i.importState === "partial" ? "補傳缺件" : "重新上傳" }}</NButton>
+            <NButton v-if="canInbox && i.importBatch?.source?.endsWith('_INBOX') && ['partial', 'failed'].includes(i.importState)" size="small" type="primary" :disabled="busy" @click="retryInbox(i)">補齊收件匣缺件</NButton>
+            <NButton v-if="canInbox && !i.importBatch" size="small" @click="emit('inbox')">到收件匣指派</NButton>
             <NButton size="small" :aria-expanded="picking === i.id" @click="openPick(i)">連結既有批次</NButton>
             <NButton v-if="i.importBatch" size="small" :disabled="busy" @click="unlink(i)">解除連結</NButton>
           </div>
           <ul v-if="picking === i.id" class="rec__pick" aria-label="可連結的批次">
+            <li>
+              <form @submit.prevent="filterCandidates(i)">
+                <DateField v-model="candidateFrom" label="批次起始回收日" @state="candidateFromState = $event" />
+                <DateField v-model="candidateTo" label="批次結束回收日" @state="candidateToState = $event" />
+                <NButton attr-type="submit" size="small" :disabled="candidateInvalid">依回收日篩選</NButton>
+              </form>
+            </li>
             <li v-if="!candidates.length" class="muted small">這個佈設沒有可連結的批次。</li>
             <li v-for="b in candidates" :key="b.id">
               <span>{{ batchLine(b) }}<span class="muted small">　回收日 {{ b.retrievedOn ?? "—" }}</span></span>

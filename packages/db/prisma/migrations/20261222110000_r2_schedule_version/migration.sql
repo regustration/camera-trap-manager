@@ -1,0 +1,1 @@
+ALTER TABLE "Deployment" ADD COLUMN "scheduleVersion" INTEGER NOT NULL DEFAULT 0;

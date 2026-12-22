@@ -74,6 +74,7 @@ describe.skipIf(!up)("history, candidates and event files are paged on the serve
     expect(a).toHaveLength(30);
     expect(b).toHaveLength(4);
     expect(new Set([...a, ...b]).size).toBe(34);
+    expect((await get(admin, `${url}?from=2026-01-01&to=2026-01-02`)).headers["x-total-count"]).toBe("14");
   });
 
   describe("event files", () => {
@@ -100,6 +101,8 @@ describe.skipIf(!up)("history, candidates and event files are paged on the serve
       expect(card.fileCount).toBe(205);
       expect(card.maxRating).toBe(3);
       expect(JSON.stringify(card).length).toBeLessThan(4000); // not 205 files of detail
+      expect((await get(viewer, `/api/events/${ev.id}/target`)).json()).toMatchObject({ deploymentId: w.depA.id, projectId: w.projectA.id, batchId: ev.batchId });
+      expect((await get(outsider, `/api/events/${ev.id}/target`)).statusCode).toBe(404);
     });
 
     it("the 201st file is on the fourth page of 50, in order, and the search hit opens its own page", async () => {

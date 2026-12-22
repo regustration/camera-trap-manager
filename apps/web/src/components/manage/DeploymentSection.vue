@@ -2,6 +2,8 @@
 import { vReveal } from "@/lib/reveal";
 import { computed, nextTick, reactive, ref, watch, defineAsyncComponent } from "vue";
 import DateTimeField from "@/components/shared/DateTimeField.vue";
+import type { DateFieldState } from "@/lib/dates";
+import { dayUnfinished } from "@/lib/dateModel";
 import FormDialog from "@/components/shared/FormDialog.vue";
 import CardMenu, { type CardMenuItem } from "@/components/shared/CardMenu.vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
@@ -46,6 +48,9 @@ const blank = () => ({
   note: "",
 });
 const form = reactive(blank());
+const startState = ref<DateFieldState>("empty");
+const endState = ref<DateFieldState>("empty");
+const badTime = computed(() => dayUnfinished(startState.value) || dayUnfinished(endState.value));
 const editing = ref<DeploymentSummary | null>(null);
 const formOpen = ref(false); // the add / edit dialog
 const confirmDelete = ref<string | null>(null);
@@ -125,6 +130,7 @@ function reset() {
   formOpen.value = false;
   editing.value = null;
   Object.assign(form, blank());
+  startState.value = endState.value = "empty";
   form.cameraId = props.cameras[0]?.id ?? "";
   error.value = null;
 }
@@ -151,6 +157,8 @@ function startEdit(d: DeploymentSummary) {
   });
   error.value = null;
   notice.value = null;
+  startState.value = form.startLocal ? "valid" : "empty";
+  endState.value = form.endLocal ? "valid" : "empty";
 }
 
 function body(): DeploymentInput {
@@ -187,6 +195,7 @@ async function run(fn: () => Promise<void>) {
 
 const save = () =>
   run(async () => {
+    if (badTime.value) throw new Error("請填寫有效且完整的開始與結束時間");
     if (editing.value) {
       const r = await api.updateDeployment(editing.value.id, body());
       notice.value = r.recomputed > 0 ? `已儲存，並重新計算了 ${r.recomputed} 個檔案的時間。` : "已儲存。";
@@ -302,10 +311,10 @@ reset();
                 option(v-for="z in zones" :key="z" :value="z")
             label
               | 開始時間（該時區當地時間）&#32;
-              DateTimeField(v-model="form.startLocal" label="開始時間")
+              DateTimeField(v-model="form.startLocal" label="開始時間" @state="startState = $event")
             label
               | 結束時間（該時區當地時間）&#32;
-              DateTimeField(v-model="form.endLocal" label="結束時間")
+              DateTimeField(v-model="form.endLocal" label="結束時間" @state="endState = $event")
           .fields
             label.paste
               | 貼上座標（緯度, 經度）&#32;
@@ -348,7 +357,8 @@ reset();
           p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
           p.err(v-reveal v-if="error" role="alert") {{ error }}
           .actions
-            button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
+            p.err(v-if="badTime" role="alert") 請填寫有效且完整的開始與結束時間。
+            button.primary(type="submit" :disabled="busy || badTime || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
             button(type="button" @click="reset") 取消
     p.muted(v-else) 你是檢視者，只能查看。
 </template>

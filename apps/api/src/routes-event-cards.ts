@@ -61,11 +61,9 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
           media: {
             where: { deletedAt: null },
             orderBy: [{ takenAt: "asc" }, { id: "asc" }],
+            take: 1,
             select: {
               id: true,
-              type: true,
-              rating: true,
-              backedUpAt: true,
               thumbnail: { select: { mediaId: true } },
             },
           },
@@ -74,24 +72,37 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
     ]);
 
     // Which files of these events passed the filters (the rest are shown as part of the event only).
-    const hits = new Set(
-      (
-        await prisma.media.findMany({
-          where: { AND: [where, { eventId: { in: events.map((e) => e.id) } }] },
-          select: { id: true },
-        })
-      ).map((m) => m.id),
-    );
+    const ids = events.map((e) => e.id);
+    const pageWhere = { eventId: { in: ids }, deletedAt: null };
+    const hitWhere = { AND: [where, pageWhere] };
+    const [counts, missingBackups, hitCounts, firsts] = await Promise.all([
+      prisma.media.groupBy({ by: ["eventId", "type"], where: pageWhere, _count: true, _max: { rating: true } }),
+      prisma.media.groupBy({ by: ["eventId"], where: { ...pageWhere, backedUpAt: null }, _count: true }),
+      prisma.media.groupBy({ by: ["eventId"], where: hitWhere, _count: true }),
+      Promise.all(events.map(async (e) => {
+        const [thumb, hit] = await Promise.all([
+          prisma.media.findFirst({ where: { eventId: e.id, deletedAt: null, thumbnail: { isNot: null } }, orderBy: [{ takenAt: "asc" }, { id: "asc" }], select: { id: true, thumbnail: { select: { mediaId: true } } } }),
+          prisma.media.findFirst({ where: { AND: [where, { eventId: e.id }] }, orderBy: [{ takenAt: "asc" }, { id: "asc" }], select: { id: true } }),
+        ]);
+        return { id: e.id, thumb, hit };
+      })),
+    ]);
+    const firstById = new Map(firsts.map((x) => [x.id, x]));
+    const hitsById = new Map(hitCounts.map((x) => [x.eventId, x._count]));
+    const unbacked = new Set(missingBackups.map((x) => x.eventId));
 
     return {
       total,
       offset,
       items: events.map((e) => {
         const d = info.get(e.deploymentId)!;
-        const videos = e.media.filter((m) => m.type === "VIDEO").length;
-        const stars = e.media.map((m) => m.rating ?? 0);
+        const rows = counts.filter((c) => c.eventId === e.id);
+        const videos = rows.find((c) => c.type === "VIDEO")?._count ?? 0;
+        const fileCount = rows.reduce((n, c) => n + c._count, 0);
+        const stars = rows.map((c) => c._max.rating ?? 0);
         const real = e.observations.filter((o) => o.observationType !== "unclassified");
-        const preview = e.media.find((m) => m.thumbnail !== null) ?? e.media[0] ?? null;
+        const first = firstById.get(e.id);
+        const preview = first?.thumb ?? e.media[0] ?? null;
         return {
           id: e.id,
           deploymentId: e.deploymentId,
@@ -103,20 +114,20 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
           timezone: d.timezone,
           startAt: e.startAt,
           endAt: e.endAt,
-          fileCount: e.media.length,
+          fileCount,
           videoCount: videos,
-          photoCount: e.media.length - videos,
+          photoCount: fileCount - videos,
           maxRating: stars.length ? Math.max(...stars) || null : null,
           tagged: real.length > 0,
           observations: real.map((o) => ({ type: o.observationType, speciesName: o.species?.commonName ?? null, count: o.count })),
           keepBackup: e.keepBackup,
           // "備份中" until every original of a flagged event has its second copy
-          backup: !e.keepBackup ? null : e.media.every((m) => m.backedUpAt !== null) ? ("done" as const) : ("pending" as const),
+          backup: !e.keepBackup ? null : !unbacked.has(e.id) ? ("done" as const) : ("pending" as const),
           previewMediaId: preview?.id ?? null,
           previewHasThumb: preview?.thumbnail != null,
-          matchedCount: e.media.filter((m) => hits.has(m.id)).length,
+          matchedCount: hitsById.get(e.id) ?? 0,
           /** The first file that passed the filters: the preview opens on the page that holds it. */
-          firstHitId: e.media.find((m) => hits.has(m.id))?.id ?? null,
+          firstHitId: first?.hit?.id ?? null,
         };
       }),
     };

@@ -21,6 +21,54 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHOWN = ["PENDING_ASSIGN", "ASSIGNED", "PROCESSING", "REVIEW"] as const;
 
 export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) {
+  // The scanner discovers a restored card file in a new unassigned batch. Move only explicitly confirmed
+  // missing paths back into the original manifest, so the worker processes the original batch on its next run.
+  app.post<{ Params: { id: string } }>("/api/import-batches/:id/retry-inbox", async (req, reply) => {
+    const batch = UUID.test(req.params.id) ? await prisma.importBatch.findUnique({ where: { id: req.params.id } }) : null;
+    const who = await authorize(prisma, req, reply, batch?.source.endsWith("_INBOX") ? batch.projectId : null, IMPORT_MIN_ROLE);
+    if (!who || !batch) return reply;
+    const parsed = z.object({ visitId: z.uuid() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請指定原巡檢" });
+    const restored = await prisma.$transaction(async (tx) => {
+      // Same advisory lock as the scanner, so its READY rows cannot change midway through substitution.
+      const lock = await tx.$queryRaw<Array<{ got: boolean }>>`SELECT pg_try_advisory_xact_lock(7310001) AS got`;
+      if (!lock[0]?.got) return -1;
+      await tx.$queryRaw`SELECT id FROM "ImportBatch" WHERE id = ${batch.id}::uuid FOR UPDATE`;
+      const current = await tx.importBatch.findUniqueOrThrow({ where: { id: batch.id }, include: { visit: true } });
+      if (!current.visit || current.visit.id !== parsed.data.visitId || current.visit.result !== "COLLECTED" ||
+          current.curation === "ARCHIVED" || !["DONE", "REVIEW"].includes(current.status)) return -1;
+      const pendingBatches = await tx.importBatch.findMany({ where: { projectId: current.projectId, source: current.source, inboxFolder: current.inboxFolder, status: "PENDING_ASSIGN" }, select: { id: true } });
+      const pendingIds = pendingBatches.map((b) => b.id);
+      for (const id of pendingIds) await tx.$queryRaw`SELECT id FROM "ImportBatch" WHERE id = ${id}::uuid FOR UPDATE`;
+      const available = await tx.inboxFile.findMany({
+        where: { batchId: { in: pendingIds }, batch: { status: "PENDING_ASSIGN" }, state: "READY" },
+      });
+      const missing = await tx.inboxFile.findMany({ where: { batchId: current.id, state: { in: ["FAILED", "IGNORED"] } } });
+      let n = 0;
+      for (const slot of missing) {
+        const matches = available.filter((f) => f.source === slot.source && f.relPath === slot.relPath);
+        if (matches.length !== 1 || missing.filter((f) => f.relPath === slot.relPath).length !== 1) continue;
+        const file = matches[0]!;
+        await tx.inboxFile.update({ where: { id: slot.id }, data: {
+          ref: file.ref, sizeBytes: file.sizeBytes, mtime: file.mtime, state: "READY", lastChangedAt: file.lastChangedAt, mediaId: null, error: null,
+        } });
+        await tx.inboxFile.delete({ where: { id: file.id } });
+        await tx.auditLog.create({ data: { userId: who.userId, action: "import.retry-inbox-file", entity: "ImportBatch", entityId: current.id, detail: { itemId: slot.id, sourceBatchId: file.batchId, path: slot.relPath, oldSize: String(slot.sizeBytes), newSize: String(file.sizeBytes) } } });
+        n++;
+      }
+      if (!n) return 0;
+      for (const id of pendingIds) {
+        const count = await tx.inboxFile.count({ where: { batchId: id, state: { not: "IGNORED" } } });
+        // Keep an empty scanned batch until the scanner's normal cleanup removes it.
+        await tx.importBatch.updateMany({ where: { id, status: "PENDING_ASSIGN" }, data: { fileCount: count } });
+      }
+      await tx.importBatch.update({ where: { id: current.id }, data: { status: "ASSIGNED", heartbeatAt: null } });
+      return n;
+    });
+    if (restored < 0) return reply.code(409).send({ error: "retry_changed", message: "原批次已變更或已歸檔，請重新整理" });
+    if (!restored) return reply.code(409).send({ error: "no_ready_replacement", message: "尚未找到已複製完成的缺件。請把原檔放回相同的收件匣資料夾與路徑，等待掃描完成後再試。" });
+    return { restored };
+  });
   app.get<{ Params: { id: string } }>("/api/projects/:id/inbox", async (req, reply) => {
     const who = await authorize(prisma, req, reply, UUID.test(req.params.id) ? req.params.id : null, IMPORT_MIN_ROLE);
     if (!who) return reply;

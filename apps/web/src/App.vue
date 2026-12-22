@@ -352,6 +352,13 @@ async function loadDeployment() {
  * batch list alone, so a project page does not pull a whole batch of files.
  */
 const deploymentLoad = createLatest();
+const targetLoad = createLatest();
+const routeLoad = createLatest();
+const TARGET_CANCELLED = "已取消原本的切換";
+function showTargetError(message: string) {
+  if (message !== TARGET_CANCELLED) toast(message, "error");
+}
+let preparedDeployment = "";
 let loadedKey: string | null = null; // "deployment:batch" the media / events on screen belong to
 const scopeKey = () => `${deploymentId.value}:${batchId.value}`;
 async function ensureData() {
@@ -375,7 +382,11 @@ async function loadDeploymentNow() {
   // Batches first: the chosen batch decides which media and events are fetched.
   const pid = current.value?.projectId;
   if (pid) {
-    const fresh = (await api.batches(pid)).batches;
+    const fresh = await api.batches(pid).then((r) => r.batches).catch((err: unknown) => {
+      if (stale()) return null;
+      throw err;
+    });
+    if (!fresh) return;
     if (stale()) return;
     batches.value = fresh;
   }
@@ -400,7 +411,11 @@ async function loadDeploymentNow() {
     api.media(deploymentAtStart, batchAtStart),
     api.corrections(deploymentAtStart),
     api.events(deploymentAtStart, batchAtStart),
-  ]);
+  ]).catch((err: unknown) => {
+    if (stale() || batchId.value !== batchAtStart) return [null, null, null] as const;
+    throw err;
+  });
+  if (!m || !c || !e) return;
   if (stale() || batchId.value !== batchAtStart) return;
   loadedKey = `${deploymentAtStart}:${batchAtStart}`;
   tz.value = m.timezone;
@@ -418,10 +433,14 @@ async function loadSpecies() {
 }
 
 async function run(fn: () => Promise<void>) {
+  const projectAtStart = activeProjectId.value;
+  const deploymentAtStart = deploymentId.value;
+  const pageAtStart = page.value;
   error.value = null;
   try {
     await fn();
   } catch (e) {
+    if (projectAtStart !== activeProjectId.value || deploymentAtStart !== deploymentId.value || pageAtStart !== page.value) return;
     if (e instanceof ApiError && e.status === 401) return; // handled by the unauthorized handler
     error.value = (e as Error).message;
   }
@@ -455,6 +474,10 @@ watch(deploymentId, (id) => {
     lastDeployment[d.projectId] = id;
     localStorage.setItem(DEPLOYMENT_KEY, JSON.stringify(lastDeployment));
   }
+  if (preparedDeployment === id) {
+    preparedDeployment = "";
+    return;
+  }
   tagNote.value = null;
   correcting.value = null;
   tagging.value = null;
@@ -486,22 +509,17 @@ watch(
 /** The sidebar's batch picker: show one SD card (or all of them) on the files and events pages. */
 async function selectBatch(id: string) {
   if (id === batchId.value) return;
-  batchId.value = id;
-  tagNote.value = null;
-  correcting.value = null;
-  tagging.value = null;
-  filter.value = "ALL";
-  await run(loadDeployment);
+  if (!(await confirmLeave())) return;
+  const why = await openTarget(deploymentId.value, id, page.value);
+  if (why) showTargetError(why);
 }
 
 /** From the batch page: open that batch (its deployment too) on the events page. */
 async function openBatch(b: ProjectBatch) {
-  panel.value = null;
-  view.value = "events";
-  if (b.deploymentId !== deploymentId.value) {
-    wantBatch = b.id;
-    deploymentId.value = b.deploymentId; // the watcher loads it, on this batch
-  } else await selectBatch(b.id);
+  if (!(await confirmLeave())) return;
+  const why = await openTarget(b.deploymentId, b.id, "events");
+  if (why) return showTargetError(why);
+  await goFirstUntagged();
 }
 
 /** Mark the open batch completed / archived, or reopen (unlock) it. */
@@ -543,13 +561,13 @@ function onUploadNewCard() {
   uploadRound.value++;
 }
 async function startVisitImport(v: RecoveryItem) {
-  uploadRound.value++;
-  uploadVisit.value = { id: v.id, deploymentId: v.deploymentId, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
   const why = await openTarget(v.deploymentId, "", "upload");
   if (why) {
-    uploadVisit.value = null;
-    toast(why, "error");
+    showTargetError(why);
+    return;
   }
+  uploadRound.value++;
+  uploadVisit.value = { id: v.id, deploymentId: v.deploymentId, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
 }
 // Only leaving the upload page drops the card's context: moving to another deployment on the way in (which resets
 // the panel for a moment) must not, or the upload would silently lose its visit and start an unlinked batch.
@@ -568,7 +586,21 @@ watch(deploymentId, (id) => {
 const pickerOpen = ref(false);
 const pickerLoading = ref(false);
 const pickerError = ref<string | null>(null);
+const pickerLoad = createLatest();
+watch(pickerOpen, (open) => {
+  if (!open) {
+    pickerLoad.invalidate();
+    pickerLoading.value = false;
+  }
+});
+watch(activeProjectId, () => {
+  pickerOpen.value = false;
+  pickerLoad.invalidate();
+  pickerLoading.value = false;
+  pickerError.value = null;
+});
 const tagPanelRef = ref<InstanceType<typeof TagPanel> | null>(null);
+const searchViewRef = ref<InstanceType<typeof SearchView> | null>(null);
 const listOpen = ref(true);
 const isFullscreen = ref(false);
 onMounted(() => document.addEventListener("fullscreenchange", syncFullscreen));
@@ -582,16 +614,19 @@ function toggleFullscreen() {
 }
 
 async function refreshPicker() {
+  if (!pickerOpen.value) return;
   const pid = activeProjectId.value;
+  const ticket = pickerLoad.begin();
+  const current = () => pickerOpen.value && activeProjectId.value === pid && pickerLoad.isCurrent(ticket);
   pickerLoading.value = true;
   pickerError.value = null;
   try {
     const fresh = (await api.batches(pid)).batches;
-    if (activeProjectId.value === pid) batches.value = fresh;
+    if (current()) batches.value = fresh;
   } catch (e) {
-    pickerError.value = `無法讀取批次：${(e as Error).message}`;
+    if (current()) pickerError.value = `無法讀取批次：${(e as Error).message}`;
   } finally {
-    pickerLoading.value = false;
+    if (current()) pickerLoading.value = false;
   }
 }
 /** 開始標記 always asks which batch first; it never opens the newest one by itself. */
@@ -606,8 +641,9 @@ async function pickBatch(b: ProjectBatch) {
     pickerOpen.value = true; // cancelled: the draft, the event and the page stay as they were
     return;
   }
+  if (page.value === "search") searchViewRef.value?.rememberCurrentPosition();
   const why = await openTarget(b.deploymentId, b.id, "events");
-  if (why) return void toast(why, "error");
+  if (why) return showTargetError(why);
   await goFirstUntagged();
 }
 /** The first event of the chosen batch that still needs a tag; the list when everything is tagged. */
@@ -641,7 +677,7 @@ async function unlockFromPicker(b: ProjectBatch) {
 /** From an event card: open that event on the tagging page, inside its own batch. */
 async function tagEventFromCard(card: EventCard) {
   const why = await openTarget(card.deploymentId, card.batchId ?? "", "events");
-  if (why) return void toast(why, "error");
+  if (why) return showTargetError(why);
   await nextTick();
   const ev = events.value.find((e) => e.id === card.id);
   if (ev) showEvent(ev);
@@ -862,7 +898,7 @@ const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
 // only the file list and event pages read the per-deployment media / events
 /** Where the media page opens when another page sent the reader there (the deployment's files page, 以事件顯示). */
-const mediaScope = ref<{ deployment: string; batch: string; mode: "files" | "events" } | null>(null);
+const mediaScope = ref<{ deployment: string; batch: string; mode: "files" | "events"; status?: string } | null>(null);
 // A remembered media position is only for the way back from tagging: any other page drops it.
 watch(page, (now) => {
   if (now !== "events" && now !== "search") restore(`ctm.media.position.${activeProjectId.value}`);
@@ -871,17 +907,21 @@ watch(view, (_v, was) => {
   if (was === "search") mediaScope.value = null; // the next visit from the sidebar starts from what was remembered
 });
 function showAsEvents() {
-  mediaScope.value = { deployment: deploymentId.value, batch: batchId.value === ALL_BATCHES ? "" : batchId.value, mode: "events" };
+  mediaScope.value = { deployment: deploymentId.value, batch: batchId.value === ALL_BATCHES ? "" : batchId.value, mode: "events", status: filter.value === "ALL" ? "" : filter.value };
   correcting.value = null;
   go("search");
 }
 async function openCorrection(depId: string, bId: string, flt?: string) {
   const msg = await openTarget(depId, bId, "files", flt);
-  if (msg) toast(msg, "error");
+  if (msg) showTargetError(msg);
 }
 const needsData = computed(() => page.value === "files" || page.value === "events");
 watch(needsData, (on) => {
   if (on && !loadingCount.value) void ensureData();
+  else if (!on) {
+    deploymentLoad.invalidate();
+    loadedKey = null;
+  }
 });
 const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
@@ -927,7 +967,13 @@ function go(key: PageKey) {
 const reportEditor = ref<InstanceType<typeof ReportView> | null>(null);
 /** Run an action that leaves the page after asking once about anything unsaved (a tag draft, report text). */
 async function leaveReport(action: () => void) {
-  if (await confirmLeave()) action();
+  if (await confirmLeave()) {
+    routeLoad.invalidate();
+    targetLoad.invalidate();
+    pickerOpen.value = false;
+    routing.value = false;
+    action();
+  }
 }
 
 // ---- sidebar: full, or a narrow icon rail. The tagging page starts as a rail so the video gets the room.
@@ -1121,7 +1167,7 @@ async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?:
   if (key === "events" && bId === undefined) return void startTagging(); // no batch named: ask which one
   if (key === "events" && bId) {
     const why = await openTarget(depId ?? deploymentId.value, bId, "events");
-    if (why) return void toast(why, "error");
+    if (why) return showTargetError(why);
     return void (await goFirstUntagged());
   }
   if (!depId) return go(key);
@@ -1130,7 +1176,7 @@ async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?:
     return go(key);
   }
   const why = await openTarget(depId, bId, key, flt);
-  if (why) toast(why, "error");
+  if (why) showTargetError(why);
 }
 
 /** Resolves when no deployment load is running (the deployment watcher has started its load by the time this is called). */
@@ -1171,12 +1217,20 @@ function endCoordinateFix() {
  * data is in. Returns why it could not, or null. A stale target never falls back to some other batch.
  */
 async function openTarget(depId: string, bId: string, key: PageKey, flt?: string): Promise<string | null> {
+  const ticket = targetLoad.begin();
+  const pid = activeProjectId.value;
+  const before = page.value;
+  const beforeDep = deploymentId.value;
+  const beforeBatch = batchId.value;
+  const stale = () => !targetLoad.isCurrent(ticket) || activeProjectId.value !== pid || page.value !== before || deploymentId.value !== beforeDep || batchId.value !== beforeBatch;
   let fresh: ProjectBatch[];
   try {
-    fresh = (await api.batches(activeProjectId.value)).batches;
+    fresh = (await api.batches(pid)).batches;
   } catch (e) {
+    if (stale()) return TARGET_CANCELLED;
     return `無法確認這個批次：${(e as Error).message}`;
   }
+  if (stale()) return TARGET_CANCELLED;
   const depIds = projectDeployments.value.map((d) => d.id);
   const target = bId
     ? resolveReviewTarget(fresh, depIds, depId, bId)
@@ -1184,16 +1238,35 @@ async function openTarget(depId: string, bId: string, key: PageKey, flt?: string
       ? ({ ok: true, deploymentId: depId, batchId: "" } as const)
       : ({ ok: false, reason: "找不到這個布設，它可能已被刪除，或不在目前專案裡。" } as const);
   if (!target.ok) return target.reason;
+  let prepared: { m: Awaited<ReturnType<typeof api.media>>; c: Awaited<ReturnType<typeof api.corrections>>; e: Awaited<ReturnType<typeof api.events>> } | null = null;
+  if (key === "files" || key === "events") {
+    try {
+      const [m, c, e] = await Promise.all([api.media(target.deploymentId, target.batchId), api.corrections(target.deploymentId), api.events(target.deploymentId, target.batchId)]);
+      prepared = { m, c, e };
+    } catch (e) {
+      return stale() ? TARGET_CANCELLED : `無法載入目標批次：${(e as Error).message}`;
+    }
+  }
+  if (stale()) return TARGET_CANCELLED;
+  deploymentLoad.invalidate();
+  pendingBatch = wantBatch = null;
+  pickDefaultBatch = false;
   batches.value = fresh;
   if (target.deploymentId !== deploymentId.value) {
-    wantBatch = target.batchId;
-    deploymentId.value = target.deploymentId; // its watcher loads the deployment on that batch
-    await nextTick();
-    await loadSettled();
-  } else await selectBatch(target.batchId);
-  if (batchId.value !== target.batchId) return "目標批次載入失敗，沒有切換到其他批次。請稍後再試。";
+    preparedDeployment = target.deploymentId;
+    deploymentId.value = target.deploymentId;
+  }
+  batchId.value = target.batchId;
+  tagNote.value = null;
+  tagging.value = null;
+  correcting.value = null;
+  filter.value = "ALL";
+  media.value = prepared?.m.media ?? [];
+  events.value = prepared?.e.events ?? [];
+  corrections.value = prepared?.c ?? [];
+  loadedKey = prepared ? scopeKey() : null;
+  if (prepared) tz.value = prepared.m.timezone;
   go(key);
-  await ensureData(); // the page that was just opened shows files / events: they are fetched now, not on every page
   if (flt && FILTERS.some((f) => f.key === flt)) filter.value = flt as Filter;
   return null;
 }
@@ -1201,7 +1274,8 @@ async function openTarget(depId: string, bId: string, key: PageKey, flt?: string
 /** From the inbox: a finished batch has suspect times. Show exactly that batch on the files page, 可疑 filter on. */
 async function openReview(depId: string, bId: string) {
   reviewError.value = null;
-  reviewError.value = await openTarget(depId, bId, "files", "SUSPECT");
+  const error = await openTarget(depId, bId, "files", "SUSPECT");
+  if (error !== TARGET_CANCELLED) reviewError.value = error;
 }
 
 // ---- the address bar: every page has its own URL (see lib/routes.ts). The state above stays the source of truth while
@@ -1269,18 +1343,36 @@ function showPendingEvent() {
 
 async function applyRoute(r: RouteState) {
   if (!me.value) return;
+  pickerOpen.value = false;
+  const ticket = routeLoad.begin();
   routing.value = true;
   try {
     const projectOk = r.projectId && me.value.projects.some((p) => p.id === r.projectId);
+    if (r.projectId && !projectOk) {
+      go("overview");
+      toast("找不到這個專案或沒有存取權限。", "error");
+      return;
+    }
     if (projectOk && r.projectId !== activeProjectId.value) {
       tagging.value = null;
       correcting.value = null;
+      deploymentLoad.invalidate();
+      targetLoad.invalidate();
+      loadedKey = null;
       activeProjectId.value = r.projectId;
+      deploymentId.value = deploymentFor(r.projectId);
+      await nextTick();
     }
     const target = r.deploymentId ? deployments.value.find((d) => d.id === r.deploymentId) : undefined;
+    if (r.deploymentId && (!target || target.projectId !== activeProjectId.value)) {
+      go("dashboard");
+      toast("找不到網址指定的佈設，請重新選擇。", "error");
+      return;
+    }
     pendingEventId = r.page === "events" ? r.eventId : null;
     // A load the boot (or the previous page) started would otherwise land after this and put its default batch back.
     if (loadingCount.value) await loadSettled();
+    if (!routeLoad.isCurrent(ticket)) return;
     if (target && target.projectId === activeProjectId.value) {
       pendingBatch = r.batchId;
       if (target.id !== deploymentId.value) deploymentId.value = target.id; // its watcher loads it, on pendingBatch
@@ -1288,13 +1380,14 @@ async function applyRoute(r: RouteState) {
       else pendingBatch = null; // nothing to reload
     }
     await nextTick(); // the deployment watcher has reset its page state by now
+    if (!routeLoad.isCurrent(ticket)) return;
     go(r.page);
     if (r.page === "events" && !r.eventId) tagging.value = null; // back to the list: no event open
     if (r.filter && FILTERS.some((f) => f.key === r.filter)) filter.value = r.filter as Filter;
-    if (r.page === "events") await resolveTaggingTarget(r);
+    if (r.page === "events") await resolveTaggingTarget(r, ticket);
     showPendingEvent();
   } finally {
-    routing.value = false;
+    if (routeLoad.isCurrent(ticket)) routing.value = false;
   }
 }
 
@@ -1303,20 +1396,35 @@ async function applyRoute(r: RouteState) {
  * "all" batches). Order: the named event (and the batch it belongs to), then the named batch, else ask which batch with
  * the picker, leaving a page that can be left behind it. A named event that is not in the named batch says so.
  */
-async function resolveTaggingTarget(r: RouteState) {
-  await ensureData();
-  if (!current.value) return;
+async function resolveTaggingTarget(r: RouteState, ticket: number) {
   if (r.eventId) {
-    const ev = events.value.find((e) => e.id === r.eventId);
-    if (ev && ev.batchId && batchId.value !== ev.batchId) {
-      await selectBatch(ev.batchId);
-      await ensureData();
+    try {
+      const target = await api.eventTarget(r.eventId);
+      if (!routeLoad.isCurrent(ticket)) return;
+      if (target.projectId !== activeProjectId.value || (r.deploymentId && r.deploymentId !== target.deploymentId) || (r.batchId && r.batchId !== target.batchId) || !target.batchId) throw new Error("事件不屬於指定範圍");
+      const why = await openTarget(target.deploymentId, target.batchId, "events");
+      if (!routeLoad.isCurrent(ticket) || why === TARGET_CANCELLED) return;
+      if (why) throw new Error(why);
+      const found = events.value.find((e) => e.id === r.eventId);
+      if (!found) throw new Error("事件已重新分組");
+      pendingEventId = null;
+      showEvent(found);
+      return;
+    } catch (e) {
+      if (!routeLoad.isCurrent(ticket)) return;
+      toast((e as Error).message, "error");
+      pendingEventId = null;
+      go("dashboard");
+      await startTagging();
       return;
     }
-    if (ev && batchId.value) return; // the open batch already holds it: showPendingEvent opens it
-    if (!ev) toast(r.batchId ? "這個事件不在網址指定的批次裡，請重新選擇批次。" : "找不到網址指定的事件，它可能已被刪除或重新分組。請選擇批次。", "error");
-  } else if (batchId.value) {
-    return; // a single valid batch: the workspace opens on it
+  }
+  await ensureData();
+  if (!routeLoad.isCurrent(ticket)) return;
+  if (!current.value) return;
+  if (r.batchId && batchId.value === r.batchId) {
+    await goFirstUntagged();
+    return;
   }
   pendingEventId = null;
   go(tagReturn === "events" ? "dashboard" : tagReturn);
@@ -1554,6 +1662,7 @@ function openDeployment(id: string) {
                 span.s-suspect(v-if="failedCount") {{ failedCount }} 個轉檔失敗
               SearchView(
                 v-if="view === 'search'"
+                ref="searchViewRef"
                 :key="current.projectId"
                 :project-id="current.projectId"
                 :deployments="projectDeployments"

@@ -68,8 +68,11 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
 
   /** Give a batch some imported media so it counts as a successful import. */
   async function addMedia(batchId: string, deploymentId: string, n = 2) {
+    const batch = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
     for (let i = 0; i < n; i++) {
-      await prisma.media.create({ data: { ...plainMedia(deploymentId), batchId, takenAt: new Date("2026-05-01T00:00:00Z") } });
+      const m = await prisma.media.create({ data: { ...plainMedia(deploymentId), batchId, takenAt: new Date("2026-05-01T00:00:00Z") } });
+      if (batch.source === "WEB") await prisma.uploadItem.create({ data: { batchId, key: m.id, name: m.originalFilename, state: "IMPORTED", mediaId: m.id } });
+      else await prisma.inboxFile.create({ data: { batchId, source: "LOCAL", ref: m.id, relPath: m.originalFilename, sizeBytes: 10n, mtime: new Date(), state: "IMPORTED", mediaId: m.id } });
     }
     await prisma.importBatch.update({ where: { id: batchId }, data: { status: "DONE", fileCount: n } });
   }
@@ -77,7 +80,7 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
   it("lists only collected cards: A01 and A02 wait for an import, A03 and A04 never do", async () => {
     const r = await recovery();
     expect(r.pending.map((p) => p.deploymentId).sort()).toEqual([ids[0]!, ids[1]!].sort());
-    expect(r.counts).toEqual({ none: 2, running: 0, partial: 0, failed: 0 });
+    expect(r.counts).toEqual({ none: 2, running: 0, partial: 0, failed: 0, unverified: 0 });
     expect(await prisma.importBatch.count()).toBe(0); // no empty batch for A03
   });
 

@@ -50,7 +50,6 @@ const ownBatch = computed(() => (props.anchor.batchId && props.batches.length > 
 const scope = ref<"batch" | "deployment">("batch");
 const batchId = computed(() => (ownBatch.value && scope.value === "batch" ? ownBatch.value.id : undefined));
 /** The files the correction can reach: the whole deployment, or just this card. */
-const candidates = computed(() => (batchId.value ? props.allMedia.filter((m) => m.batchId === batchId.value) : props.allMedia));
 
 const names = computed(() => new Map(props.allMedia.map((m) => [m.id, m])));
 const trueWall = computed(() => wallFromInput(trueInput.value));
@@ -62,7 +61,7 @@ const input = computed<CorrectionInput | null>(() =>
 );
 
 const alreadyFine = computed(
-  () => preview.value?.affected.filter((a) => names.value.get(a.id)?.timeStatus === "OK").length ?? 0,
+  () => preview.value?.alreadyFine ?? 0,
 );
 
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -71,18 +70,15 @@ watch(
   [input, batchId],
   ([val]) => {
     clearTimeout(timer);
+    const mine = ++seq;
     preview.value = null;
     error.value = null;
+    loadingPreview.value = false;
     if (!val) return;
     timer = setTimeout(async () => {
-      const mine = ++seq;
       loadingPreview.value = true;
       try {
-        const res = await api.preview(
-          props.tz,
-          candidates.value.map((m) => ({ id: m.id, rawWall: m.cameraTimeRaw })),
-          val,
-        );
+        const res = await api.previewDeployment(props.deploymentId, val, batchId.value);
         if (mine === seq) preview.value = res;
       } catch (e) {
         if (mine === seq) error.value = (e as Error).message;
@@ -93,14 +89,14 @@ watch(
   },
   { immediate: true },
 );
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => { clearTimeout(timer); seq++; });
 
 async function apply() {
   if (!input.value || !preview.value) return;
   applying.value = true;
   error.value = null;
   try {
-    await api.applyCorrection(props.deploymentId, input.value, reason.value.trim(), batchId.value);
+    await api.applyCorrection(props.deploymentId, input.value, reason.value.trim(), batchId.value, preview.value.fingerprint);
     emit("applied");
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : String(e);
@@ -170,6 +166,8 @@ async function apply() {
           |  個檔案 
           span.muted （相機記錄時間 {{ preview.rawFrom ? formatWall(preview.rawFrom) : "—" }} ～ {{ preview.rawTo ? formatWall(preview.rawTo) : "—" }}）
         p.warn(v-if="alreadyFine > 0" role="status") 注意：其中 {{ alreadyFine }} 個檔案目前時間是「正常」，確定它們也該一起校正嗎？若不是，請縮小套用範圍。
+        ul(v-if="preview.batches?.length" aria-label="受影響批次")
+          li(v-for="b in preview.batches" :key="b.id ?? 'no-batch'") {{ b.name ?? '未命名批次' }} · {{ b.count }} 個檔案
         table
           thead
             tr
@@ -178,7 +176,7 @@ async function apply() {
               th 校正後（{{ tz }}）
           tbody
             tr(v-for="a in preview.affected.slice(0, PREVIEW_ROWS)" :key="a.id")
-              td {{ names.get(a.id)?.originalFilename }}
+              td {{ preview.names?.[a.id] ?? names.get(a.id)?.originalFilename }}
               td.mono {{ formatInstant(a.beforeUtc, tz) }}
               td.mono {{ formatInstant(a.afterUtc, tz) }}
         p.muted(v-if="preview.affected.length > PREVIEW_ROWS") 另有 {{ preview.affected.length - PREVIEW_ROWS }} 個檔案未列出。

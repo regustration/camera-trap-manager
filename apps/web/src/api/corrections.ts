@@ -20,6 +20,10 @@ export interface PreviewResult {
   rawFrom: string | null;
   rawTo: string | null;
   affected: Array<{ id: string; rawWall: string; beforeUtc: string; afterUtc: string }>;
+  fingerprint?: string;
+  batches?: { id: string | null; name: string | null; count: number }[];
+  names?: Record<string, string>;
+  alreadyFine?: number;
 }
 
 export type CorrectionInput = {
@@ -31,16 +35,20 @@ export type CorrectionInput = {
 };
 
 export const correctionsApi = {
+  previewDeployment: (deploymentId: string, input: CorrectionInput, batchId?: string) =>
+    request<PreviewResult>(`/api/deployments/${deploymentId}/corrections/preview`, {
+      method: "POST", body: JSON.stringify({ input, batchId }),
+    }),
   corrections: (deploymentId: string) => request<CorrectionRow[]>(`/api/deployments/${deploymentId}/corrections`),
   preview: (tz: string, items: Array<{ id: string; rawWall: string }>, input: CorrectionInput) =>
     request<PreviewResult>("/api/corrections/preview", {
       method: "POST",
       body: JSON.stringify({ tz, items, input }),
     }),
-  applyCorrection: (deploymentId: string, input: CorrectionInput, reason?: string, batchId?: string) =>
+  applyCorrection: (deploymentId: string, input: CorrectionInput, reason?: string, batchId?: string, fingerprint?: string) =>
     request<{ correctionId: string; offsetSec: number; affected: number }>(
       `/api/deployments/${deploymentId}/corrections`,
-      { method: "POST", body: JSON.stringify({ input, reason: reason || undefined, batchId }) },
+      { method: "POST", body: JSON.stringify({ input, reason: reason || undefined, batchId, fingerprint }) },
     ),
   revertCorrection: (id: string) => request<{ ok: true }>(`/api/corrections/${id}/revert`, { method: "POST" }),
 };

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { ApiError, api } from "@/api";
 import { type DayClash, dayClashOf } from "@/lib/trips";
 import { formatBytes } from "@/lib/format";
 import DateField from "@/components/shared/DateField.vue";
+import { NSelect } from "naive-ui";
 import { dayModel, dayUnfinished } from "@/lib/dateModel";
 import type { DateFieldState } from "@/lib/dates";
 import { today } from "@/lib/upload/inbox";
@@ -25,6 +26,7 @@ interface Row extends Picked {
   sent: number;
   message: string;
   timeStatus?: string;
+  replacesItemId?: string;
 }
 
 const CONCURRENCY = 2;
@@ -35,6 +37,17 @@ const error = ref<string | null>(null);
 const summary = ref<{ imported: number; suspect: number; expected: number | null; missing: number; failed: number; complete: boolean | null } | null>(null);
 /** The batch this card is being brought in with once started, or the batch to continue (retry). Never reused for another card. */
 const retryBatchId = ref<string | null>(props.visit?.retryBatchId ?? null);
+const missing = ref<Awaited<ReturnType<typeof api.missingImportFiles>>>([]);
+async function loadMissing() {
+  if (!retryBatchId.value) return;
+  try {
+    missing.value = await api.missingImportFiles(retryBatchId.value);
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+onMounted(loadMissing);
+const exactItem = (row: Row) => missing.value.find((m) => m.name === row.file.name && m.size === row.file.size && m.lastModified === row.file.lastModified);
 const dragging = ref(false);
 // The day this card was collected: part of the batch's name (start day–collection day).
 const retrievedOn = ref(props.visit?.day ?? today());
@@ -70,8 +83,7 @@ const eta = computed(() => {
 });
 
 function add(files: Iterable<File>) {
-  if (phase.value === "uploading") return;
-  if (phase.value === "done") reset();
+  if (phase.value !== "pick") return;
   const r = pickFiles(files, rows.value);
   skipped.value += r.skipped;
   const added = r.accepted.map((p) => reactive({ ...p, id: nextId++, state: "waiting" as State, sent: 0, message: "" }));
@@ -99,12 +111,14 @@ function retryMissing() {
   summary.value = null;
   error.value = null;
   phase.value = "pick";
+  void loadMissing();
 }
 
 /** The next card: nothing of the finished one is carried over (visit, batch, day confirmation, file list). */
 function newCard() {
   reset();
   retryBatchId.value = null;
+  missing.value = [];
   confirmedClash.value = false;
   clash.value = null;
   retrievedOn.value = today();
@@ -138,20 +152,22 @@ async function start() {
   let batchId = "";
   try {
     // The picked list goes first, so the server knows what this card was meant to bring (a retry never shrinks it).
-    const files = rows.value.map((r) => ({ name: r.file.name, size: r.file.size, lastModified: r.file.lastModified }));
+    const files = rows.value.map((r) => ({ name: r.file.name, size: r.file.size, lastModified: r.file.lastModified, ...(r.replacesItemId ? { replacesItemId: r.replacesItemId } : {}) }));
     const link = {
       files,
       ...(props.visit ? { visitId: props.visit.id } : {}),
-      ...(props.visit && retryBatchId.value ? { retryBatchId: retryBatchId.value } : {}),
+      ...(retryBatchId.value ? { retryBatchId: retryBatchId.value } : {}),
       ...(confirmedClash.value ? { confirmDateMismatch: true } : {}),
     };
     batchId = (await api.startImport(props.deploymentId, retrievedOn.value || undefined, link)).batchId;
-    if (props.visit) retryBatchId.value = batchId; // a second round for this card continues this batch, explicitly
+    retryBatchId.value = batchId; // a second round for this card continues this batch, explicitly
   } catch (e) {
     const found = e instanceof ApiError ? dayClashOf(e.body) : null;
     if (found) clash.value = found;
     else error.value = (e as Error).message;
-    return stop();
+    stop();
+    phase.value = "pick";
+    return;
   }
 
   const queue = rows.value.filter((r) => r.state === "waiting");
@@ -246,13 +262,14 @@ const STATE_LABEL: Record<State, string> = {
         dd {{ rows.length ? formatBytes(totalBytes) : "—" }}
     p.note(v-if="visit" role="status")
       | 這張卡屬於巡檢「{{ visit.label }}」。選取的檔案全部匯入或確認重複後，回收管理的待匯入才會消失；有檔案沒傳成功時用「只重試沒傳成功的」，會接續同一個批次，不會縮小原本選的清單。
+    p.note(v-if="retryBatchId && phase === 'pick'") 尚有 {{ missing.length }} 個缺件。選取原檔案，若檔案經過修復，請指定它所替換的缺件。
     p.note.warn(v-if="clash" role="alert")
       | 巡檢日期是 {{ clash.visitDay }}，你填的回收日是 {{ clash.batchDay }}，兩者不同。
       button.link(@click="confirmedClash = true; clash = null; phase = 'pick'; start()") 確定是同一張卡，仍要連結並開始
       |  或把回收日改成 {{ clash.visitDay }}。
     p.muted.intro 依回收日建立一個新批次，不會附加到側欄目前選的工作批次（回收日用來替批次命名，通常就是今天）。可選 MP4、MOV、AVI、JPG。檔名與檔案修改時間都會保留（時間檢查要用），重複的檔案會自動略過。上傳時請不要關閉這個分頁。
     .drop(
-      v-if="phase !== 'uploading'"
+      v-if="phase === 'pick'"
       :class="{ over: dragging }"
       @dragover.prevent="dragging = true"
       @dragleave="dragging = false"
@@ -292,6 +309,7 @@ const STATE_LABEL: Record<State, string> = {
               td
                 | {{ r.file.name }} 
                 span.muted.small(v-if="r.where") · {{ r.where }}
+                NSelect(v-if="retryBatchId && phase === 'pick' && !exactItem(r)" v-model:value="r.replacesItemId" placeholder="選擇被替換的缺件" :options="missing.map(m => ({ value: m.id, label: m.name + (m.size === null ? '' : ' · ' + formatBytes(m.size)) }))" :aria-label="'替換 ' + r.file.name")
               td {{ formatBytes(r.file.size) }}
               td
                 | {{ STATE_LABEL[r.state] }} 

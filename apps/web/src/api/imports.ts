@@ -71,6 +71,8 @@ export interface InboxResponse {
 }
 
 export const importsApi = {
+  retryInbox: (batchId: string, visitId: string) => request<{ restored: number }>(`/api/import-batches/${batchId}/retry-inbox`, json("POST", { visitId })),
+  missingImportFiles: (batchId: string) => request<{ id: string; name: string; size: number | null; lastModified: number | null; error: string | null }[]>(`/api/import-batches/${batchId}/missing-files`),
   inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
   assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
     request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn, ...link })),
@@ -82,7 +84,7 @@ export const importsApi = {
       visitId?: string;
       confirmDateMismatch?: boolean;
       /** The list picked for this card: registered first, so the server knows what the card was meant to bring. */
-      files?: { name: string; size: number; lastModified: number }[];
+      files?: { name: string; size: number; lastModified: number; replacesItemId?: string }[];
       /** Continue this batch (the same card, files that did not arrive). Without it a visit that has a batch is refused. */
       retryBatchId?: string;
     },

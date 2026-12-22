@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The inspection form of one visit (one deployment on one trip). The server owns the data: this component edits a draft
 // and sends it; a stale screen gets the current record back and chooses what to do.
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useLeaveCheck } from "@/lib/leaveGuard";
 import { NButton, NCollapse, NCollapseItem, NFormItem, NInput, NInputNumber, NSelect, NSwitch, NTag } from "naive-ui";
 import { ApiError, type TripVisit, type Visit, type VisitPhoto, api } from "@/api";
 import DateField from "@/components/shared/DateField.vue";
@@ -28,6 +29,7 @@ const props = defineProps<{
   plannedOn: string;
   /** The deployment's cycle in months (null = none set). */
   months: number | null;
+  scheduleVersion?: number;
   canEdit: boolean;
   /** Is there another station still to record after this one? Only changes the button label. */
   hasNext: boolean;
@@ -37,9 +39,11 @@ const emit = defineEmits<{ saved: [visit: Visit]; stale: [visit: Visit]; photos:
 
 const draft = reactive<VisitDraft>(draftFor(props.visit, props.plannedOn, props.months));
 const snapshot = () => JSON.stringify(draft);
-let baseline = snapshot();
+const baseline = ref(snapshot());
+const scheduleAtEdit = ref(props.scheduleVersion);
 /** Typed but not saved. The parent asks before leaving a dirty form (another station, another tab, closing). */
-const dirty = computed(() => snapshot() !== baseline);
+const dirty = computed(() => snapshot() !== baseline.value);
+useLeaveCheck(() => ({ dirty: dirty.value, what: "巡檢內容" }));
 /** The record changed elsewhere while this draft has unsaved input: the input stays, the person decides. */
 const remote = ref<TripVisit | null>(null);
 defineExpose({ isDirty: () => dirty.value });
@@ -62,7 +66,8 @@ const disabled = computed(() => !props.canEdit || busy.value);
 
 function resetDraft() {
   Object.assign(draft, draftFor(props.visit, props.plannedOn, props.months));
-  baseline = snapshot();
+  baseline.value = snapshot();
+  scheduleAtEdit.value = props.scheduleVersion;
   tried.value = false;
   failure.value = null;
   staleVisit.value = null;
@@ -88,6 +93,9 @@ watch(
     remote.value = props.visit;
   },
 );
+watch(() => props.scheduleVersion, (version) => {
+  if (!dirty.value) scheduleAtEdit.value = version;
+});
 function loadStale() {
   forceNext = true;
   emit("stale", staleVisit.value!);
@@ -95,14 +103,6 @@ function loadStale() {
 function loadLatest() {
   resetDraft();
 }
-watch(dirty, (d) => {
-  if (d) window.addEventListener("beforeunload", warnLeaving);
-  else window.removeEventListener("beforeunload", warnLeaving);
-});
-function warnLeaving(e: BeforeUnloadEvent) {
-  e.preventDefault();
-}
-onBeforeUnmount(() => window.removeEventListener("beforeunload", warnLeaving));
 
 function changed() {
   resuggest(draft);
@@ -135,8 +135,15 @@ async function save() {
   if (problem.value) return;
   busy.value = true;
   try {
-    const saved = await api.saveVisit(props.visit.id, toInput(draft));
-    baseline = snapshot(); // what was sent is no longer "unsaved"; the parent reloads and the new version resets the draft
+    const target = props.visit.id;
+    const sent = snapshot();
+    const input = toInput(draft);
+    if (props.visit.status === "DONE" && draft.months === (JSON.parse(baseline.value) as VisitDraft).months) {
+      delete input.retrievalMonths;
+    }
+    const saved = await api.saveVisit(target, { ...input, scheduleVersion: scheduleAtEdit.value });
+    if (props.visit.id !== target) return;
+    baseline.value = sent;
     tried.value = false;
     emit("saved", saved);
   } catch (e) {

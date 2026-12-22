@@ -273,6 +273,13 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
   const loadEvent = (id: string) =>
     prisma.event.findUnique({ where: { id }, include: { deployment: { select: { projectId: true } } } });
 
+  app.get<{ Params: { id: string } }>("/api/events/:id/target", async (req, reply) => {
+    if (!z.uuid().safeParse(req.params.id).success) return reply.code(404).send({ error: "not_found" });
+    const ev = await loadEvent(req.params.id);
+    if (!(await authorize(prisma, req, reply, ev?.deployment.projectId, "VIEWER")) || !ev) return reply;
+    return { projectId: ev.deployment.projectId, deploymentId: ev.deploymentId, batchId: ev.batchId };
+  });
+
   /** Species ids must belong to the project (never trust an id from the client). */
   async function speciesProblem(projectId: string, speciesId: string | null | undefined): Promise<string | null> {
     if (!speciesId) return null;

@@ -227,7 +227,7 @@ describe.skipIf(!run)("card completeness and retry versus next card", () => {
     expect(await stateOf(ids[1]!)).toBe("imported");
   });
 
-  it("a batch that predates the file records keeps its old reading and is marked as not verifiable", async () => {
+  it("a batch that predates the file records awaits explicit verification", async () => {
     const legacy = await prisma.importBatch.create({ data: { deploymentId: ids[1]!, status: "DONE", source: "WEB", retrievedOn: new Date("2026-05-10T00:00:00Z") } });
     await prisma.media.create({ data: { ...plainMedia(ids[1]!), batchId: legacy.id } });
     await call(cookie.admin, "POST", `/api/visits/${visits[ids[1]!]}/import-link`, { batchId: legacy.id });
@@ -235,8 +235,11 @@ describe.skipIf(!run)("card completeness and retry versus next card", () => {
       visits: { id: string; importState: string; importBatch: { verifiable: boolean } }[];
     };
     const v = r.visits.find((x) => x.id === visits[ids[1]!])!;
-    expect(v.importState).toBe("imported");
+    expect(v.importState).toBe("unverified");
     expect(v.importBatch.verifiable).toBe(false);
+    expect((await call(cookie.viewer, "POST", `/api/visits/${visits[ids[1]!]}/verify-import`, { batchId: legacy.id })).statusCode).toBe(403);
+    expect((await call(cookie.admin, "POST", `/api/visits/${visits[ids[1]!]}/verify-import`, { batchId: legacy.id })).statusCode).toBe(200);
+    expect(await stateOf(ids[1]!)).toBe("imported");
   });
 
   it("only project administrators start or retry an upload; a visit of another project is refused", async () => {

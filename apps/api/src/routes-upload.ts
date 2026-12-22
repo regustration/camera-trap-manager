@@ -18,7 +18,7 @@ import { Transform } from "node:stream";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
 import { finishBatch, importFiles } from "@ctm/services";
-import { batchSelect, completenessOf, importStateOf, linkVisitToBatch, toDay } from "./visit-link.ts";
+import { batchSelect, completenessOf, importStateOf, linkVisitToBatch, loadCompleteness, toDay } from "./visit-link.ts";
 
 export { ALLOWED_FILE, safeName };
 const DEFAULT_MAX_BYTES = 2 * 1024 ** 3;
@@ -30,7 +30,7 @@ const fileQuery = z.object({
 });
 
 /** One picked file as the browser reports it. The key tells two files of the same name apart. */
-const pickedFile = z.object({ name: z.string().min(1).max(300), size: z.number().int().nonnegative(), lastModified: z.number().int().nonnegative().optional() });
+const pickedFile = z.object({ name: z.string().min(1).max(300), size: z.number().int().nonnegative(), lastModified: z.number().int().nonnegative().optional(), replacesItemId: z.uuid().optional() });
 const itemKey = (name: string, size?: number | null, lastModified?: number | null) => `${name}|${size ?? ""}|${lastModified ?? ""}`;
 
 export function registerUploadRoutes(
@@ -47,6 +47,14 @@ export function registerUploadRoutes(
 
   const audit = (userId: string, action: string, entityId: string, detail?: object) =>
     prisma.auditLog.create({ data: { userId, action, entity: "ImportBatch", entityId, detail } });
+
+  app.get<{ Params: { id: string } }>("/api/import-batches/:id/missing-files", async (req, reply) => {
+    const { batch, projectId } = await loadBatch(req.params.id);
+    if (!(await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE)) || !batch) return reply;
+    if (batch.source !== "WEB") return reply.code(409).send({ error: "not_web_batch", message: "請透過收件匣補件" });
+    const rows = await prisma.uploadItem.findMany({ where: { batchId: batch.id, state: { in: ["PENDING", "FAILED"] } }, orderBy: [{ name: "asc" }, { id: "asc" }] });
+    return rows.map((r) => ({ id: r.id, name: r.name, size: r.sizeBytes === null ? null : Number(r.sizeBytes), lastModified: r.lastModified === null ? null : Number(r.lastModified), error: r.error }));
+  });
 
   app.post<{ Params: { id: string } }>("/api/deployments/:id/import-batches", async (req, reply) => {
     const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
@@ -72,15 +80,19 @@ export function registerUploadRoutes(
       const name = safeName(f.name) ?? f.name;
       return { key: itemKey(name, f.size, f.lastModified), name, sizeBytes: BigInt(f.size), lastModified: f.lastModified === undefined ? null : BigInt(f.lastModified) };
     });
-    if (body.data.retryBatchId && !body.data.visitId) return reply.code(400).send({ error: "invalid_body", message: "重試缺件需要指定是哪一筆巡檢" });
-    if (body.data.visitId) {
-      const visit = await prisma.fieldVisit.findUnique({ where: { id: body.data.visitId }, include: { importBatch: { select: batchSelect } } });
-      if (!visit || visit.deploymentId !== dep!.id || visit.status !== "DONE" || visit.result !== "COLLECTED") {
+    const visit = body.data.visitId ? await prisma.fieldVisit.findUnique({ where: { id: body.data.visitId }, include: { importBatch: { select: batchSelect } } }) : null;
+    if (body.data.visitId && (!visit || visit.deploymentId !== dep!.id || visit.status !== "DONE" || visit.result !== "COLLECTED")) {
         return reply.code(400).send({ error: "invalid_visit", message: "這筆巡檢不屬於這個佈設，或結果不是「已回收」" });
-      }
-      const prev = visit.importBatch;
+    }
+    const standalone = !visit && body.data.retryBatchId ? await prisma.importBatch.findFirst({
+      where: { id: body.data.retryBatchId, deploymentId: dep!.id, visit: null },
+      select: batchSelect,
+    }) : null;
+    if (!visit && body.data.retryBatchId && !standalone) return reply.code(409).send({ error: "retry_mismatch", message: "找不到這個佈設的未連結批次" });
+    const prev = visit?.importBatch ?? standalone;
       if (prev) {
-        const state = importStateOf(visit, prev)!;
+        await loadCompleteness(prisma, [prev]);
+        const state = importStateOf(visit ?? { status: "DONE", result: "COLLECTED" }, prev)!;
         // Same card, files that did not arrive: only an explicit retry of this very batch continues it.
         if (!body.data.retryBatchId) {
           return reply.code(409).send({
@@ -98,18 +110,39 @@ export function registerUploadRoutes(
         if (day && batchDay && day !== batchDay && !body.data.confirmDateMismatch) {
           return reply.code(409).send({ error: "date_mismatch", message: `這個批次的回收日是 ${batchDay}，你填的是 ${day}，請確認`, visitDay: batchDay, batchDay: day });
         }
-        // The list only ever grows: a retry of a few files cannot shrink what the card was meant to bring.
+        // A retry is limited to original manifest slots. A repaired file needs an explicit slot selected by the operator.
+        if (state === "unverified") return reply.code(409).send({ error: "unverified_batch", message: "舊批次沒有選取清單，請先核對" });
         const reopened = await prisma.$transaction(async (tx) => {
-          const r = await tx.importBatch.updateMany({ where: { id: prev.id, curation: { not: "ARCHIVED" } }, data: { status: "UPLOADING" } });
+          await tx.$queryRaw`SELECT id FROM "ImportBatch" WHERE id = ${prev.id}::uuid FOR UPDATE`;
+          const linked = await tx.fieldVisit.findUnique({ where: { importBatchId: prev.id } });
+          if (visit ? linked?.id !== visit.id || linked.result !== "COLLECTED" : linked !== null) return false;
+          const manifest = await tx.uploadItem.findMany({ where: { batchId: prev.id } });
+          const used = new Set<string>();
+          const newKeys = new Set<string>();
+          const replacements: { id: string; item: typeof items[number]; oldKey: string }[] = [];
+          for (const [index, item] of items.entries()) {
+            const chosen = body.data.files?.[index]?.replacesItemId;
+            const original = manifest.find((m) => chosen ? m.id === chosen : m.key === item.key);
+            if (!original || used.has(original.id) || newKeys.has(item.key) || !["PENDING", "FAILED"].includes(original.state) ||
+                (chosen && manifest.some((m) => m.id !== original.id && m.key === item.key))) return false;
+            used.add(original.id);
+            newKeys.add(item.key);
+            if (chosen && original.key !== item.key) replacements.push({ id: original.id, item, oldKey: original.key });
+          }
+          const r = await tx.importBatch.updateMany({ where: { id: prev.id, curation: { not: "ARCHIVED" } }, data: { status: "UPLOADING", uploadManifestLocked: manifest.length > 0 } });
           if (r.count === 0) return false;
-          if (items.length) await tx.uploadItem.createMany({ data: items.map((i) => ({ ...i, batchId: prev.id })), skipDuplicates: true });
+          for (const replacement of replacements) {
+            await tx.uploadItem.update({ where: { id: replacement.id }, data: { ...replacement.item, state: "PENDING", error: null } });
+            await tx.auditLog.create({ data: { userId: who.userId, action: "import.replace-item", entity: "ImportBatch", entityId: prev.id, detail: { itemId: replacement.id, oldKey: replacement.oldKey, newKey: replacement.item.key } } });
+          }
           return true;
         });
-        if (!reopened) return reply.code(409).send({ error: "batch_archived", message: "這張卡的批次已經歸檔，請先解除歸檔再補匯入" });
-        await audit(who.userId, "import.resume", prev.id, { visitId: visit.id });
+        if (!reopened) return reply.code(409).send({ error: "retry_manifest", message: "檔案不在這張卡的未完成清單，或批次已變更。請只選原缺件；修復檔需指定要替換的項目。" });
+        await audit(who.userId, "import.resume", prev.id, { visitId: visit?.id });
         return reply.code(200).send({ batchId: prev.id, resumed: true });
       }
-      if (body.data.retryBatchId) return reply.code(409).send({ error: "retry_mismatch", message: "這筆巡檢目前沒有連結的批次，請改用一般匯入" });
+    if (body.data.retryBatchId) return reply.code(409).send({ error: "retry_mismatch", message: "這筆巡檢目前沒有連結的批次，請改用一般匯入" });
+    if (visit) {
       const visitDay = toDay(visit.actualOn);
       if (day && visitDay && day !== visitDay && !body.data.confirmDateMismatch) {
         return reply.code(409).send({ error: "date_mismatch", message: `巡檢日期是 ${visitDay}，回收日填了 ${day}，請確認`, visitDay, batchDay: day });
@@ -119,7 +152,7 @@ export function registerUploadRoutes(
     const retrievedOn = day ? new Date(`${day}T00:00:00Z`) : undefined;
     const created = await prisma.$transaction(async (tx) => {
       const b = await tx.importBatch.create({
-        data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn },
+        data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn, uploadManifestLocked: body.data.files !== undefined },
       });
       if (items.length) await tx.uploadItem.createMany({ data: items.map((i) => ({ ...i, batchId: b.id })), skipDuplicates: true });
       if (body.data.visitId) {
@@ -148,7 +181,7 @@ export function registerUploadRoutes(
     const { batch, projectId } = await loadBatch(req.params.id);
     const who = await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
-    if (batch!.status !== "UPLOADING") {
+    if (batch!.status !== "UPLOADING" || batch!.source !== "WEB" || batch!.curation === "ARCHIVED") {
       return reply.code(409).send({ error: "batch_closed", message: "這個匯入批次已經結束，請重新開始匯入" });
     }
     const q = fileQuery.safeParse(req.query);
@@ -156,6 +189,12 @@ export function registerUploadRoutes(
     if (!q.success || !name) return reply.code(400).send({ error: "invalid_name", message: "檔名不正確" });
     // Record the attempt first: whatever happens next, the card knows this file was meant to come.
     const key = itemKey(name, q.data.size, q.data.lastModified);
+    const existing = await prisma.uploadItem.findUnique({ where: { batchId_key: { batchId: batch!.id, key } } });
+    if (batch!.uploadManifestLocked && !existing) return reply.code(409).send({ error: "retry_manifest", message: "檔案不在原選取清單" });
+    if (existing?.state === "IMPORTED" || existing?.state === "DUPLICATE") {
+      await prisma.uploadItem.update({ where: { id: existing.id }, data: { attempts: { increment: 1 } } });
+      return { status: "duplicate" as const };
+    }
     const item = await prisma.uploadItem.upsert({
       where: { batchId_key: { batchId: batch!.id, key } },
       create: { batchId: batch!.id, key, name, sizeBytes: q.data.size === undefined ? null : BigInt(q.data.size), lastModified: q.data.lastModified === undefined ? null : BigInt(q.data.lastModified), attempts: 1 },
@@ -191,6 +230,7 @@ export function registerUploadRoutes(
         return refuse(tooLarge ? 413 : 400, tooLarge ? "too_large" : "upload_interrupted", tooLarge ? "檔案太大" : "上傳中斷");
       }
       if (received === 0) return refuse(400, "empty_file", "檔案是空的");
+      if (q.data.size !== undefined && received !== q.data.size) return refuse(400, "size_mismatch", "實際檔案大小與選取清單不符");
 
       // Keep the card's own modified time: it is one of the clocks the time checks compare.
       if (q.data.lastModified) {
@@ -230,9 +270,11 @@ export function registerUploadRoutes(
     const { batch, projectId } = await loadBatch(req.params.id);
     const who = await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
+    if (batch!.source !== "WEB" || batch!.curation === "ARCHIVED") return reply.code(409).send({ error: "batch_closed", message: "這個批次不能透過網頁上傳結束" });
     const summary = await finishBatch(prisma, batch!.id);
     // Closing the batch does not close the card: the answer says how many of the picked files are still missing.
     const brief = await prisma.importBatch.findUniqueOrThrow({ where: { id: batch!.id }, select: batchSelect });
+    await loadCompleteness(prisma, [brief]);
     const c = completenessOf(brief);
     const result = { ...summary, expected: c.expected, missing: c.missing, failed: c.failed, complete: c.verifiable ? c.missing === 0 : null };
     await audit(who.userId, "import.finish", batch!.id, result);

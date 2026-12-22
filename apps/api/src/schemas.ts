@@ -30,4 +30,5 @@ export const applyBody = z.object({
   reason: z.string().max(500).optional(),
   /** Limit the correction to one batch (one SD card) of the deployment. */
   batchId: z.uuid().optional(),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });

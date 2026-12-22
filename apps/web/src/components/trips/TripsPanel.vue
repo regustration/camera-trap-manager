@@ -10,6 +10,7 @@ import IconLabel from "@/components/shared/IconLabel.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { type DateFieldState, isoDate } from "@/lib/dates";
+import { dayUnfinished } from "@/lib/dateModel";
 import { askConfirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import { TRIPS_OPEN, restore } from "@/lib/viewMemory";
@@ -100,13 +101,26 @@ const tone = (s: ScheduleItem) => (s.state === "overdue" || s.state === "today" 
 // History is read a page at a time (50 outings). A reload after an edit re-reads as many pages as are on screen, so an old
 // outing that was opened from page two stays selected.
 const TRIP_PAGE = 50;
+const historyFrom = ref<string | null>(null);
+const historyTo = ref<string | null>(null);
+const historyFromState = ref<DateFieldState>("empty");
+const historyToState = ref<DateFieldState>("empty");
+const historyDates = ref<{ from?: string; to?: string }>({});
+const historyInvalid = computed(() => dayUnfinished(historyFromState.value) || dayUnfinished(historyToState.value) || (!!historyFrom.value && !!historyTo.value && historyFrom.value > historyTo.value));
+async function filterHistory() {
+  if (historyInvalid.value || !(await leaveOk())) return;
+  historyDates.value = { from: historyFrom.value ?? undefined, to: historyTo.value ?? undefined };
+  await load(false);
+}
 const tripsMore = ref(false);
+const tripOffset = ref(0);
 const moreBusy = ref(false);
 async function fetchTrips(upTo: number) {
   let all: Trip[] = [];
   for (;;) {
-    const page = await api.trips(props.projectId, all.length, TRIP_PAGE);
+    const page = await api.trips(props.projectId, all.length, TRIP_PAGE, historyDates.value);
     all = [...all, ...page];
+    tripOffset.value = all.length;
     tripsMore.value = page.length === TRIP_PAGE;
     if (!tripsMore.value || all.length >= upTo) return all;
   }
@@ -115,8 +129,10 @@ async function loadMoreTrips() {
   if (moreBusy.value) return;
   moreBusy.value = true;
   try {
-    const page = await api.trips(props.projectId, trips.value.length, TRIP_PAGE);
-    trips.value = [...trips.value, ...page];
+    const page = await api.trips(props.projectId, tripOffset.value, TRIP_PAGE, historyDates.value);
+    tripOffset.value += page.length;
+    const ids = new Set(page.map((t) => t.id));
+    trips.value = [...trips.value.filter((t) => !ids.has(t.id)), ...page];
     tripsMore.value = page.length === TRIP_PAGE;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -124,30 +140,42 @@ async function loadMoreTrips() {
     moreBusy.value = false;
   }
 }
-/** An outing asked for by a dashboard reminder: select it, fetching it when it is older than the pages read so far. */
-async function openRequested(list: Trip[]) {
-  const want = restore<string>(TRIPS_OPEN);
-  if (!want) return;
+/** An explicitly requested outing may be outside the current history pages or date filter. */
+async function openRequested(list: Trip[], selectedId?: string) {
+  const want = selectedId ?? restore<string>(TRIPS_OPEN);
+  if (!want) return false;
   let t = list.find((x) => x.id === want);
   if (!t) {
     try {
       t = await api.trip(want);
+      if (t.projectId !== props.projectId) throw new Error("出勤不屬於目前專案");
       list.push(t);
     } catch {
-      return; // gone: the first outing is selected as usual
+      tripId.value = null;
+      error.value = "找不到指定的出勤，請重新選擇。";
+      return true;
     }
   }
   tripId.value = want;
+  return true;
 }
-async function load(keepSelection = true) {
+async function load(keepSelection = true, selectedId?: string) {
   error.value = null;
   try {
-    const [s, t] = await Promise.all([api.schedule(props.projectId), fetchTrips(keepSelection ? trips.value.length : 0), loadPending()]);
+    const previous = keepSelection ? tripId.value : null;
+    const [s, t] = await Promise.all([api.schedule(props.projectId), fetchTrips(keepSelection ? tripOffset.value : 0), loadPending()]);
     schedule.value = s;
     void recoveryList.value?.reload();
     trips.value = t;
-    await openRequested(t);
-    if (!keepSelection || !t.some((x) => x.id === tripId.value)) tripId.value = t[0]?.id ?? null;
+    const requested = await openRequested(t, selectedId);
+    if (!requested && previous && !t.some((x) => x.id === previous)) {
+      try {
+        const old = await api.trip(previous);
+        if (old.projectId === props.projectId) t.push(old);
+      } catch { /* the previous trip may have been removed */ }
+    }
+    trips.value = [...t];
+    if (!requested && (!keepSelection || !t.some((x) => x.id === tripId.value))) tripId.value = t[0]?.id ?? null;
     if (!trip.value?.visits.some((v) => v.id === visitId.value)) visitId.value = firstOpen(trip.value)?.id ?? trip.value?.visits[0]?.id ?? null;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -174,7 +202,7 @@ function startEdit(s: ScheduleItem) {
   editState.value = s.nextRetrievalOn ? "valid" : "empty";
   editError.value = null;
 }
-async function saveEdit(s: ScheduleItem) {
+async function saveEdit(s: ScheduleItem, confirmCurrent = false) {
   if (editBusy.value) return;
   const e = edit.value;
   if (e.status === "ACTIVE" && (editState.value === "partial" || editState.value === "invalid")) {
@@ -182,6 +210,10 @@ async function saveEdit(s: ScheduleItem) {
     return;
   }
   const body: Parameters<typeof api.setSchedule>[1] = {};
+  if (confirmCurrent) {
+    if (!(await askConfirm({ title: "確認此佈設的目前排程？", message: ["確認後會新增一筆人工排程決定，先前巡檢的更正不會覆寫它。"], confirmLabel: "確認排程" }))) return;
+    body.confirmCurrent = true;
+  }
   if (e.months !== s.retrievalMonths) body.retrievalMonths = e.months;
   if (e.status !== s.scheduleStatus) body.scheduleStatus = e.status;
   if (e.status === "ACTIVE" && e.next !== s.nextRetrievalOn) body.nextRetrievalOn = e.next;
@@ -193,7 +225,7 @@ async function saveEdit(s: ScheduleItem) {
   editBusy.value = true;
   editError.value = null;
   try {
-    await api.setSchedule(s.id, body);
+    await api.setSchedule(s.id, { ...body, version: s.version });
     editing.value = null;
     toast(`${s.cameraName} 的排程已更新`);
     await load();
@@ -253,8 +285,7 @@ async function confirmPlan() {
       id = (await api.createTrip(props.projectId, { plannedOn: plannedOn.value, deploymentIds: picked.value })).id;
     }
     planning.value = false;
-    await load();
-    tripId.value = id;
+    await load(true, id);
   } catch (e) {
     planError.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -309,8 +340,8 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
         :aria-selected="tab === t.key"
         :tabindex="tab === t.key ? 0 : -1"
         @click="leaveTo(() => emit('tab', t.key))"
-        @keydown.right.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + 1) % TABS.length]!.key)"
-        @keydown.left.prevent="emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + TABS.length - 1) % TABS.length]!.key)"
+        @keydown.right.prevent="leaveTo(() => emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + 1) % TABS.length]!.key))"
+        @keydown.left.prevent="leaveTo(() => emit('tab', TABS[(TABS.findIndex((x) => x.key === tab) + TABS.length - 1) % TABS.length]!.key))"
       >{{ t.label }}</button>
     </div>
     <p v-if="tab === 'plan'" class="muted trips__intro">
@@ -377,6 +408,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
               <p v-if="editError" class="err small" role="alert">{{ editError }}</p>
               <div class="trips__edit-actions">
                 <NButton type="primary" attr-type="submit" :loading="editBusy" :disabled="editBusy">儲存</NButton>
+                <NButton :disabled="editBusy" @click="saveEdit(s, true)">確認目前排程</NButton>
                 <NButton :disabled="editBusy" @click="editing = null">取消</NButton>
               </div>
             </form>
@@ -389,6 +421,12 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
           <h3>出勤</h3>
           <NButton v-if="canManage" type="primary" size="small" @click="openPlan"><IconLabel><Glyph name="calendar" :size="15" />安排出勤</IconLabel></NButton>
         </div>
+        <form class="trips__edit" @submit.prevent="filterHistory">
+          <DateField v-model="historyFrom" label="出勤起始日" @state="historyFromState = $event" />
+          <DateField v-model="historyTo" label="出勤結束日" @state="historyToState = $event" />
+          <NButton attr-type="submit" :disabled="historyInvalid || loading">篩選出勤</NButton>
+          <p v-if="historyInvalid" class="err" role="alert">請確認日期完整且起始日不晚於結束日。</p>
+        </form>
         <p v-if="!trips.length" class="muted">還沒有安排過出勤。</p>
         <div v-else class="trips__layout">
           <aside class="trips__trips" aria-label="出勤清單">
@@ -428,6 +466,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
               :visit="visit"
               :planned-on="trip.plannedOn"
               :months="itemOf(visit.deploymentId)?.retrievalMonths ?? null"
+              :schedule-version="itemOf(visit.deploymentId)?.version"
               :can-edit="canManage"
               :has-next="hasNext(visit)"
               @saved="onSaved"
