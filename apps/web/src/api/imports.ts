@@ -18,7 +18,7 @@ function uploadFile(
 ): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const qs = new URLSearchParams({ name: file.name, lastModified: String(file.lastModified) });
+    const qs = new URLSearchParams({ name: file.name, size: String(file.size), lastModified: String(file.lastModified) });
     xhr.open("PUT", `/api/import-batches/${batchId}/files?${qs}`);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded, e.total);
@@ -71,13 +71,26 @@ export interface InboxResponse {
 }
 
 export const importsApi = {
+  retryInbox: (batchId: string, visitId: string) => request<{ restored: number }>(`/api/import-batches/${batchId}/retry-inbox`, json("POST", { visitId })),
+  missingImportFiles: (batchId: string) => request<{ id: string; name: string; size: number | null; lastModified: number | null; error: string | null }[]>(`/api/import-batches/${batchId}/missing-files`),
   inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
   assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
     request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn, ...link })),
   /** visitId: the inspection this card belongs to. A second round for it continues the same batch. */
-  startImport: (deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
+  startImport: (
+    deploymentId: string,
+    retrievedOn?: string,
+    link?: {
+      visitId?: string;
+      confirmDateMismatch?: boolean;
+      /** The list picked for this card: registered first, so the server knows what the card was meant to bring. */
+      files?: { name: string; size: number; lastModified: number; replacesItemId?: string }[];
+      /** Continue this batch (the same card, files that did not arrive). Without it a visit that has a batch is refused. */
+      retryBatchId?: string;
+    },
+  ) =>
     request<{ batchId: string; resumed?: boolean }>(`/api/deployments/${deploymentId}/import-batches`, json("POST", { retrievedOn, ...link })),
   finishImport: (batchId: string) =>
-    request<{ imported: number; suspect: number }>(`/api/import-batches/${batchId}/finish`, json("POST")),
+    request<{ imported: number; suspect: number; expected: number | null; missing: number; failed: number; complete: boolean | null }>(`/api/import-batches/${batchId}/finish`, json("POST")),
   uploadFile,
 };

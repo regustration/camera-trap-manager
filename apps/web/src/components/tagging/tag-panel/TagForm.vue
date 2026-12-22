@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The full tagging form (species, count, age, sex, notes…). It only holds the form's own state; saving is the
 // parent's job: it gets the values through `submit` and calls `reset()` once they are stored.
-import { computed, nextTick, reactive, ref } from "vue";
+import { computed, nextTick, reactive, ref, defineAsyncComponent } from "vue";
 import type { Observation, ObservationType, Species } from "@/api";
 import SpeciesCombobox from "@/components/species/SpeciesCombobox.vue";
 import { LIFE_STAGE_LABEL, OBS_TYPE_LABEL, SEX_LABEL } from "@/lib/format";
 import { NEW_SPECIES, type TagFormValues } from "@/lib/tagging/tagging";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 defineProps<{
   species: Species[];
@@ -24,6 +25,8 @@ const emit = defineEmits<{
 }>();
 
 const TYPES: ObservationType[] = ["animal", "blank", "human", "vehicle", "unknown", "unclassified"];
+const typeOptions = TYPES.map((t) => ({ value: t, label: OBS_TYPE_LABEL[t] ?? t }));
+const lifeStageOptions = [{ value: "", label: "未記錄" }, ...Object.entries(LIFE_STAGE_LABEL).map(([value, label]) => ({ value, label }))];
 
 const blankForm = (): TagFormValues => ({
   type: "animal",
@@ -81,8 +84,7 @@ defineExpose({ reset, load, hasDraft });
     .top
       label.type
         | 類型
-        select(v-model="form.type")
-          option(v-for="t in TYPES" :key="t" :value="t") {{ OBS_TYPE_LABEL[t] }}
+        UiSelect(v-model="form.type" label="類型" :options="typeOptions")
       .species-field(v-if="isAnimal")
         label(for="species-pick") 物種
         SpeciesCombobox#species-pick(
@@ -107,9 +109,7 @@ defineExpose({ reset, load, hasDraft });
         input(v-model.number="form.count" type="number" min="1" max="9999" step="1")
       label
         | 年齡階段
-        select(v-model="form.lifeStage")
-          option(value="") 未記錄
-          option(v-for="(label, k) in LIFE_STAGE_LABEL" :key="k" :value="k") {{ label }}
+        UiSelect(v-model="form.lifeStage" label="年齡階段" :options="lifeStageOptions")
       .sex
         span.lbl#sex-label 性別
         //- two toggle buttons; pressing the chosen one again goes back to 未記錄

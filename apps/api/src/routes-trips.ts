@@ -14,8 +14,9 @@ import type { Prisma, PrismaClient } from "@ctm/db";
 import type { Storage } from "@ctm/core";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { tripReminders } from "./trip-reminders.ts";
 import { authorize } from "./auth/authz.ts";
-import { batchSelect, batchView, importStateOf, type BatchBrief } from "./visit-link.ts";
+import { batchSelect, batchView, importStateOf, loadCompleteness, type BatchBrief } from "./visit-link.ts";
 
 const day = z.string().refine(isCalendarDay, "日期不存在或格式不正確（YYYY-MM-DD）");
 const toDay = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -38,8 +39,10 @@ const scheduleBody = z
     nextRetrievalOn: day.nullable().optional(),
     scheduleStatus: scheduleStatus.optional(),
     note: z.string().trim().max(200).optional(),
+    version: z.number().int().min(0).optional(),
+    confirmCurrent: z.boolean().optional(),
   })
-  .refine((b) => b.retrievalMonths !== undefined || b.nextRetrievalOn !== undefined || b.scheduleStatus !== undefined, "沒有要修改的欄位");
+  .refine((b) => b.retrievalMonths !== undefined || b.nextRetrievalOn !== undefined || b.scheduleStatus !== undefined || b.confirmCurrent === true, "沒有要修改的欄位");
 
 const visitBody = z.object({
   version: z.number().int().min(0),
@@ -54,6 +57,7 @@ const visitBody = z.object({
   nextRetrievalOn: day.nullable().optional(),
   /** The cycle chosen on the form; kept on the deployment when this visit sets the schedule. */
   retrievalMonths: z.number().int().min(1).max(12).nullable().optional(),
+  scheduleVersion: z.number().int().min(0).optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 
@@ -125,6 +129,7 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
         ...deploymentView(d),
         scheduleStatus: d.scheduleStatus,
         retrievalMonths: d.retrievalMonths,
+        version: d.scheduleVersion,
         nextRetrievalOn: next,
         lastVisitOn: toDay(d.lastVisitOn),
         today,
@@ -132,8 +137,15 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
       };
     });
     const count = (s: string) => items.filter((i) => i.state === s).length;
+    // Outings with a station still waiting for its record: shown beside, not added to, the per-deployment reminders.
+    const open = await prisma.fieldTrip.findMany({
+      where: { projectId: req.params.id, visits: { some: { status: "PENDING" } } },
+      orderBy: [{ plannedOn: "asc" }, { id: "asc" }],
+      select: { id: true, plannedOn: true, visits: { orderBy: { id: "asc" }, select: { status: true, deployment: { select: { timezone: true, camera: { select: { name: true } } } } } } },
+    });
     return {
       leadDays: lead,
+      trips: tripReminders(open, lead, now),
       items,
       counts: { overdue: count("overdue"), today: count("today"), upcoming: count("upcoming"), unscheduled: count("unscheduled") },
     };
@@ -158,36 +170,45 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     const parsed = scheduleBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: parsed.error.issues[0]?.message, issues: parsed.error.issues });
     const b = parsed.data;
-    const status = b.scheduleStatus ?? dep.scheduleStatus;
-    const was = toDay(dep.nextRetrievalOn);
-    let next = b.nextRetrievalOn === undefined ? was : b.nextRetrievalOn;
-    let reason: string | null = null;
-    if (status !== dep.scheduleStatus) {
-      // Pausing or ending stops the reminders. Using a deployment again starts from a blank schedule.
-      reason = status === "PAUSED" ? "PAUSE" : status === "ENDED" ? "END" : "RESUME";
-      if (status !== "ACTIVE") next = null;
-      else if (b.nextRetrievalOn === undefined) next = null;
-    } else if (b.nextRetrievalOn !== undefined) {
-      reason = was ? "RESCHEDULE" : "SCHEDULE";
-    }
-    if (status !== "ACTIVE" && b.nextRetrievalOn) return reply.code(400).send({ error: "invalid_body", message: "暫停或結束的佈設不能排定回收日" });
-    await prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Deployment" WHERE id = ${dep.id}::uuid FOR UPDATE`;
+      const fresh = await tx.deployment.findUniqueOrThrow({ where: { id: dep.id } });
+      if (b.version !== undefined && b.version !== fresh.scheduleVersion) return "stale" as const;
+      const status = b.scheduleStatus ?? fresh.scheduleStatus;
+      const was = toDay(fresh.nextRetrievalOn);
+      let next = b.nextRetrievalOn === undefined ? was : b.nextRetrievalOn;
+      let reason: string | null = null;
+      if (status !== fresh.scheduleStatus) {
+        // Pausing or ending stops the reminders. Using a deployment again starts from a blank schedule.
+        reason = status === "PAUSED" ? "PAUSE" : status === "ENDED" ? "END" : "RESUME";
+        if (status !== "ACTIVE") next = null;
+        else if (b.nextRetrievalOn === undefined) next = null;
+      } else if (b.nextRetrievalOn !== undefined) {
+        reason = was ? "RESCHEDULE" : "SCHEDULE";
+      }
+      if (status !== "ACTIVE" && b.nextRetrievalOn) return null;
+      if (b.retrievalMonths !== undefined && b.retrievalMonths !== fresh.retrievalMonths && !reason) reason = "RESCHEDULE";
+      if (b.confirmCurrent && !reason) reason = status === "PAUSED" ? "PAUSE" : status === "ENDED" ? "END" : "RESCHEDULE";
       await tx.deployment.update({
         where: { id: dep.id },
         data: {
           scheduleStatus: status,
           nextRetrievalOn: next ? fromDay(next) : null,
           ...(b.retrievalMonths === undefined ? {} : { retrievalMonths: b.retrievalMonths }),
+          scheduleVersion: { increment: 1 },
         },
       });
-      if (reason && (was !== next || reason === "PAUSE" || reason === "END" || reason === "RESUME")) {
+      if (reason && (b.confirmCurrent || was !== next || status !== fresh.scheduleStatus || (b.retrievalMonths !== undefined && b.retrievalMonths !== fresh.retrievalMonths))) {
         await tx.scheduleChange.create({
           data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: was ? fromDay(was) : null, toOn: next ? fromDay(next) : null, reason, note: b.note ?? null, userId: who.userId },
         });
       }
       await audit(tx, who.userId, "deployment.schedule", "Deployment", dep.id, { ...b, was });
+      return { scheduleStatus: status, retrievalMonths: b.retrievalMonths === undefined ? fresh.retrievalMonths : b.retrievalMonths, nextRetrievalOn: next, version: fresh.scheduleVersion + 1 };
     });
-    return { scheduleStatus: status, retrievalMonths: b.retrievalMonths === undefined ? dep.retrievalMonths : b.retrievalMonths, nextRetrievalOn: next };
+    if (!updated) return reply.code(400).send({ error: "invalid_body", message: "暫停或結束的佈設不能排定回收日" });
+    if (updated === "stale") return reply.code(409).send({ error: "schedule_changed", message: "排程已在別處變更，請重新整理後再修改" });
+    return updated;
   });
 
   app.get<{ Params: { id: string } }>("/api/deployments/:id/schedule-history", async (req, reply) => {
@@ -217,13 +238,31 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
 
   app.get<{ Params: { id: string } }>("/api/projects/:id/trips", async (req, reply) => {
     if (!(await authorize(prisma, req, reply, req.params.id, "VIEWER"))) return reply;
-    const rows = await prisma.fieldTrip.findMany({ where: { projectId: req.params.id }, orderBy: [{ plannedOn: "desc" }, { createdAt: "desc" }], take: 50, include: tripInclude });
+    // A page at a time, newest first with the id as the last tie-break so a page edge never drops or repeats a trip.
+    // The body stays a plain list; x-total-count says how many there are in all (inside the date range, when one is given).
+    const q = z
+      .object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(100_000).default(0), from: day.optional(), to: day.optional() })
+      .safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "invalid_query", message: q.error.issues[0]?.message ?? "查詢條件不正確" });
+    const { limit, offset, from, to } = q.data;
+    if (from && to && from > to) return reply.code(400).send({ error: "invalid_query", message: "起始日期不能晚於結束日期" });
+    const where = {
+      projectId: req.params.id,
+      ...(from || to ? { plannedOn: { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      prisma.fieldTrip.count({ where }),
+      prisma.fieldTrip.findMany({ where, orderBy: [{ plannedOn: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: offset, take: limit, include: tripInclude }),
+    ]);
+    reply.header("x-total-count", String(total));
+    await loadCompleteness(prisma, rows.flatMap((t) => t.visits.map((v) => v.importBatch)));
     return rows.map(tripView);
   });
 
   app.get<{ Params: { id: string } }>("/api/trips/:id", async (req, reply) => {
     const trip = await prisma.fieldTrip.findUnique({ where: { id: req.params.id }, include: tripInclude });
     if (!(await authorize(prisma, req, reply, trip?.projectId, "VIEWER")) || !trip) return reply;
+    await loadCompleteness(prisma, trip.visits.map((v) => v.importBatch));
     return tripView(trip);
   });
 
@@ -276,16 +315,36 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     });
     await audit(prisma, who.userId, "trip.add-visits", "FieldTrip", trip.id, { deploymentIds: v.rows.map((d) => d.id) });
     const fresh = await prisma.fieldTrip.findUnique({ where: { id: trip.id }, include: tripInclude });
+    await loadCompleteness(prisma, fresh!.visits.map((v) => v.importBatch));
     return tripView(fresh!);
   });
 
-  app.delete<{ Params: { id: string } }>("/api/visits/:id", async (req, reply) => {
+  // Removing a station that is still waiting. `version` (optional) is the one the screen saw: a visit saved in another
+  // window since then is no longer "waiting" and is not removed. Photos are deleted with it; their files are removed
+  // after the rows, and a file that cannot be removed is written to the audit log (action visit.photo-cleanup-failed)
+  // with its storage key, so it can be cleaned up later. A leftover file is harmless; a dangling row would not be.
+  app.delete<{ Params: { id: string }; Querystring: { version?: string } }>("/api/visits/:id", async (req, reply) => {
     const visit = await prisma.fieldVisit.findUnique({ where: { id: req.params.id } });
     const who = await authorize(prisma, req, reply, visit?.projectId, "ADMIN");
     if (!who || !visit) return reply;
-    if (visit.status !== "PENDING") return reply.code(409).send({ error: "visit_recorded", message: "這個佈設已經登記巡檢，不能從出勤移除" });
-    await prisma.fieldVisit.delete({ where: { id: visit.id } });
-    await audit(prisma, who.userId, "visit.remove", "FieldVisit", visit.id, { tripId: visit.tripId, deploymentId: visit.deploymentId });
+    const seen = req.query.version === undefined ? null : Number(req.query.version);
+    if (seen !== null && !Number.isInteger(seen)) return reply.code(400).send({ error: "invalid_query", message: "版本格式不正確" });
+    const keys = await prisma
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "FieldVisit" WHERE id = ${visit.id}::uuid FOR UPDATE`;
+        const row = await tx.fieldVisit.findUnique({ where: { id: visit.id }, include: { photos: { select: { storageKey: true } } } });
+        if (!row) return "gone" as const;
+        if (row.status !== "PENDING" || (seen !== null && row.version !== seen)) return "changed" as const;
+        const deleted = await tx.fieldVisit.deleteMany({ where: { id: visit.id, status: "PENDING", version: row.version } });
+        if (!deleted.count) return "changed" as const;
+        await audit(tx, who.userId, "visit.remove", "FieldVisit", visit.id, { tripId: visit.tripId, deploymentId: visit.deploymentId, photos: row.photos.length });
+        return row.photos.map((p) => p.storageKey);
+      });
+    if (keys === "gone") return reply.code(204).send();
+    if (keys === "changed") return reply.code(409).send({ error: "visit_recorded", message: "這個佈設剛被登記或更新，不能從出勤移除。請重新整理後確認" });
+    for (const key of keys) {
+      await storage.remove(key).catch((e: Error) => audit(prisma, who.userId, "visit.photo-cleanup-failed", "FieldVisit", visit.id, { key, error: e.message }));
+    }
     return reply.code(204).send();
   });
 
@@ -300,67 +359,150 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     const b = parsed.data;
     const dep = visit.deployment;
 
-    // What this visit says about the schedule.
+    const isDone = visit.status === "DONE";
     const reached = b.result !== "NOT_REACHED";
-    let next: string | null = null;
-    if (reached && b.scheduleAfter === "ACTIVE") {
+    // R2: saving a recorded visit only touches the schedule when something the schedule depends on changed. A form that
+    // sends every field back (notes, battery...) is an edit of the record and must not move a schedule someone set later.
+    const sameCore =
+      isDone &&
+      toDay(visit.actualOn) === b.actualOn &&
+      visit.result === b.result &&
+      (visit.scheduleAfter ?? "ACTIVE") === b.scheduleAfter &&
+      (b.nextRetrievalOn === undefined || b.nextRetrievalOn === toDay(visit.nextRetrievalOn)) &&
+      (b.retrievalMonths === undefined || b.retrievalMonths === dep.retrievalMonths);
+
+    // What this visit says about the schedule.
+    let next: string | null = sameCore ? toDay(visit.nextRetrievalOn) : null;
+    if (!sameCore && reached && b.scheduleAfter === "ACTIVE") {
       const months = b.retrievalMonths === undefined ? dep.retrievalMonths : b.retrievalMonths;
       next = b.nextRetrievalOn ?? (months ? suggestNext(b.actualOn, months) : null);
       if (!next) return reply.code(400).send({ error: "invalid_body", message: "請填寫下次回收日（或先設定這個佈設的回收週期）" });
       if (next <= b.actualOn) return reply.code(400).send({ error: "invalid_body", message: "下次回收日必須晚於本次出勤日期" });
     }
 
-    const outcome = await prisma.$transaction(async (tx) => {
-      // Take the visit by its version: a second save of the same screen, or an older screen, finds nothing to update.
-      const taken = await tx.fieldVisit.updateMany({ where: { id: visit.id, version: b.version }, data: { version: { increment: 1 } } });
-      if (taken.count === 0) return "stale" as const;
-      const fresh = await tx.deployment.findUniqueOrThrow({ where: { id: dep.id } });
-      // An older record never overwrites a newer schedule.
-      const newest = fresh.lastVisitOn ? toDay(fresh.lastVisitOn)! : null;
-      const apply = reached && (!newest || b.actualOn >= newest);
-      if (apply) {
-        const was = toDay(fresh.nextRetrievalOn);
-        await tx.deployment.update({
-          where: { id: dep.id },
+    class Contradiction extends Error {}
+    class ScheduleConflict extends Error {}
+    class LegacyScheduleConflict extends Error {}
+    const outcome = await prisma
+      .$transaction(async (tx) => {
+        // Visits and manual changes of one deployment are applied one after the other.
+        await tx.$queryRaw`SELECT id FROM "Deployment" WHERE id = ${dep.id}::uuid FOR UPDATE`;
+        // Take the visit by its version: a second save of the same screen, or an older screen, finds nothing to update.
+        const taken = await tx.fieldVisit.updateMany({ where: { id: visit.id, version: b.version }, data: { version: { increment: 1 } } });
+        if (taken.count === 0) return "stale" as const;
+        const lockedVisit = await tx.fieldVisit.findUniqueOrThrow({ where: { id: visit.id } });
+        let applied = visit.scheduleApplied;
+        let scheduleChanged = false;
+        if (!sameCore) {
+          // A linked card says "collected": saying otherwise now would contradict the imported files.
+          if (lockedVisit.importBatchId && b.result !== "COLLECTED") throw new Contradiction();
+          const fresh = await tx.deployment.findUniqueOrThrow({ where: { id: dep.id } });
+          const latest = await tx.scheduleChange.findFirst({ where: { deploymentId: dep.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+          // Still the decision in force: nobody changed the schedule after this visit did.
+          const dominant = isDone && visit.scheduleApplied && latest?.visitId === visit.id;
+          if (dominant && !visit.beforeScheduleStatus) throw new LegacyScheduleConflict();
+          let curNext = toDay(fresh.nextRetrievalOn);
+          const other = await tx.fieldVisit.findFirst({
+            where: { deploymentId: dep.id, id: { not: visit.id }, status: "DONE", result: { not: "NOT_REACHED" } },
+            orderBy: [{ actualOn: "desc" }, { id: "desc" }],
+            select: { actualOn: true },
+          });
+          const curLast = toDay(other?.actualOn);
+          let curStatus = fresh.scheduleStatus;
+          let curMonths = fresh.retrievalMonths;
+          let undone = false;
+          if (dominant) {
+            // The original decision's complete snapshot is needed to reverse it, including a deliberately blank date.
+            curNext = toDay(visit.beforeScheduleOn);
+            curStatus = visit.beforeScheduleStatus!;
+            curMonths = visit.beforeScheduleMonths;
+            undone = true;
+          }
+          // A correction may apply when no later decision exists; the first save of a visit keeps the older rule
+          // (an earlier day never overwrites a newer last visit).
+          const noNewerDecision = (latest?.id ?? null) === visit.scheduleDecisionId && !visit.scheduleApplied;
+          const mayApply = !isDone || dominant || noNewerDecision;
+          const apply = mayApply && reached && (!curLast || b.actualOn >= curLast);
+          if ((apply || undone) && b.scheduleVersion !== undefined && b.scheduleVersion !== fresh.scheduleVersion) throw new ScheduleConflict();
+          const lastVisit = reached && (!curLast || b.actualOn >= curLast) ? b.actualOn : curLast;
+          const wasNext = toDay(fresh.nextRetrievalOn);
+          if (apply) {
+            await tx.deployment.update({
+              where: { id: dep.id },
+              data: {
+                lastVisitOn: lastVisit ? fromDay(lastVisit) : null,
+                scheduleStatus: b.scheduleAfter,
+                nextRetrievalOn: next ? fromDay(next) : null,
+                ...(b.retrievalMonths === undefined ? {} : { retrievalMonths: b.retrievalMonths }),
+                scheduleVersion: { increment: 1 },
+              },
+            });
+            const reason = b.scheduleAfter === "PAUSED" ? "PAUSE" : b.scheduleAfter === "ENDED" ? "END" : "VISIT";
+            const change = await tx.scheduleChange.create({
+              data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: wasNext ? fromDay(wasNext) : null, toOn: next ? fromDay(next) : null, reason, visitId: visit.id, userId: who.userId },
+            });
+            await tx.fieldVisit.update({ where: { id: visit.id }, data: {
+              scheduleDecisionId: change.id,
+              beforeScheduleOn: curNext ? fromDay(curNext) : null,
+              beforeScheduleStatus: curStatus,
+              beforeScheduleMonths: curMonths,
+            } });
+            scheduleChanged = true;
+          } else if (undone) {
+            await tx.deployment.update({
+              where: { id: dep.id },
+              data: { lastVisitOn: lastVisit ? fromDay(lastVisit) : null, scheduleStatus: curStatus, nextRetrievalOn: curNext ? fromDay(curNext) : null, retrievalMonths: curMonths, scheduleVersion: { increment: 1 } },
+            });
+            const change = await tx.scheduleChange.create({
+              data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: wasNext ? fromDay(wasNext) : null, toOn: curNext ? fromDay(curNext) : null, reason: "REVERT", note: "巡檢更正", visitId: visit.id, userId: who.userId },
+            });
+            await tx.fieldVisit.update({ where: { id: visit.id }, data: { scheduleDecisionId: change.id } });
+            scheduleChanged = true;
+          } else {
+            await tx.deployment.update({ where: { id: dep.id }, data: { lastVisitOn: lastVisit ? fromDay(lastVisit) : null } });
+            if (!isDone) await tx.fieldVisit.update({ where: { id: visit.id }, data: { scheduleDecisionId: latest?.id ?? null } });
+          }
+          applied = apply;
+        }
+        await tx.fieldVisit.update({
+          where: { id: visit.id },
           data: {
-            lastVisitOn: fromDay(b.actualOn),
-            scheduleStatus: b.scheduleAfter,
+            status: "DONE",
+            actualOn: fromDay(b.actualOn),
+            result: b.result,
+            sdSwapped: b.sdSwapped,
+            batterySwapped: b.batterySwapped,
+            issues: b.issues,
+            batteryPercent: b.batteryPercent ?? null,
+            clockOffsetSec: b.clockOffsetSec ?? null,
+            scheduleAfter: sameCore ? visit.scheduleAfter : b.scheduleAfter,
             nextRetrievalOn: next ? fromDay(next) : null,
-            ...(b.retrievalMonths === undefined ? {} : { retrievalMonths: b.retrievalMonths }),
+            scheduleApplied: applied,
+            notes: b.notes ?? null,
+            savedAt: new Date(),
+            savedById: who.userId,
           },
         });
-        const reason = b.scheduleAfter === "PAUSED" ? "PAUSE" : b.scheduleAfter === "ENDED" ? "END" : "VISIT";
-        await tx.scheduleChange.create({
-          data: { deploymentId: dep.id, projectId: dep.projectId, fromOn: was ? fromDay(was) : null, toOn: next ? fromDay(next) : null, reason, visitId: visit.id, userId: who.userId },
-        });
-      }
-      await tx.fieldVisit.update({
-        where: { id: visit.id },
-        data: {
-          status: "DONE",
-          actualOn: fromDay(b.actualOn),
-          result: b.result,
-          sdSwapped: b.sdSwapped,
-          batterySwapped: b.batterySwapped,
-          issues: b.issues,
-          batteryPercent: b.batteryPercent ?? null,
-          clockOffsetSec: b.clockOffsetSec ?? null,
-          scheduleAfter: b.scheduleAfter,
-          nextRetrievalOn: next ? fromDay(next) : null,
-          scheduleApplied: apply,
-          notes: b.notes ?? null,
-          savedAt: new Date(),
-          savedById: who.userId,
-        },
+        await audit(tx, who.userId, "visit.save", "FieldVisit", visit.id, { deploymentId: dep.id, result: b.result, actualOn: b.actualOn, next, applied, scheduleChanged, recordOnly: sameCore });
+        return "saved" as const;
+      })
+      .catch((e) => {
+        if (e instanceof Contradiction) return "contradiction" as const;
+        if (e instanceof ScheduleConflict) return "schedule_changed" as const;
+        if (e instanceof LegacyScheduleConflict) return "legacy_schedule" as const;
+        throw e;
       });
-      await audit(tx, who.userId, "visit.save", "FieldVisit", visit.id, { deploymentId: dep.id, result: b.result, actualOn: b.actualOn, next, applied: apply });
-      return "saved" as const;
-    });
 
     const current = await prisma.fieldVisit.findUniqueOrThrow({ where: { id: visit.id }, include: { photos: { select: { id: true, filename: true, sizeBytes: true } }, importBatch: { select: batchSelect } } });
+    await loadCompleteness(prisma, [current.importBatch]);
+    if (outcome === "contradiction") {
+      return reply.code(409).send({ error: "visit_has_import", message: "這筆巡檢已連結匯入批次，不能改成「無資料」或「未到達」。請先到回收管理解除連結，再更正結果", batchId: current.importBatchId });
+    }
     if (outcome === "stale") {
       return reply.code(409).send({ error: "stale_version", message: "這筆巡檢已在別處更新，請看最新內容後再儲存", visit: visitView(current) });
     }
+    if (outcome === "schedule_changed") return reply.code(409).send({ error: "schedule_changed", message: "佈設排程已變更，請重新整理後核對巡檢內容再儲存" });
+    if (outcome === "legacy_schedule") return reply.code(409).send({ error: "legacy_schedule", message: "這筆歷史巡檢沒有原排程快照，請先核對並手動設定佈設排程，再更正巡檢結果" });
     return visitView(current);
   });
 
@@ -391,8 +533,21 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
       await rm(tmp, { force: true });
     }
     const filename = (req.query.name ?? `photo.${type.ext}`).replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 120) || `photo.${type.ext}`;
-    const photo = await prisma.visitPhoto.create({ data: { id, visitId: visit.id, storageKey: key, filename, mime, sizeBytes: body.length } });
-    await audit(prisma, who.userId, "visit.photo-add", "VisitPhoto", photo.id, { visitId: visit.id, size: body.length });
+    const photo = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "FieldVisit" WHERE id = ${visit.id}::uuid FOR UPDATE`;
+      const fresh = await tx.fieldVisit.findUnique({ where: { id: visit.id }, include: { _count: { select: { photos: true } } } });
+      if (!fresh || fresh._count.photos >= MAX_PHOTOS_PER_VISIT) return null;
+      const row = await tx.visitPhoto.create({ data: { id, visitId: visit.id, storageKey: key, filename, mime, sizeBytes: body.length } });
+      await audit(tx, who.userId, "visit.photo-add", "VisitPhoto", row.id, { visitId: visit.id, size: body.length });
+      return row;
+    }).catch(async (e: unknown) => {
+      await storage.remove(key).catch(() => undefined);
+      throw e;
+    });
+    if (!photo) {
+      await storage.remove(key).catch(() => undefined);
+      return reply.code(409).send({ error: "visit_changed", message: "巡檢已移除或照片數量已達上限，請重新整理" });
+    }
     return reply.code(201).send({ id: photo.id, filename: photo.filename, sizeBytes: photo.sizeBytes });
   });
 

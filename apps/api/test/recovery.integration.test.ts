@@ -62,14 +62,17 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
   const recovery = async () => (await call(c.viewer, "GET", `/api/projects/${w.projectA.id}/recovery`)).json() as {
     pending: { id: string; deploymentId: string; importState: string }[];
     imported: number;
-    counts: { none: number; running: number; failed: number };
+    counts: { none: number; running: number; partial: number; failed: number };
   };
   const stateOf = async (dep: string) => ((await recovery()).pending.find((p) => p.deploymentId === dep)?.importState ?? "imported");
 
   /** Give a batch some imported media so it counts as a successful import. */
   async function addMedia(batchId: string, deploymentId: string, n = 2) {
+    const batch = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
     for (let i = 0; i < n; i++) {
-      await prisma.media.create({ data: { ...plainMedia(deploymentId), batchId, takenAt: new Date("2026-05-01T00:00:00Z") } });
+      const m = await prisma.media.create({ data: { ...plainMedia(deploymentId), batchId, takenAt: new Date("2026-05-01T00:00:00Z") } });
+      if (batch.source === "WEB") await prisma.uploadItem.create({ data: { batchId, key: m.id, name: m.originalFilename, state: "IMPORTED", mediaId: m.id } });
+      else await prisma.inboxFile.create({ data: { batchId, source: "LOCAL", ref: m.id, relPath: m.originalFilename, sizeBytes: 10n, mtime: new Date(), state: "IMPORTED", mediaId: m.id } });
     }
     await prisma.importBatch.update({ where: { id: batchId }, data: { status: "DONE", fileCount: n } });
   }
@@ -77,7 +80,7 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
   it("lists only collected cards: A01 and A02 wait for an import, A03 and A04 never do", async () => {
     const r = await recovery();
     expect(r.pending.map((p) => p.deploymentId).sort()).toEqual([ids[0]!, ids[1]!].sort());
-    expect(r.counts).toEqual({ none: 2, running: 0, failed: 0 });
+    expect(r.counts).toEqual({ none: 2, running: 0, partial: 0, failed: 0, unverified: 0 });
     expect(await prisma.importBatch.count()).toBe(0); // no empty batch for A03
   });
 
@@ -88,8 +91,11 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
     const batch = await prisma.importBatch.findUniqueOrThrow({ where: { id: batchId } });
     expect(batch.retrievedOn?.toISOString().slice(0, 10)).toBe("2026-05-10"); // the visit's day
     expect(await stateOf(ids[0]!)).toBe("running"); // linked, not done
-    // the same visit again continues the same batch
-    const again = await call(c.admin, "POST", `/api/deployments/${ids[0]}/import-batches`, { visitId: visits[ids[0]!] });
+    // the same visit again is refused unless it asks, by id, to continue this very batch (R1: retry is explicit)
+    const bare = await call(c.admin, "POST", `/api/deployments/${ids[0]}/import-batches`, { visitId: visits[ids[0]!] });
+    expect(bare.statusCode).toBe(409);
+    expect(bare.json()).toMatchObject({ error: "visit_has_batch", batchId });
+    const again = await call(c.admin, "POST", `/api/deployments/${ids[0]}/import-batches`, { visitId: visits[ids[0]!], retryBatchId: batchId });
     expect(again.json()).toMatchObject({ batchId, resumed: true });
     expect(await prisma.importBatch.count()).toBe(1);
     // finished with files: now it is imported
@@ -107,7 +113,7 @@ describe.skipIf(!up)("recovery management: visits and import batches", () => {
     expect(await stateOf(ids[1]!)).toBe("failed");
     expect((await recovery()).counts.failed).toBe(1);
     // retry: continues the same batch, back to running
-    const retry = await call(c.admin, "POST", `/api/deployments/${ids[1]}/import-batches`, { visitId: visits[ids[1]!] });
+    const retry = await call(c.admin, "POST", `/api/deployments/${ids[1]}/import-batches`, { visitId: visits[ids[1]!], retryBatchId: batchId });
     expect(retry.json()).toMatchObject({ batchId, resumed: true });
     expect(await stateOf(ids[1]!)).toBe("running");
     await addMedia(batchId, ids[1]!, 1);

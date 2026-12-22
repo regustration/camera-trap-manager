@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { connect, makeWorld, truncateAll } from "./helpers.ts";
+import { connect, login, makeWorld, truncateAll } from "./helpers.ts";
+import { buildApp } from "../src/app.ts";
 
 const { prisma, up } = await connect();
 const samples = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../../tmp");
@@ -65,6 +66,40 @@ describe.skipIf(!run)("inbox processor", () => {
     return out.sort();
   }
   const exists = (p: string) => stat(p).then(() => true, () => false);
+
+  it("retries an explicitly restored missing inbox path into the same original card", async () => {
+    await drop("Project A/SD1/a.MOV", A);
+    await drop("Project A/SD1/b.MP4", Buffer.from("broken file"));
+    const batchId = await detectAndAssign();
+    const app = await buildApp({ prisma, storage });
+    const cookie = await login(app, "admin@example.com");
+    const call = (method: "GET" | "POST" | "PUT", url: string, payload?: object) => app.inject({ method, url, headers: { cookie }, payload });
+    try {
+      await prisma.deployment.update({ where: { id: w.depA.id }, data: { retrievalMonths: 2 } });
+      const trip = (await call("POST", `/api/projects/${w.projectA.id}/trips`, { plannedOn: "2026-07-10", deploymentIds: [w.depA.id] })).json();
+      const visitId = trip.visits[0].id;
+      expect((await call("PUT", `/api/visits/${visitId}`, { version: 0, actualOn: "2026-07-10", result: "COLLECTED" })).statusCode).toBe(200);
+      expect((await call("POST", `/api/visits/${visitId}/import-link`, { batchId, confirmDateMismatch: true })).statusCode).toBe(200);
+      expect(await processOnce(deps(), opts)).toBe("worked");
+      const recovery = async () => (await call("GET", `/api/projects/${w.projectA.id}/recovery`)).json();
+      expect((await recovery()).pending[0]).toMatchObject({ importState: "partial", importBatch: { id: batchId, expected: 2, missing: 1 } });
+      const slot = await prisma.inboxFile.findFirstOrThrow({ where: { batchId, state: "FAILED" } });
+      await drop("Project A/SD1/b.MP4", B);
+      await drop("Project A/SD1/another-card.MOV", A);
+      await scan();
+      await scan();
+      const retry = await call("POST", `/api/import-batches/${batchId}/retry-inbox`, { visitId });
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json()).toEqual({ restored: 1 });
+      expect(await processOnce(deps(), opts)).toBe("worked");
+      expect(await prisma.inboxFile.findUnique({ where: { id: slot.id } })).toMatchObject({ state: "IMPORTED", batchId });
+      expect(await prisma.media.count({ where: { batchId } })).toBe(2);
+      expect((await recovery()).pending).toEqual([]);
+      expect(await prisma.inboxFile.count({ where: { relPath: { endsWith: "another-card.MOV" }, batchId: { not: batchId } } })).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
 
   it("imports assigned files: moved into storage by id, Media + 3 jobs each, time kept, batch finished", async () => {
     await drop("Project A/SD1/DCIM/a.MOV", A);

@@ -218,7 +218,7 @@ INBOX_DIR=P:\CameraTrapStorage\inbox        # 沒設＝收件匣功能關閉（A
 |---|---|
 | `/` | 所有專案（首頁） |
 | `/account`、`/settings`、`/projects`、`/users`、`/manage` | 帳號、外觀、專案管理、使用者管理、相機與布設（設定類頁面） |
-| `/p/<專案>/<頁面>` | 專案層級頁面：`dashboard` `inbox` `batches` `search` `stats` `map` `report` `species` `export` `members` |
+| `/p/<專案>/<頁面>` | 專案層級頁面：`dashboard` `inbox` `batches` `media`（媒體；舊網址 `search` 仍可開並轉到 `media`）`stats` `map` `report` `species` `export` `members` |
 | `/p/<專案>/d/<布設>/<頁面>` | 布設層級頁面：`files`（校時與檔案）、`events`（專注標記，從側欄「開始標記」進入）、`upload`（匯入） |
 
 布設層級頁面可帶查詢參數：`?batch=<批次 id>` 或 `all`（批次）、`&event=<事件 id>`（只有 `events`，打開哪個事件）、`&filter=…`（只有 `files`，列表篩選）。網址不合法或指到沒權限的專案時，退回首頁。
@@ -360,6 +360,8 @@ pnpm cli recompute <deploymentId>                  # 規則改變後，依原始
 換行一律用 LF（`.gitattributes`），因為 Prisma 會對 migration 檔案算雜湊，CRLF 會被當成「migration 被改過」。
 
 新環境：`pnpm install` → `docker compose up -d` → `pnpm db:migrate` → `pnpm db:generate`（見下）。
+
+目前尚未對外部署，2026-12-22 已將原本五筆 migration 整併為 `20261222120000_init`。全新資料庫直接套用此初始 migration；本機既有開發及測試庫已完成結構核對與 migration 歷程整併。若需還原整併前的備份，請先使用備份對應的 Git 版本補齊舊 migration，確認結構與目前 schema 一致後再調整 migration 基準，避免重設有資料的資料庫。
 
 ## 資料庫備份
 

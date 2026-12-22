@@ -149,7 +149,7 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
       },
     });
     const ids = batches.map((b) => b.id);
-    const [media, counts] = await Promise.all([
+    const [media, counts, suspect] = await Promise.all([
       prisma.media.groupBy({
         by: ["batchId"],
         where: { batchId: { in: ids }, deletedAt: null },
@@ -158,7 +158,10 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
         _max: { takenAt: true },
       }),
       eventCountsByBatch(prisma, ids),
+      // the sidebar's 待校時 number: files whose time still looks wrong, per batch (no file rows leave the server)
+      prisma.media.groupBy({ by: ["batchId"], where: { batchId: { in: ids }, deletedAt: null, timeStatus: "SUSPECT" }, _count: true }),
     ]);
+    const suspectOf = new Map(suspect.map((r) => [r.batchId!, r._count]));
     const mediaOf = new Map(media.map((r) => [r.batchId!, r]));
     return {
       batches: batches.map((b) => {
@@ -179,6 +182,7 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
           mediaCount: m?._count ?? 0,
           firstAt: m?._min.takenAt ?? null,
           lastAt: m?._max.takenAt ?? null,
+          suspectCount: suspectOf.get(b.id) ?? 0,
           ...counts(b.id),
         };
       }),

@@ -21,6 +21,7 @@ const b = (id: string, deploymentId: string, retrievedOn: string | null, curatio
   lastAt: null,
   eventCount: 0,
   untaggedEventCount: 0,
+  suspectCount: 0,
 });
 
 describe("default batch", () => {

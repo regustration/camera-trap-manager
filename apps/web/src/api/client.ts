@@ -41,7 +41,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** POST JSON, expect a file back. Errors come back as JSON like everywhere else. */
-export async function download(path: string, body?: unknown): Promise<{ blob: Blob; filename: string }> {
+export async function download(path: string, body?: unknown): Promise<{ blob: Blob; filename: string; vanished?: number; events?: number }> {
   const res = await fetch(
     path,
     body === undefined
@@ -58,7 +58,9 @@ export async function download(path: string, body?: unknown): Promise<{ blob: Bl
   const disposition = res.headers.get("content-disposition") ?? "";
   const star = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
   const plain = /filename="([^"]+)"/i.exec(disposition)?.[1];
-  return { blob: await res.blob(), filename: star ? decodeURIComponent(star) : (plain ?? "download.zip") };
+  const vanished = res.headers.get("X-Export-Vanished");
+  const events = res.headers.get("X-Export-Events");
+  return { blob: await res.blob(), filename: star ? decodeURIComponent(star) : (plain ?? "download.zip"), ...(vanished === null ? {} : { vanished: Number(vanished) }), ...(events === null ? {} : { events: Number(events) }) };
 }
 
 export const json = (method: string, body?: unknown): RequestInit => ({

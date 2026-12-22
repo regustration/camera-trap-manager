@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import type { ReportChartOption } from "@/api";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   options: ReportChartOption[];
@@ -10,6 +11,7 @@ const props = defineProps<{
   busy: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [key: string]; toggle: [event: Event] }>();
+const chartSelectOptions = computed(() => props.options.map((o) => ({ value: o.key, label: o.label })));
 const index = computed(() => props.options.findIndex((option) => option.key === props.modelValue));
 
 function goTo(position: number) {
@@ -71,8 +73,7 @@ function onPointerUp(e: PointerEvent) {
     .carousel-tools
       label.chart-jump
         span 檢視圖表
-        select(:value="modelValue" @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)")
-          option(v-for="option in options" :key="option.key" :value="option.key") {{ option.label }}
+        UiSelect(:model-value="modelValue" label="檢視圖表" :options="chartSelectOptions" @update:model-value="emit('update:modelValue', $event)")
       .carousel-controls
         button(type="button" :disabled="index <= 0" @click="goTo(index - 1)") ‹ 上一張
         span.carousel-position.muted(role="status" :aria-label="'第 ' + (index + 1) + ' 張，共 ' + options.length + ' 張，' + options[index]?.label") {{ index + 1 }} / {{ options.length }}

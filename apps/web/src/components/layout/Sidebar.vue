@@ -105,7 +105,7 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
     label: "工作",
     items: [
       { key: "trips", label: "回收管理", icon: "calendar", show: !!props.activeProject },
-      { key: "files", label: "校時與檔案", icon: "folder", show: true, needsDeployment: true },
+      { key: "search", label: "媒體", icon: "search", show: true, needsDeployment: true },
       { key: "upload", label: "匯入", icon: "upload", show: props.canUpload, needsDeployment: true },
       { key: "inbox", label: "收件匣", icon: "inbox", show: props.canInbox && !!props.activeProject },
     ],
@@ -113,7 +113,6 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   {
     label: "分析",
     items: [
-      { key: "search", label: "媒體", icon: "search", show: true, needsDeployment: true },
       { key: "stats", label: "統計", icon: "stats", show: true, needsDeployment: true },
       { key: "map", label: "地圖", icon: "map", show: true, needsDeployment: true },
       { key: "report", label: "製作報告", icon: "report", show: props.canReport },

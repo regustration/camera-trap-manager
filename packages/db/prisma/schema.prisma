@@ -207,6 +207,7 @@ model Deployment {
   nextRetrievalOn       DateTime?        @db.Date // null = not scheduled yet
   lastVisitOn           DateTime?        @db.Date // actual day of the newest visit that set the schedule
   scheduleStatus        ScheduleStatus   @default(ACTIVE)
+  scheduleVersion       Int              @default(0)
   visits                FieldVisit[]
   scheduleChanges       ScheduleChange[]
 
@@ -247,6 +248,10 @@ model FieldVisit {
   scheduleAfter    ScheduleStatus? // what the visit decided about the deployment
   nextRetrievalOn  DateTime?      @db.Date // the next collection day this visit chose
   scheduleApplied  Boolean        @default(false) // this visit moved the deployment's schedule
+  scheduleDecisionId String?      @db.Uuid // schedule history entry the visit was based on or created
+  beforeScheduleOn DateTime?      @db.Date
+  beforeScheduleStatus ScheduleStatus? // null for visits recorded before schedule snapshots
+  beforeScheduleMonths Int?
   notes            String?
   version          Int            @default(0) // bumped on every save; a stale screen cannot overwrite a newer one
   savedAt          DateTime?
@@ -315,6 +320,8 @@ model ImportBatch {
   name          String?
   retrievedOn   DateTime?  @db.Date // the day the card was collected; defaults to the day the import finished
   curation      Curation   @default(IN_PROGRESS)
+  completenessConfirmedAt DateTime? // explicit verification of a legacy batch without a manifest
+  uploadManifestLocked Boolean @default(false)
   completedAt   DateTime?
   completedById String?    @db.Uuid
   archivedAt    DateTime?
@@ -325,6 +332,7 @@ model ImportBatch {
   project      Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   media        Media[]
   inboxFiles   InboxFile[]
+  uploadItems  UploadItem[]
   events       Event[]
   visit        FieldVisit?
 
@@ -344,6 +352,34 @@ enum InboxFileState {
 
 // One file found in the inbox. Not unique on (source, ref): the same path can come back after a successful import
 // (SD cards reuse file names), so the scanner looks for a non-final row instead.
+// R1: the files a web upload was meant to bring, one row per picked file (name + size + modified time tell two
+// same-named files apart). A card counts as imported only when every row is resolved; the media count alone never decides.
+enum UploadItemState {
+  PENDING // registered, not (yet) received: never sent, cancelled or interrupted
+  IMPORTED
+  DUPLICATE // the server found the same file already stored for this deployment
+  FAILED
+}
+
+model UploadItem {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  batchId      String          @db.Uuid
+  key          String // name|size|lastModified, unique within the batch
+  name         String
+  sizeBytes    BigInt?
+  lastModified BigInt?
+  state        UploadItemState @default(PENDING)
+  mediaId      String?         @db.Uuid
+  error        String?
+  attempts     Int             @default(0)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @default(now()) @updatedAt
+  batch        ImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, key])
+  @@index([batchId, state])
+}
+
 model InboxFile {
   id            String         @id @default(uuid(7)) @db.Uuid
   batchId       String         @db.Uuid

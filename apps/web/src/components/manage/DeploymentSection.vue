@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { vReveal } from "@/lib/reveal";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch, defineAsyncComponent } from "vue";
+import DateTimeField from "@/components/shared/DateTimeField.vue";
+import type { DateFieldState } from "@/lib/dates";
+import { dayUnfinished } from "@/lib/dateModel";
 import FormDialog from "@/components/shared/FormDialog.vue";
 import CardMenu, { type CardMenuItem } from "@/components/shared/CardMenu.vue";
 import { api, type Camera, type DeploymentInput, type DeploymentSummary } from "@/api";
 import { formatCoords, numOrNull, parseCoordinatePair, toInputValue } from "@/lib/format";
+const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 const props = defineProps<{
   projectId: string;
@@ -44,6 +48,9 @@ const blank = () => ({
   note: "",
 });
 const form = reactive(blank());
+const startState = ref<DateFieldState>("empty");
+const endState = ref<DateFieldState>("empty");
+const badTime = computed(() => dayUnfinished(startState.value) || dayUnfinished(endState.value));
 const editing = ref<DeploymentSummary | null>(null);
 const formOpen = ref(false); // the add / edit dialog
 const confirmDelete = ref<string | null>(null);
@@ -52,6 +59,12 @@ const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const copied = ref<string | null>(null);
 
+const cameraOptions = computed(() => props.cameras.map((c) => ({ value: c.id, label: `${c.name}（${c.brand}）` })));
+const baitOptions = [
+  { value: "", label: "未記錄" },
+  { value: "no", label: "無" },
+  { value: "yes", label: "有" },
+];
 const mine = computed(() => props.deployments.filter((d) => d.projectId === props.projectId));
 const pasteState = computed(() => (form.paste.trim() === "" ? "none" : parseCoordinatePair(form.paste) ? "ok" : "bad"));
 const timeWillChange = computed(
@@ -117,6 +130,7 @@ function reset() {
   formOpen.value = false;
   editing.value = null;
   Object.assign(form, blank());
+  startState.value = endState.value = "empty";
   form.cameraId = props.cameras[0]?.id ?? "";
   error.value = null;
 }
@@ -143,6 +157,8 @@ function startEdit(d: DeploymentSummary) {
   });
   error.value = null;
   notice.value = null;
+  startState.value = form.startLocal ? "valid" : "empty";
+  endState.value = form.endLocal ? "valid" : "empty";
 }
 
 function body(): DeploymentInput {
@@ -179,6 +195,7 @@ async function run(fn: () => Promise<void>) {
 
 const save = () =>
   run(async () => {
+    if (badTime.value) throw new Error("請填寫有效且完整的開始與結束時間");
     if (editing.value) {
       const r = await api.updateDeployment(editing.value.id, body());
       notice.value = r.recomputed > 0 ? `已儲存，並重新計算了 ${r.recomputed} 個檔案的時間。` : "已儲存。";
@@ -283,8 +300,7 @@ reset();
           .fields
             label
               | 相機&#32;
-              select(v-model="form.cameraId" required)
-                option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}（{{ c.brand }}）
+              UiSelect(v-model="form.cameraId" label="相機" :options="cameraOptions")
             label
               | 地點名稱&#32;
               input(v-model="form.locationName" type="text" maxlength="200" placeholder="例如：核心樣區 · 溪畔")
@@ -295,10 +311,10 @@ reset();
                 option(v-for="z in zones" :key="z" :value="z")
             label
               | 開始時間（該時區當地時間）&#32;
-              input(v-model="form.startLocal" type="datetime-local")
+              DateTimeField(v-model="form.startLocal" label="開始時間" @state="startState = $event")
             label
               | 結束時間（該時區當地時間）&#32;
-              input(v-model="form.endLocal" type="datetime-local")
+              DateTimeField(v-model="form.endLocal" label="結束時間" @state="endState = $event")
           .fields
             label.paste
               | 貼上座標（緯度, 經度）&#32;
@@ -331,10 +347,7 @@ reset();
               input(v-model="form.detectionDistance" type="number" step="any" min="0" max="1000")
             label.num
               | 誘餌&#32;
-              select(v-model="form.baitUse")
-                option(value="") 未記錄
-                option(value="no") 無
-                option(value="yes") 有
+              UiSelect(v-model="form.baitUse" label="誘餌" :options="baitOptions")
             label
               | 棲地&#32;
               input(v-model="form.habitat" type="text" maxlength="300" placeholder="例如：闊葉林")
@@ -344,7 +357,8 @@ reset();
           p.warnbox(v-if="timeWillChange" role="status") 改了時區或起訖時間：儲存後會重新計算這個布設所有檔案的實際時間與「可疑」判斷（相機記錄的原始時間不會被改動）。
           p.err(v-reveal v-if="error" role="alert") {{ error }}
           .actions
-            button.primary(type="submit" :disabled="busy || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
+            p.err(v-if="badTime" role="alert") 請填寫有效且完整的開始與結束時間。
+            button.primary(type="submit" :disabled="busy || badTime || !form.cameraId || !form.timezone.trim()") {{ editing ? "儲存變更" : "新增布設" }}
             button(type="button" @click="reset") 取消
     p.muted(v-else) 你是檢視者，只能查看。
 </template>

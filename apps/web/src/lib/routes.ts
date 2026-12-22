@@ -1,7 +1,8 @@
 // The address of each page. App.vue keeps the page state; these two functions turn it into a URL and back.
 //
 //   /                                  所有專案            /account   /settings   /projects   /users   /manage
-//   /p/:projectId/:page                dashboard inbox trips batches search stats map report species export members
+//   /p/:projectId/:page                dashboard inbox trips batches media stats map report species export members
+//                                      (media is the one media page; /search is the old address of the same page)
 //   /p/:projectId/d/:deploymentId/:page   files events upload  (?batch=<id>|all  &event=<id>  &filter=SUSPECT…)
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
@@ -27,7 +28,7 @@ export function buildPath(s: RouteState): string {
   if (GLOBAL_PAGES.includes(s.page)) return s.page === "overview" ? "/" : `/${s.page}`;
   if (!s.projectId) return "/";
   const base = `/p/${enc(s.projectId)}`;
-  if (PROJECT_PAGES.includes(s.page) || !s.deploymentId) return `${base}/${s.page}`;
+  if (PROJECT_PAGES.includes(s.page) || !s.deploymentId) return `${base}/${s.page === "search" ? "media" : s.page}`;
   const q = new URLSearchParams();
   if (s.batchId !== null) q.set("batch", s.batchId === "" ? "all" : s.batchId);
   if (s.page === "events" && s.eventId) q.set("event", s.eventId);
@@ -52,6 +53,7 @@ export function parsePath(path: string): RouteState {
     }
     page = rest[0] ?? "dashboard";
   }
+  if (page === "media") page = "search";
   if (!ALL_PAGES.includes(page as PageKey)) return { ...out, page: "overview", projectId: "", deploymentId: "" };
   out.page = page as PageKey;
   const batch = q.get("batch");

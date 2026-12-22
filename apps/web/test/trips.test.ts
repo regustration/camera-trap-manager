@@ -89,6 +89,14 @@ describe("P9 import state helpers", () => {
     expect(dayClashOf({ error: "other" })).toBeNull();
     expect(dayClashOf(undefined)).toBeNull();
   });
+  it("R1: a card short of files is its own state, still waiting, and the line says how many are missing", () => {
+    expect(IMPORT_LABEL.partial).toContain("缺件");
+    expect(importTone("partial")).toBe("pending");
+    const items = [{ id: "p", deploymentId: "d1", importState: "partial" }];
+    expect(waitingVisitFor(items, "d1")?.id).toBe("p");
+    expect(batchLine({ name: "0501-0510", retrievedOn: "2026-05-10", mediaCount: 1, fileCount: 1, expected: 2, missing: 1, verifiable: true })).toBe("0501-0510 · 1 個檔案 · 還缺 1 個（預計 2 個）");
+    expect(batchLine({ name: null, retrievedOn: "2026-05-10", mediaCount: 3, fileCount: 3, verifiable: false })).toContain("無法確認是否完整");
+  });
 });
 
 import { fileCountLabel, starsLabel } from "../src/lib/eventCards";

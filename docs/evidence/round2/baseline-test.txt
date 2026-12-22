@@ -1,0 +1,67 @@
+$ pnpm -r --workspace-concurrency=1 --if-present test
+Scope: 9 of 10 workspace projects
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/core
+
+
+ Test Files  16 passed (16)
+      Tests  208 passed (208)
+   Start at  16:19:01
+   Duration  11.76s (tests 81%, import 13%, transform 4%, worker 1%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/report-view
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  16:19:13
+   Duration  1.55s (environment 80%, import 9%, tests 8%, transform 2%)
+
+$ vitest run --passWithNoTests
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/services
+
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  16:19:15
+   Duration  513ms (tests 38%, import 30%, transform 26%, worker 5%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/web
+
+
+ Test Files  19 passed (19)
+      Tests  175 passed (175)
+   Start at  16:19:17
+   Duration  1.22s (transform 36%, import 34%, tests 20%, worker 9%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/api
+
+(node:63308) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:47972) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ Test Files  34 passed (34)
+      Tests  421 passed (421)
+   Start at  16:19:18
+   Duration  289.27s (tests 92%, import 8%, transform 1%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/worker
+
+
+ Test Files  2 passed (2)
+      Tests  12 passed (12)
+   Start at  16:24:08
+   Duration  12.30s (tests 96%, import 3%, transform 1%)
+
+done

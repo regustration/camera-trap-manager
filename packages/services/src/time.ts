@@ -6,6 +6,7 @@ import {
   resolveTime,
 } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
+import { createHash } from "node:crypto";
 import { archivedBatchIds, archivedMediaInScope } from "./batch.ts";
 import { rebuildEvents } from "./events.ts";
 
@@ -106,10 +107,10 @@ async function assertNoArchivedInScope(
   if (n) throw new BatchArchivedError(n);
 }
 
-/** Persist a correction the user confirmed from a preview, then recompute the deployment. */
-export async function applyCorrection(
+/** The same scope is used by preview and apply, including other batches and archive protection. */
+export async function previewDeploymentCorrection(
   prisma: PrismaClient,
-  args: { deploymentId: string; userId: string; input: CorrectionInput; reason?: string; batchId?: string | null },
+  args: { deploymentId: string; input: CorrectionInput; batchId?: string | null },
 ) {
   const deployment = await prisma.deployment.findUniqueOrThrow({ where: { id: args.deploymentId } });
   if (args.batchId) {
@@ -118,7 +119,7 @@ export async function applyCorrection(
   }
   const media = await prisma.media.findMany({
     where: { deploymentId: args.deploymentId, deletedAt: null, ...(args.batchId ? { batchId: args.batchId } : {}) },
-    select: { id: true, cameraTimeRaw: true },
+    select: { id: true, cameraTimeRaw: true, batchId: true, originalFilename: true, timeStatus: true, batch: { select: { name: true, curation: true } } },
   });
   const plan = planCorrection(
     media.map((m) => ({ id: m.id, rawWall: m.cameraTimeRaw })),
@@ -126,6 +127,32 @@ export async function applyCorrection(
     deployment.timezone,
   );
   await assertNoArchivedInScope(prisma, args.deploymentId, { rawFrom: plan.rawFrom, rawTo: plan.rawTo, batchId: args.batchId });
+  const byId = new Map(media.map((m) => [m.id, m]));
+  const groups = new Map<string | null, { id: string | null; name: string | null; count: number }>();
+  for (const a of plan.affected) {
+    const m = byId.get(a.id)!;
+    const group = groups.get(m.batchId) ?? { id: m.batchId, name: m.batch?.name ?? null, count: 0 };
+    group.count++;
+    groups.set(m.batchId, group);
+  }
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    method: plan.method,
+    offsetSec: plan.offsetSec,
+    rawFrom: plan.rawFrom,
+    rawTo: plan.rawTo,
+    scope: args.batchId ?? null,
+    files: plan.affected.map((a) => [a.id, a.rawWall, byId.get(a.id)!.batchId]).sort((a,b) => String(a[0]).localeCompare(String(b[0]))),
+  })).digest("hex");
+  return { plan, fingerprint, batches: [...groups.values()], names: Object.fromEntries(plan.affected.map((a) => [a.id, byId.get(a.id)!.originalFilename])), alreadyFine: plan.affected.filter((a) => byId.get(a.id)!.timeStatus === "OK").length };
+}
+
+/** Persist a correction the user confirmed from a preview, then recompute the deployment. */
+export async function applyCorrection(
+  prisma: PrismaClient,
+  args: { deploymentId: string; userId: string; input: CorrectionInput; reason?: string; batchId?: string | null; fingerprint?: string },
+) {
+  const { plan, fingerprint } = await previewDeploymentCorrection(prisma, args);
+  if (args.fingerprint && args.fingerprint !== fingerprint) throw new Error("影響檔案已變更，請重新預覽後再套用");
   const row = await prisma.timeCorrection.create({
     data: {
       deploymentId: args.deploymentId,

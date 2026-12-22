@@ -5,7 +5,7 @@ import { filterPickerBatches, flatRows, groupPickerBatches, isPending, pendingLi
 const b = (over: Partial<ProjectBatch>): ProjectBatch => ({
   id: "b", name: "20260501-0510", retrievedOn: "2026-05-10", curation: "IN_PROGRESS", completedAt: null, archivedAt: null, status: "DONE",
   deploymentId: "d1", timezone: "Asia/Taipei", locationName: "溪谷", cameraId: "c1", cameraName: "A01", mediaCount: 10, firstAt: null, lastAt: null,
-  eventCount: 10, untaggedEventCount: 4, ...over,
+  eventCount: 10, untaggedEventCount: 4, suspectCount: 0, ...over,
 });
 
 describe("batch picker", () => {

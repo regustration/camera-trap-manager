@@ -1,0 +1,74 @@
+$ pnpm -r --workspace-concurrency=1 --if-present test
+Scope: 9 of 10 workspace projects
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/core
+
+
+ Test Files  16 passed (16)
+      Tests  208 passed (208)
+   Start at  17:35:23
+   Duration  15.75s (tests 81%, import 10%, transform 7%, worker 2%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/report-view
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  17:35:40
+   Duration  1.55s (environment 74%, tests 14%, import 9%, transform 2%, worker 1%)
+
+$ vitest run --passWithNoTests
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/packages/services
+
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  17:35:42
+   Duration  714ms (tests 37%, import 31%, transform 26%, worker 6%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/web
+
+
+ Test Files  20 passed (20)
+      Tests  182 passed (182)
+   Start at  17:35:44
+   Duration  1.64s (import 44%, tests 29%, transform 15%, worker 11%, environment 1%)
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/api
+
+(node:59264) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:32736) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:948) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:51752) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:59168) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ Test Files  39 passed (39)
+      Tests  463 passed (463)
+   Start at  17:35:46
+   Duration  355.47s (tests 91%, import 9%)
+
+    Isolate  39 workers spawned · ~288ms startup each (spawn + environment, per file)
+             at least ~10.94s faster with isolate: false — reuses workers across files instead of one per file
+
+$ vitest run
+
+ RUN  v5.1.2 D:/__CODE_FARM__/自動相機資料管理/app/apps/worker
+
+
+ Test Files  2 passed (2)
+      Tests  12 passed (12)
+   Start at  17:41:43
+   Duration  17.70s (tests 95%, import 4%, transform 1%)

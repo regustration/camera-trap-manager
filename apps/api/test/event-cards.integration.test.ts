@@ -12,7 +12,7 @@ const { prisma, up } = await connect();
 
 type Card = {
   id: string; fileCount: number; videoCount: number; photoCount: number; maxRating: number | null; tagged: boolean; batchId: string | null;
-  files: { originalFilename: string; matched: boolean }[]; observations: { speciesName: string | null }[]; backup: string | null; archived: boolean;
+  firstHitId: string | null; matchedCount: number; observations: { speciesName: string | null }[]; backup: string | null; archived: boolean;
 };
 
 // P10: events as cards, with the same filters as the file search.
@@ -37,6 +37,12 @@ describe.skipIf(!up)("event cards", () => {
     const r = await get(cookie, `/api/projects/${w.projectA.id}/event-cards${qs ? `?${qs}` : ""}`);
     expect(r.statusCode).toBe(200);
     return r.json() as { total: number; offset: number; items: Card[] };
+  };
+  /** The files of one event, as the preview reads them (a card carries only the summary). */
+  const filesOf = async (eventId: string, qs = "") => {
+    const r = await get(c.viewer, `/api/projects/${w.projectA.id}/event-cards/${eventId}/files${qs ? `?${qs}` : ""}`);
+    expect(r.statusCode).toBe(200);
+    return (r.json() as { items: { originalFilename: string; matched: boolean }[] }).items;
   };
   const clip = (batchId: string, name: string, iso: string, over: Record<string, unknown> = {}) =>
     prisma.media.create({ data: { ...plainMedia(w.depA.id), originalFilename: name, batchId, takenAt: new Date(iso), durationSec: 10, ...over } });
@@ -63,7 +69,7 @@ describe.skipIf(!up)("event cards", () => {
     const r = await cards();
     expect(r.total).toBe(3);
     const big = r.items.find((i) => i.fileCount === 3)!;
-    expect(big.files.map((f) => f.originalFilename)).toEqual(["CAM001.MP4", "CAM002.MP4", "CAM005.MP4"]); // no 003 or 004
+    expect((await filesOf(big.id)).map((f) => f.originalFilename)).toEqual(["CAM001.MP4", "CAM002.MP4", "CAM005.MP4"]); // no 003 or 004
     expect(big).toMatchObject({ videoCount: 3, photoCount: 0, maxRating: 3, tagged: false });
     const photo = r.items.find((i) => i.photoCount === 1)!;
     expect(photo).toMatchObject({ videoCount: 0, maxRating: null });
@@ -73,13 +79,16 @@ describe.skipIf(!up)("event cards", () => {
   it("a file name that hits one clip shows the whole event once, marking the matching clip", async () => {
     const r = await cards("q=CAM005");
     expect(r.total).toBe(1);
-    expect(r.items[0]!.files.map((f) => `${f.originalFilename}:${f.matched}`)).toEqual(["CAM001.MP4:false", "CAM002.MP4:false", "CAM005.MP4:true"]);
+    expect((await filesOf(r.items[0]!.id, "q=CAM005")).map((f) => `${f.originalFilename}:${f.matched}`)).toEqual(["CAM001.MP4:false", "CAM002.MP4:false", "CAM005.MP4:true"]);
+    expect(r.items[0]).toMatchObject({ matchedCount: 1 });
     const both = await cards("q=CAM00"); // hits several clips of the same event: still one card
     expect(both.items.filter((i) => i.fileCount === 3)).toHaveLength(1);
   });
 
   it("scopes by batch and deployment, and a batch of another project matches nothing", async () => {
-    expect((await cards(`batch=${batch2}`)).items.map((i) => i.files[0]!.originalFilename)).toEqual(["CAM006.MP4"]);
+    const only = (await cards(`batch=${batch2}`)).items;
+    expect(only).toHaveLength(1);
+    expect((await filesOf(only[0]!.id)).map((f) => f.originalFilename)).toEqual(["CAM006.MP4"]);
     expect((await cards(`deployment=${w.depA.id}&batch=${batch1}`)).total).toBe(2);
     const foreign = await prisma.importBatch.create({ data: { deploymentId: w.depB.id, status: "DONE", source: "WEB" } });
     expect((await cards(`batch=${foreign.id}`)).total).toBe(0);

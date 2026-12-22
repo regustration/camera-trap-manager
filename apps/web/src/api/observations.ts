@@ -54,6 +54,7 @@ export interface EventRow {
 }
 
 export const observationsApi = {
+  eventTarget: (id: string) => request<{ projectId: string; deploymentId: string; batchId: string | null }>(`/api/events/${id}/target`),
   events: (deploymentId: string, batchId = "") =>
     request<{ timezone: string; events: EventRow[] }>(
       `/api/deployments/${deploymentId}/events${batchId ? `?batchId=${batchId}` : ""}`,

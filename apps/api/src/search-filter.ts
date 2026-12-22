@@ -4,6 +4,7 @@
 // Dates are DAYS in each deployment's own timezone ("2026-07-22" = that calendar day where the camera stood),
 // not UTC days: a night clip at 23:30 local belongs to the 22nd even though it is the 22nd 15:30 UTC.
 import type { Prisma, PrismaClient } from "@ctm/db";
+import { overlayNameMatches } from "@ctm/core";
 import { z } from "zod";
 import { dayParam as day, dayStart, nextDay } from "./dates.ts";
 
@@ -16,7 +17,7 @@ export const filterShape = {
   species: z.uuid().optional(),
   type: z.enum(["animal", "human", "vehicle", "blank", "unknown", "unclassified"]).optional(),
   tagged: z.enum(["tagged", "untagged"]).optional(),
-  status: z.enum(["OK", "SUSPECT", "CORRECTED"]).optional(),
+  status: z.enum(["OK", "SUSPECT", "CORRECTED", "NAME_MISMATCH"]).optional(),
   // matches the file name or the note a person wrote on the file
   q: z.string().trim().max(100).optional(),
   // at least this many stars (so 3 finds the 3s only; 1 finds all rated files)
@@ -42,7 +43,7 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
       ...(f.deployment ? { id: f.deployment } : {}),
       ...(f.camera ? { cameraId: f.camera } : {}),
     },
-    select: { id: true, timezone: true, locationName: true, camera: { select: { name: true } } },
+    select: { id: true, timezone: true, locationName: true, camera: { select: { name: true, overlayName: true } } },
   });
   const info = new Map(deployments.map((d) => [d.id, d]));
 
@@ -76,12 +77,20 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
   };
   if (f.tagged === "tagged") and.push(hasRealTag);
   if (f.tagged === "untagged") and.push({ NOT: hasRealTag });
+  if (f.status === "NAME_MISMATCH") {
+    const names = await prisma.media.groupBy({
+      by: ["deploymentId", "overlayCameraName"],
+      where: { deletedAt: null, deploymentId: { in: deployments.map((d) => d.id) }, overlayCameraName: { not: null } },
+    });
+    and.push({ OR: names.filter((row) => overlayNameMatches(row.overlayCameraName, info.get(row.deploymentId)?.camera.overlayName) === false)
+      .map((row) => ({ deploymentId: row.deploymentId, overlayCameraName: row.overlayCameraName })) });
+  }
 
   const where: Prisma.MediaWhereInput = {
     deletedAt: null,
     deploymentId: { in: deployments.map((d) => d.id) },
     ...(f.batch ? { batchId: f.batch } : {}), // a batch of another project matches nothing: the deployments above are this project only
-    ...(f.status ? { timeStatus: f.status } : {}),
+    ...(f.status && f.status !== "NAME_MISMATCH" ? { timeStatus: f.status } : {}),
     ...(f.q
       ? {
           OR: [

@@ -1,29 +1,37 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { remember, restore } from "@/lib/viewMemory";
 import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData, type EventCardFile, type PlayableMedia, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
 import EventCard from "./EventCard.vue";
 import EventPreview from "./EventPreview.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
+import { NSelect } from "naive-ui";
+import DateField from "@/components/shared/DateField.vue";
+import { dayModel, dayUnfinished } from "@/lib/dateModel";
+import type { DateFieldState } from "@/lib/dates";
 import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
 
-const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean }>();
+const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean; scope?: { deployment: string; batch: string; mode: Mode; status?: string } | null }>();
 const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
-const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData] }>();
+const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData]; "open-files": [deploymentId: string, batchId: string, filter?: string] }>();
 
 // Files or events: same filters, same scope (all deployments, one deployment, one batch). Switching keeps them.
 type Mode = "files" | "events";
 const mode = ref<Mode>("files");
+const legacyTable = ref(props.scope?.status !== undefined);
 const MODES = [
   { value: "files", label: "檔案" },
   { value: "events", label: "以事件顯示" },
 ];
 const cards = ref<EventCardData[]>([]);
 const previewing = ref<EventCardData | null>(null);
+const previewFilters = ref<SearchFilters>({} as SearchFilters); // the filters the card was found with: its hits stay marked
 let previewTrigger: HTMLElement | null = null;
 function openPreview(card: EventCardData, trigger: HTMLElement) {
   previewTrigger = trigger;
+  previewFilters.value = { ...f } as SearchFilters;
   previewing.value = card;
 }
 function closePreview() {
@@ -32,10 +40,38 @@ function closePreview() {
   previewTrigger = null;
   setTimeout(() => t?.focus(), 0); // after the layer has gone
 }
+/**
+ * Going to the tagging page unmounts this page. What was on screen is kept (how many cards were loaded, which one was
+ * opened, where the page was scrolled) so 退出 or the browser's back button comes back to the same card, not to the first 48.
+ */
+interface Position { f: Record<string, string>; mode: Mode; loaded: number; id: string; index: number; scroll: number }
+const POS = `ctm.media.position.${props.projectId}`;
+const root = ref<HTMLElement | null>(null);
+// the page scrolls either inside <main> (wide layout) or the window: use whichever one actually has room to scroll
+const scroller = () => {
+  const m = root.value?.closest("main");
+  return m && m.scrollHeight > m.clientHeight + 1 ? m : document.scrollingElement;
+};
+function tagEvent(card: EventCardData) {
+  remember(POS, { f: { ...f }, mode: mode.value, loaded: cards.value.length, id: card.id, index: cards.value.findIndex((c) => c.id === card.id), scroll: scroller()?.scrollTop ?? 0 } satisfies Position);
+  emit("tag-event", card);
+}
+function rememberCurrentPosition() {
+  const rows = mode.value === "events" ? cards.value : items.value;
+  const attribute = mode.value === "events" ? "data-card" : "data-file";
+  const viewport = scroller();
+  const top = viewport instanceof HTMLElement && viewport !== document.scrollingElement ? viewport.getBoundingClientRect().top : 0;
+  const visible = [...(root.value?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? [])].find((el) => el.getBoundingClientRect().bottom > top);
+  const id = visible?.getAttribute(attribute) ?? rows[0]?.id ?? "";
+  remember(POS, { f: { ...f }, mode: mode.value, loaded: rows.length, id, index: rows.findIndex((r) => r.id === id), scroll: viewport?.scrollTop ?? 0 } satisfies Position);
+}
+defineExpose({ rememberCurrentPosition });
 const tagFromPreview = (card: EventCardData) => {
   closePreview();
-  emit("tag-event", card);
+  tagEvent(card);
 };
+let pendingPosition: Position | null = restore<Position>(POS) ?? null;
+const placeNote = ref<string | null>(null);
 const shown = computed(() => (mode.value === "files" ? items.value.length : cards.value.length));
 
 const PAGE = 48;
@@ -64,6 +100,20 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(MEMORY) ?? "null") as { f?: Partial<Form>; mode?: string } | null;
   if (saved?.f) for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof saved.f[k] === "string") f[k] = saved.f[k]!;
   if (saved?.mode === "events") mode.value = "events";
+  if (pendingPosition) {
+    for (const k of Object.keys(blank()) as Array<keyof Form>) if (typeof pendingPosition.f[k] === "string") f[k] = pendingPosition.f[k]!;
+    mode.value = pendingPosition.mode;
+  }
+  // an explicit scope (sent from another page) wins over what was remembered; a deployment that is gone is dropped
+  if (props.scope && props.deployments.some((d) => d.id === props.scope!.deployment)) {
+    f.deployment = props.scope.deployment;
+    f.camera = "";
+    f.batch = props.batches.some((b) => b.id === props.scope!.batch && b.deploymentId === f.deployment) ? props.scope.batch : "";
+    if (props.scope.status !== undefined) {
+      Object.assign(f, blank(), { deployment: f.deployment, batch: f.batch, status: props.scope.status });
+    }
+    mode.value = props.scope.mode;
+  }
 } catch {
   /* a damaged note is ignored */
 }
@@ -87,7 +137,22 @@ const batchChoices = computed(() =>
 const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
 
 const active = computed(() => Object.entries(f).filter(([k, v]) => v !== "" && !(k === "order" && v === "desc")).length);
-const dateProblem = computed(() => (f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null));
+const tableCompatible = computed(() => !!f.deployment && !f.camera && !f.from && !f.to && !f.species && !f.type && !f.tagged && !f.q && !f.minRating && f.order === "desc");
+function changeMode(next: string) {
+  if (next === "files" && legacyTable.value && tableCompatible.value) {
+    emit("open-files", f.deployment, f.batch, f.status || "ALL");
+    return;
+  }
+  mode.value = next as Mode;
+}
+const fromModel = dayModel(() => f.from, (v) => (f.from = v));
+const toModel = dayModel(() => f.to, (v) => (f.to = v));
+const fromState = ref<DateFieldState>("empty");
+const toState = ref<DateFieldState>("empty");
+// a half typed or impossible day (2/31) is not searched as "no limit": the search waits until it is a whole day
+const dateProblem = computed(() =>
+  dayUnfinished(fromState.value) || dayUnfinished(toState.value) ? "日期還沒填完，或這一天不存在" : f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null,
+);
 
 async function load(append: boolean) {
   if (dateProblem.value) return;
@@ -118,20 +183,56 @@ async function load(append: boolean) {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastQ = "";
 watch(
-  () => ({ ...f, mode: mode.value }),
+  () => ({ ...f, mode: mode.value, dateProblem: dateProblem.value }),
   (now) => {
     const typing = now.q !== lastQ;
     lastQ = now.q;
     clearTimeout(timer);
+    ticket++;
+    if (now.dateProblem) {
+      loading.value = false;
+      items.value = [];
+      cards.value = [];
+      total.value = 0;
+      return;
+    }
     try {
       sessionStorage.setItem(MEMORY, JSON.stringify({ f: { ...f }, mode: mode.value }));
     } catch {
       /* storage full or blocked: nothing to remember */
     }
-    timer = setTimeout(() => void load(false), typing ? 300 : 0);
+    timer = setTimeout(() => void (pendingPosition ? loadBack() : load(false)), typing ? 300 : 0);
   },
   { immediate: true },
 );
+
+/** Load again up to what was on screen (fresh data, same filters), then put the focus back on the card that was opened. */
+async function loadBack() {
+  const want = pendingPosition!;
+  pendingPosition = null;
+  const scope = JSON.stringify({ ...f, mode: mode.value });
+  const same = () => scope === JSON.stringify({ ...f, mode: mode.value }) && !dateProblem.value;
+  await load(false);
+  while (same() && shown.value < want.loaded && shown.value < total.value && !error.value) {
+    const before = shown.value;
+    await load(true);
+    if (shown.value === before) break; // nothing more arrived (the filters changed under it)
+  }
+  if (!same()) return;
+  await nextTick();
+  const rows = mode.value === "events" ? cards.value : items.value;
+  let target = rows.find((c) => c.id === want.id);
+  if (!target && rows.length) {
+    // it no longer matches (tagged while "only untagged" is on, or regrouped): say so and land beside it
+    target = rows[Math.min(Math.max(want.index, 0), rows.length - 1)];
+    placeNote.value = "剛才開啟的項目已不在目前的結果裡，已定位到相鄰的項目。";
+  }
+  if (!target) return;
+  const el = root.value?.querySelector<HTMLElement>(mode.value === "events" ? `[data-card="${target.id}"] .ecard__thumb` : `[data-file="${target.id}"] .thumb`);
+  if (target.id === want.id && scroller()) scroller()!.scrollTop = want.scroll;
+  el?.scrollIntoView({ block: "nearest" });
+  el?.focus({ preventScroll: true });
+}
 onBeforeUnmount(() => {
   clearTimeout(timer);
   ticket++; // drop any answer still in flight
@@ -153,6 +254,17 @@ watch(
   },
 );
 
+// The filters as Naive UI select options; "" is "no limit" for every one of them.
+const ALL = { label: "全部", value: "" };
+const ratingOptions = [ALL, ...[1, 2, 3].map((n) => ({ label: n === 3 ? "3 星" : `${n} 星以上`, value: String(n) }))];
+const cameraOptions = computed(() => [ALL, ...cameras.value.map((c) => ({ label: c.name, value: c.id }))]);
+const deploymentOptions = computed(() => [ALL, ...deploymentChoices.value.map((d) => ({ label: label(d), value: d.id }))]);
+const batchOptions = computed(() => [ALL, ...batchChoices.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id }))]);
+const speciesOptions = computed(() => [ALL, ...props.species.map((sp) => ({ label: sp.commonName, value: sp.id }))]);
+const typeOptions = [ALL, ...Object.entries(OBS_TYPE_LABEL).map(([value, label]) => ({ label, value }))];
+const taggedOptions = [ALL, { label: "未標記", value: "untagged" }, { label: "已標記", value: "tagged" }];
+const statusOptions = [ALL, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ label, value })), { label: "相機名稱不符", value: "NAME_MISMATCH" }];
+const orderOptions = [{ label: "新到舊", value: "desc" }, { label: "舊到新", value: "asc" }];
 const clear = () => Object.assign(f, blank());
 /** Which of the three scopes the filters describe. */
 const scopeText = computed(() => {
@@ -165,70 +277,58 @@ const chips = (i: SearchItem) =>
 </script>
 
 <template lang="pug">
-  div
+  div(ref="root")
     //- narrow screens: the 12 conditions fold away so the results are not pushed off the screen
     button.filters-toggle(type="button" :aria-expanded="showFilters" aria-controls="search-filters" @click="showFilters = !showFilters") {{ showFilters ? "收起搜尋條件" : "展開搜尋條件" }}{{ active ? `（已套用 ${active} 項）` : "" }}
     .modebar
-      SegmentedChoice(v-model="mode" label="顯示方式" name="search-mode" :options="MODES")
+      SegmentedChoice(:model-value="mode" @update:model-value="changeMode" label="顯示方式" name="search-mode" :options="MODES")
     form#search-filters.filters(:class="{ folded: !showFilters }" aria-label="搜尋條件" @submit.prevent="load(false)")
       label
         | 檔名或備註 
         input(v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰")
-      label
-        | 星等 
-        select(v-model="f.minRating")
-          option(value="") 全部
-          option(v-for="n in 3" :key="n" :value="String(n)") {{ n === 3 ? "3 星" : `${n} 星以上` }}
-      label
-        | 相機 
-        select(v-model="f.camera")
-          option(value="") 全部
-          option(v-for="c in cameras" :key="c.id" :value="c.id") {{ c.name }}
-      label
-        | 布設 
-        select(v-model="f.deployment")
-          option(value="") 全部
-          option(v-for="d in deploymentChoices" :key="d.id" :value="d.id") {{ label(d) }}
-      label
-        | 批次 
-        select(v-model="f.batch")
-          option(value="") 全部
-          option(v-for="b in batchChoices" :key="b.id" :value="b.id") {{ b.cameraName }} · {{ batchTitle(b) }}
-      label
-        | 從 
-        input(v-model="f.from" type="date" :max="f.to || undefined")
-      label
-        | 到 
-        input(v-model="f.to" type="date" :min="f.from || undefined")
-      label
-        | 物種 
-        select(v-model="f.species")
-          option(value="") 全部
-          option(v-for="s in species" :key="s.id" :value="s.id") {{ s.commonName }}
-      label
-        | 類型 
-        select(v-model="f.type")
-          option(value="") 全部
-          option(v-for="(name, key) in OBS_TYPE_LABEL" :key="key" :value="key") {{ name }}
-      label
-        | 標記 
-        select(v-model="f.tagged")
-          option(value="") 全部
-          option(value="untagged") 未標記
-          option(value="tagged") 已標記
-      label
-        | 時間狀態 
-        select(v-model="f.status")
-          option(value="") 全部
-          option(v-for="(name, key) in STATUS_LABEL" :key="key" :value="key") {{ name }}
-      label
-        | 排序 
-        select(v-model="f.order")
-          option(value="desc") 新到舊
-          option(value="asc") 舊到新
+      .field
+        span.field__label 星等
+        NSelect(v-model:value="f.minRating" :options="ratingOptions" aria-label="星等")
+      .field
+        span.field__label 相機
+        NSelect(v-model:value="f.camera" :options="cameraOptions" aria-label="相機")
+      .field
+        span.field__label 布設
+        NSelect(v-model:value="f.deployment" :options="deploymentOptions" aria-label="布設")
+      .field
+        span.field__label 批次
+        NSelect(v-model:value="f.batch" :options="batchOptions" aria-label="批次")
+      .field
+        span.field__label 從
+        DateField(v-model="fromModel" label="從" :invalid="!!dateProblem" @state="fromState = $event")
+      .field
+        span.field__label 到
+        DateField(v-model="toModel" label="到" :invalid="!!dateProblem" @state="toState = $event")
+      .field
+        span.field__label 物種
+        NSelect(v-model:value="f.species" :options="speciesOptions" aria-label="物種")
+      .field
+        span.field__label 類型
+        NSelect(v-model:value="f.type" :options="typeOptions" aria-label="類型")
+      .field
+        span.field__label 標記
+        NSelect(v-model:value="f.tagged" :options="taggedOptions" aria-label="標記")
+      .field
+        span.field__label 時間狀態
+        NSelect(v-model:value="f.status" :options="statusOptions" aria-label="時間狀態")
+      .field
+        span.field__label 排序
+        NSelect(v-model:value="f.order" :options="orderOptions" aria-label="排序")
       button.link.clear(type="button" :disabled="!active" @click="clear") 清除篩選{{ active ? `（${active}）` : "" }}
+    //- time correction needs exactly one deployment: with one chosen, the files page of that deployment is one click away
+    .correct-bar(v-if="f.deployment && canTag")
+      button(type="button" @click="emit('open-files', f.deployment, f.batch, f.status || 'ALL')") 校時與檔案檢查
+      span.muted 時間校正一次處理一個布設，會先列出影響的批次。
+      span.muted(v-if="!tableCompatible") 校時頁以佈設、批次和時間狀態為範圍，其他搜尋條件暫不套用。
+    p.muted.correct-hint(v-else-if="canTag") 要校時請先選一個布設。
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="error" role="alert") {{ error }}
+    p.muted(v-if="placeNote" role="status") {{ placeNote }}
     p.count(role="status")
       template(v-if="loading && !shown") 搜尋中…
       template(v-else)
@@ -236,7 +336,7 @@ const chips = (i: SearchItem) =>
         span(v-if="total > shown") （已顯示 {{ shown }}）
         span.muted(v-if="active") · 已套用 {{ active }} 項條件
     ul.search__grid(v-if="mode === 'files' && items.length")
-      li(v-for="i in items" :key="i.id")
+      li(v-for="i in items" :key="i.id" :data-file="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
           img(v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy")
           span.ph(v-else) {{ i.status === "FAILED" ? "處理失敗" : "處理中…" }}
@@ -255,19 +355,30 @@ const chips = (i: SearchItem) =>
             span.chip(v-for="(c, n) in chips(i)" :key="n" :class="i.observations[n]?.type") {{ c }}
             span.chip.none(v-if="!i.observations.length") 未標記
     ul.search__grid(v-else-if="mode === 'events' && cards.length" aria-label="事件")
-      li.ev(v-for="c in cards" :key="c.id")
-        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="emit('tag-event', $event)")
+      li.ev(v-for="c in cards" :key="c.id" :data-card="c.id")
+        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="tagEvent")
     p.empty.muted(v-else-if="!loading && !error")
       | {{ mode === "events" ? "沒有符合的事件。" : "沒有符合的檔案。" }}
       button.link(v-if="active" @click="clear") 清除篩選
     .more(v-if="shown && shown < total")
       button(:disabled="loading" @click="load(true)") {{ loading ? "載入中…" : `載入更多（還有 ${total - shown} 個）` }}
-    EventPreview(:card="previewing" :can-tag="!!canTag" @close="closePreview" @play="(file: EventCardFile) => emit('play', file)" @tag="tagFromPreview")
+    EventPreview(:card="previewing" :project-id="projectId" :filters="previewFilters" :can-tag="!!canTag" @close="closePreview" @play="(file: EventCardFile) => emit('play', file)" @tag="tagFromPreview")
 </template>
 
 <style scoped>
 .modebar {
   margin-bottom: 10px;
+  max-width: 360px;
+}
+.correct-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 10px;
+}
+.correct-hint {
+  margin: 4px 0 10px;
 }
 .filters-toggle {
   display: none;
@@ -293,6 +404,14 @@ const chips = (i: SearchItem) =>
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  min-width: 0;
+  width: 190px;
 }
 label {
   display: flex;
