@@ -1,6 +1,6 @@
 // Dashboards: what is going on in each project (overview), and in one project (detail).
 // Needs VIEWER. Day buckets are computed in @ctm/core; this file only fetches.
-import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, isValidTimeZone, mergeDayCounts, weeklyTotals } from "@ctm/core";
+import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, dueState, isValidTimeZone, mergeDayCounts, todayIn } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { authorize } from "./auth/authz.ts";
@@ -9,7 +9,6 @@ import { eventCountsByBatch, untaggedWhere } from "./routes-batches.ts";
 const DAY_MS = 86_400_000;
 const CONTRIBUTOR_DAYS = 90;
 const RECENT_BATCHES = 8;
-const SPARK_WEEKS = 26;
 
 /** The viewer's timezone (the browser sends it) decides where a work day starts; junk falls back to UTC. */
 const tzOf = (q: unknown) => {
@@ -46,6 +45,48 @@ async function headline(prisma: PrismaClient, projectId: string) {
   };
 }
 
+const toDay = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? null;
+
+/**
+ * Each deployment's collection dates for the overview card. Due states are judged the same way as the schedule page:
+ * on the deployment's own local day, with the project's lead days; a paused or ended deployment never warns.
+ */
+async function stations(prisma: PrismaClient, projectId: string, leadDays: number) {
+  const [deps, cards] = await Promise.all([
+    prisma.deployment.findMany({
+      where: { projectId },
+      orderBy: [{ camera: { name: "asc" } }, { id: "asc" }],
+      select: {
+        id: true,
+        timezone: true,
+        locationName: true,
+        scheduleStatus: true,
+        lastVisitOn: true,
+        nextRetrievalOn: true,
+        camera: { select: { name: true } },
+      },
+    }),
+    prisma.importBatch.groupBy({ by: ["deploymentId"], where: { deployment: { projectId } }, _max: { retrievedOn: true } }),
+  ]);
+  const cardOn = new Map(cards.map((c) => [c.deploymentId, toDay(c._max.retrievedOn)]));
+  const now = new Date();
+  return deps.map((d) => {
+    const today = todayIn(d.timezone, now);
+    const next = toDay(d.nextRetrievalOn);
+    // the newer of the last field visit and the last imported card (cards imported before visits were recorded)
+    const last = [toDay(d.lastVisitOn), cardOn.get(d.id) ?? null].filter((x): x is string => !!x).sort().at(-1) ?? null;
+    return {
+      id: d.id,
+      cameraName: d.camera.name,
+      locationName: d.locationName,
+      lastRetrievedOn: last,
+      nextRetrievalOn: next,
+      today,
+      state: d.scheduleStatus === "ACTIVE" ? dueState(next, today, leadDays) : ("stopped" as const),
+    };
+  });
+}
+
 /**
  * Day → count maps for the calendar. imported = files added, tagged = observations recorded (both on the viewer's
  * days); captured = events the cameras saw (on each deployment's own days).
@@ -80,23 +121,27 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
     if (!req.user) return reply.code(401).send({ error: "unauthenticated", message: "請先登入" });
     const tz = tzOf(req.query);
     const today = dayKey(new Date(), tz);
-    const since = new Date(Date.now() - SPARK_WEEKS * 7 * DAY_MS);
     const members = await prisma.projectMember.findMany({
       where: { userId: req.user.id },
-      select: { role: true, project: { select: { id: true, name: true, description: true } } },
+      select: { role: true, project: { select: { id: true, name: true, description: true, reminderLeadDays: true } } },
       orderBy: { project: { name: "asc" } },
     });
     const projects = await Promise.all(
       members.map(async (m) => {
-        const [head, act] = await Promise.all([headline(prisma, m.project.id), activity(prisma, m.project.id, tz, since)]);
+        const [head, memberCount, deployments] = await Promise.all([
+          headline(prisma, m.project.id),
+          prisma.projectMember.count({ where: { projectId: m.project.id } }),
+          stations(prisma, m.project.id, m.project.reminderLeadDays),
+        ]);
         return {
           id: m.project.id,
           name: m.project.name,
           description: m.project.description,
           role: m.role,
           ...head,
-          // work = tagging + importing; the sparkline on the card
-          weekly: weeklyTotals(mergeDayCounts(act.tagged, act.imported), today, SPARK_WEEKS),
+          memberCount,
+          leadDays: m.project.reminderLeadDays,
+          stations: deployments,
         };
       }),
     );

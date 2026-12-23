@@ -88,13 +88,27 @@ describe.skipIf(!up)("dashboard", () => {
     expect(junk.tz).toBe("UTC");
   });
 
-  it("overview: only the caller's projects, with their numbers and a sparkline", async () => {
+  it("overview: only the caller's projects, with their numbers and collection dates", async () => {
     const r = (await app.inject({ url: "/api/dashboard", headers: { cookie: c.viewer } })).json();
     expect(r.projects).toHaveLength(1);
     expect(r.projects[0]).toMatchObject({ name: "Project A", role: "VIEWER", eventCount: 3, untaggedEventCount: 2, mediaCount: 2 });
-    expect(r.projects[0].weekly).toHaveLength(26);
-    expect(r.projects[0].weekly.at(-1)).toBeGreaterThan(0);
+    expect(r.projects[0].memberCount).toBe(3);
+    expect(r.projects[0].leadDays).toBe(7);
+    expect(r.projects[0].stations).toHaveLength(1);
     const other = (await app.inject({ url: "/api/dashboard", headers: { cookie: c.outsider } })).json();
     expect(other.projects.map((p: { name: string }) => p.name)).toEqual(["Project B"]);
+  });
+  it("overview: last collection is the newer of field visit and imported card; only active deployments fall due", async () => {
+    const station = async () =>
+      (await app.inject({ url: "/api/dashboard", headers: { cookie: c.viewer } })).json().projects[0].stations[0];
+    const set = (data: object) => prisma.deployment.update({ where: { id: w.depA.id }, data });
+    expect(await station()).toMatchObject({ lastRetrievedOn: null, nextRetrievalOn: null, state: "unscheduled" });
+
+    await set({ lastVisitOn: new Date("2026-08-01"), nextRetrievalOn: new Date("2026-09-01") });
+    await prisma.importBatch.updateMany({ where: { deploymentId: w.depA.id }, data: { retrievedOn: new Date("2026-08-15") } });
+    expect(await station()).toMatchObject({ lastRetrievedOn: "2026-08-15", nextRetrievalOn: "2026-09-01", state: "overdue" });
+
+    await set({ lastVisitOn: new Date("2026-08-20"), scheduleStatus: "PAUSED" });
+    expect(await station()).toMatchObject({ lastRetrievedOn: "2026-08-20", state: "stopped" });
   });
 });

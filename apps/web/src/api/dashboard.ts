@@ -17,9 +17,28 @@ export interface DashboardHeadline {
   lastImportAt: string | null;
   lastTaggedAt: string | null;
 }
+/** One deployment's collection dates on an overview card. "stopped" = paused or ended: it never warns. */
+export interface OverviewStation {
+  id: string;
+  cameraName: string;
+  locationName: string | null;
+  lastRetrievedOn: string | null;
+  nextRetrievalOn: string | null;
+  today: string;
+  state: "overdue" | "today" | "upcoming" | "later" | "unscheduled" | "stopped";
+}
+export type OverviewProject = DashboardHeadline & {
+  id: string;
+  name: string;
+  description: string | null;
+  role: Role;
+  memberCount: number;
+  leadDays: number;
+  stations: OverviewStation[];
+};
 export interface DashboardOverview {
   today: string;
-  projects: Array<DashboardHeadline & { id: string; name: string; description: string | null; role: Role; weekly: number[] }>;
+  projects: OverviewProject[];
 }
 export type DayCounts = Record<string, number>;
 export interface ProjectDashboard extends DashboardHeadline {

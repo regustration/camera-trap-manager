@@ -1155,7 +1155,7 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
 async function openFromOverview(id: string, target: "dashboard" | "events") {
   switchProject(id);
   go("dashboard");
-  if (target !== "events" || !deploymentFor(id)) return;
+  if (target !== "events") return;
   await nextTick();
   await loadSettled(); // the project's deployment must be loaded before the picker can name its batches
   await startTagging();

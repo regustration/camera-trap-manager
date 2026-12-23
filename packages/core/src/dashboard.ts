@@ -40,20 +40,6 @@ export function mergeDayCounts(a: Record<string, number>, b: Record<string, numb
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/**
- * Totals for the last `weeks` weeks (oldest first), the last one ending on `endDay`.
- * Each bucket is 7 days; a sparkline for a project card.
- */
-export function weeklyTotals(counts: Record<string, number>, endDay: string, weeks: number): number[] {
-  const out: number[] = [];
-  for (let w = weeks - 1; w >= 0; w--) {
-    let sum = 0;
-    for (let d = 0; d < 7; d++) sum += counts[addDays(endDay, -(w * 7 + d))] ?? 0;
-    out.push(sum);
-  }
-  return out;
-}
-
 /** Days in the activity calendar: just over a year, so the grid is always full weeks wide. */
 export const ACTIVITY_DAYS = 371;
 
