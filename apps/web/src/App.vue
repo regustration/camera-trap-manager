@@ -1090,6 +1090,19 @@ function bindFilesSticky(el: unknown) {
 }
 onBeforeUnmount(() => stickyObserver?.disconnect());
 
+// The app header stays at the top of the window; whatever else sticks sits below it, so it needs its height
+// (--head-h, on the root because scroll padding and teleported content read it too). No header, no offset.
+let headObserver: ResizeObserver | null = null;
+function bindPageHead(el: unknown) {
+  headObserver?.disconnect();
+  headObserver = null;
+  const root = document.documentElement.style;
+  if (!(el instanceof HTMLElement)) return void root.removeProperty("--head-h");
+  headObserver = new ResizeObserver(() => root.setProperty("--head-h", `${el.offsetHeight}px`));
+  headObserver.observe(el);
+}
+onBeforeUnmount(() => bindPageHead(null));
+
 const correctionAnchorEl = ref<HTMLElement | null>(null);
 // The temperature / pressure popover (like the time correction one it opens next to its button).
 const editingOverlay = ref<MediaRow | null>(null);
@@ -1486,7 +1499,7 @@ function openDeployment(id: string) {
         @toggle-fullscreen="toggleFullscreen"
         @complete="actOnBatch('complete')"
       )
-      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :class="{ 'settings-head': inSettings }")
+      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :ref="bindPageHead" :class="{ 'settings-head': inSettings }")
         button.menu-btn(type="button" aria-label="開啟選單" :aria-expanded="drawerOpen" @click="openDrawer") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -1875,10 +1888,17 @@ function openDeployment(id: string) {
   display: none;
 }
 .page-head {
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-sticky) + 1); /* over the pinned bars that stick right below it */
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px 0 14px;
+  /* out to the edges of the content area, so nothing shows beside it while the page scrolls under */
+  margin: 0 -24px 6px;
+  padding: 10px 24px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
 }
 .crumbs {
   flex: 1;
@@ -1910,6 +1930,10 @@ h1 {
   }
   .content {
     padding: 0 14px 48px;
+  }
+  .page-head {
+    margin-inline: -14px;
+    padding-inline: 14px;
   }
 }
 .role {
@@ -1948,7 +1972,7 @@ h1 {
 }
 .files-sticky {
   position: sticky;
-  top: 0;
+  top: calc(var(--head-h, 0px) - 1px); /* 1px under the header: no sliver of content between them */
   z-index: var(--z-sticky);
   background: var(--bg);
   padding: 8px 0 12px;
@@ -2013,9 +2037,9 @@ h1 {
 }
 .list-col {
   position: sticky;
-  top: 8px;
+  top: calc(var(--head-h, 0px) + 8px);
   /* as tall as the visible content area: fitListColumn() sets --list-h from where the column is now to the bottom of the window */
-  height: var(--list-h, calc(100vh - 16px));
+  height: var(--list-h, calc(100vh - 16px - var(--head-h, 0px)));
   overflow-y: auto; /* the list scrolls by itself, so the open event stays in view */
   scrollbar-gutter: stable; /* its scrollbar appearing (fewer / more events) must not shift the cards */
   /* the scroll container clips anything outside it: leave room for the 2px active/picked ring on the left and top */

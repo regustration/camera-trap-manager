@@ -176,6 +176,10 @@
   * {
     box-sizing: border-box;
   }
+  /* scrolling something into view must not put it under the app header */
+  html {
+    scroll-padding-top: var(--head-h, 0px);
+  }
   body {
     margin: 0;
   }

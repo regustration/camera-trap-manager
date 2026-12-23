@@ -89,7 +89,8 @@ function pinHead() {
   const wrap = wrapEl.value;
   const thead = wrap?.querySelector("thead");
   if (!wrap || !thead) return;
-  const stickyH = parseFloat(getComputedStyle(wrap).getPropertyValue("--files-sticky-h")) || 0;
+  const style = getComputedStyle(wrap);
+  const stickyH = (parseFloat(style.getPropertyValue("--head-h")) || 0) + (parseFloat(style.getPropertyValue("--files-sticky-h")) || 0);
   const rect = wrap.getBoundingClientRect();
   const headH = thead.getBoundingClientRect().height;
   // No rows: the header stays put, or it would slide over the message below it.

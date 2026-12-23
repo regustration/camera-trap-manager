@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// One event as a card. The picture opens the preview; 標記 (when allowed) goes to the tagging work for this event.
+// One event as a card. The picture opens the preview, which is also where tagging the event starts.
 import { computed } from "vue";
 import { type EventCard, api } from "@/api";
 import { BACKUP_LABEL, fileCountLabel } from "@/lib/eventCards";
 import StarIcon from "@/components/shared/StarIcon.vue";
 import { formatDuration, formatInstant, formatInstantRange, summarizeObservations } from "@/lib/format";
 
-const props = defineProps<{ card: EventCard; canTag: boolean }>();
-const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement]; tag: [card: EventCard] }>();
+const props = defineProps<{ card: EventCard }>();
+const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement] }>();
 
 /** One chip per species, as on the file thumbnails. */
 const chips = computed(() => summarizeObservations(props.card.observations));
@@ -40,10 +40,9 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
       </div>
       <div class="ecard__when mono">{{ startedAt }}</div>
       <div class="muted small">{{ place }}<template v-if="card.batchName"> · 批次 {{ card.batchName }}</template></div>
-      <div class="ecard__foot">
+      <div v-if="card.backup || card.archived" class="ecard__foot">
         <span v-if="card.backup" class="muted small">{{ BACKUP_LABEL[card.backup] }}</span>
         <span v-if="card.archived" class="muted small">已歸檔</span>
-        <button v-if="canTag && !card.archived" type="button" class="ecard__tag" @click="emit('tag', card)">標記</button>
       </div>
     </div>
   </article>
@@ -161,8 +160,5 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   align-items: center;
   gap: 10px;
   margin-top: 4px;
-}
-.ecard__tag {
-  margin-left: auto;
 }
 </style>

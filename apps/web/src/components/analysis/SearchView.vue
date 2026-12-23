@@ -274,21 +274,22 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
 
 <template lang="pug">
   div(ref="root")
-    SearchFilterBar(:form="f" :options="filterOptions" :date-invalid="!!dateProblem" :can-clear="!!active" @clear="clear" @from-state="fromState = $event" @to-state="toState = $event" :note="canTag && !f.deployment ? '選一個布設後，可校正相機時間' : undefined")
-      .modebar
-        SegmentedChoice(:model-value="mode" @update:model-value="changeMode" label="顯示方式" name="search-mode" :options="MODES")
-    p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
-    p.err(v-if="error" role="alert") {{ error }}
-    p.muted(v-if="placeNote" role="status") {{ placeNote }}
-    .summary
-      p.count(role="status")
-        template(v-if="loading && !shown") 搜尋中…
-        template(v-else)
-          | {{ scopeText }} · {{ active ? "符合條件" : "共" }} {{ total }} {{ mode === "events" ? "個事件" : "個檔案" }}
-          span(v-if="total > shown") （已顯示 {{ shown }}）
-          span.muted(v-if="active") · 已套用 {{ active }} 項條件
-      //- time correction works on exactly one deployment: its files page, where the affected batches are listed first
-      button.link(v-if="f.deployment && canTag" type="button" :title="tableCompatible ? '一次處理一個布設，會先列出影響的批次' : '那一頁只依布設、批次和時間狀態篩選，其他搜尋條件不套用'" @click="emit('open-files', f.deployment, f.batch, f.status || 'ALL')") 校正時間與檢查檔案
+    .search__head
+      SearchFilterBar(:form="f" :options="filterOptions" :date-invalid="!!dateProblem" :can-clear="!!active" @clear="clear" @from-state="fromState = $event" @to-state="toState = $event" :note="canTag && !f.deployment ? '選一個布設後，可校正相機時間' : undefined")
+        .modebar
+          SegmentedChoice(:model-value="mode" @update:model-value="changeMode" label="顯示方式" name="search-mode" :options="MODES")
+      p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
+      p.err(v-if="error" role="alert") {{ error }}
+      p.muted(v-if="placeNote" role="status") {{ placeNote }}
+      .summary
+        p.count(role="status")
+          template(v-if="loading && !shown") 搜尋中…
+          template(v-else)
+            | {{ scopeText }} · {{ active ? "符合條件" : "共" }} {{ total }} {{ mode === "events" ? "個事件" : "個檔案" }}
+            span(v-if="total > shown") （已顯示 {{ shown }}）
+            span.muted(v-if="active") · 已套用 {{ active }} 項條件
+        //- time correction works on exactly one deployment: its files page, where the affected batches are listed first
+        button.link(v-if="f.deployment && canTag" type="button" :title="tableCompatible ? '一次處理一個布設，會先列出影響的批次' : '那一頁只依布設、批次和時間狀態篩選，其他搜尋條件不套用'" @click="emit('open-files', f.deployment, f.batch, f.status || 'ALL')") 校正時間與檢查檔案
     ul.search__grid(v-if="mode === 'files' && items.length")
       li(v-for="i in items" :key="i.id" :data-file="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}${i.rating ? `，${i.rating} 顆星` : ''}`" @click="emit('play', i)")
@@ -310,7 +311,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
             span.chip.none(v-if="!i.observations.length") 未標記
     ul.search__grid(v-else-if="mode === 'events' && cards.length" aria-label="事件")
       li.ev(v-for="c in cards" :key="c.id" :data-card="c.id")
-        EventCard(:card="c" :can-tag="!!canTag" @preview="openPreview" @tag="tagEvent")
+        EventCard(:card="c" @preview="openPreview")
     p.empty.muted(v-else-if="!loading && !error")
       | {{ mode === "events" ? "沒有符合的事件。" : "沒有符合的檔案。" }}
       button.link(v-if="active" @click="clear") 清除篩選
@@ -347,7 +348,19 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 12px;
-  margin: 0 0 10px;
+}
+/* the bar and the result count stay in reach while the results scroll under them */
+.search__head {
+  position: sticky;
+  top: calc(var(--head-h, 0px) - 1px); /* 1px under the header: no sliver of content between them */
+  z-index: var(--z-sticky);
+  background: var(--bg);
+  padding: 6px 0 10px;
+}
+/* a card brought back into view lands below the pinned bar */
+.search__grid :deep(.ecard__thumb),
+.search__grid .thumb {
+  scroll-margin-top: 90px;
 }
 .count {
   margin: 0;
