@@ -1181,17 +1181,15 @@ async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?:
 
 /** Resolves when no deployment load is running (the deployment watcher has started its load by the time this is called). */
 function loadSettled(): Promise<void> {
+  // already idle: answer at once (an immediate watcher would call stop() before it is assigned)
+  if (loadingCount.value === 0) return Promise.resolve();
   return new Promise((resolve) => {
-    const stop = watch(
-      loadingCount,
-      (n) => {
-        if (n === 0) {
-          stop();
-          resolve();
-        }
-      },
-      { immediate: true },
-    );
+    const stop = watch(loadingCount, (n) => {
+      if (n === 0) {
+        stop();
+        resolve();
+      }
+    });
   });
 }
 
