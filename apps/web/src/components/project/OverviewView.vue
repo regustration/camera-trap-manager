@@ -6,8 +6,8 @@ import { sortProjects } from "@/lib/project/overview";
 import ProjectCard from "./ProjectCard.vue";
 
 defineProps<{ activeProjectId: string }>();
-/** Open a project, on its dashboard (default) or straight into tagging. */
-const emit = defineEmits<{ open: [projectId: string, page: "dashboard" | "events"]; create: []; settings: [projectId: string] }>();
+/** open: the project's dashboard. tag / settings: a dialog over this page. */
+const emit = defineEmits<{ open: [projectId: string]; tag: [projectId: string]; create: []; settings: [projectId: string] }>();
 
 const data = ref<DashboardOverview | null>(null);
 const error = ref<string | null>(null);
@@ -37,8 +37,8 @@ const projects = computed(() => sortProjects(data.value?.projects ?? []));
           :key="p.id"
           :project="p"
           :current="p.id === activeProjectId"
-          @open="emit('open', p.id, 'dashboard')"
-          @tag="emit('open', p.id, 'events')"
+          @open="emit('open', p.id)"
+          @tag="emit('tag', p.id)"
           @settings="emit('settings', p.id)"
         )
 </template>

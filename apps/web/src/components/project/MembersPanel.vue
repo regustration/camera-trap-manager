@@ -68,7 +68,7 @@ watch(() => props.projectId, () => act(async () => {}));
 
 <template lang="pug">
   section.panel(aria-label="成員管理")
-    p.muted.intro 以下角色只適用於「{{ projectName }}」這個專案。系統管理員（可管理所有使用者）是另一回事，在「使用者」頁設定。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
+    p.muted.intro 以下角色只適用於「{{ projectName }}」這個專案。系統管理員（可管理所有使用者）是另一回事，在系統設定的「使用者」設定。對方已有帳號就直接輸入 Email；還沒有的話勾選「幫他建立」並設定初始密碼。
     dl.members-panel__roles(aria-label="各角色可以做的事")
       div(v-for="r in ROLES" :key="r")
         dt {{ ROLE_LABEL[r] }}

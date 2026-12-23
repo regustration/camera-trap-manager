@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import { NButton, NTooltip } from "naive-ui";
 import type { OverviewProject } from "@/api";
 import { alertsOf, byUrgency, dueText, fmtDay, levelOf, stationName } from "@/lib/project/overview";
-import { ROLE_LABEL, canEditRole, isAdminRole } from "@/lib/format";
+import { ROLE_LABEL, canEditRole } from "@/lib/format";
 
 const props = defineProps<{ project: OverviewProject; current: boolean }>();
 const emit = defineEmits<{ open: []; tag: []; settings: [] }>();
@@ -25,7 +25,7 @@ const canTag = computed(() => canEditRole(props.project.role));
         class="text-fg hover:text-(--ui-primary) transition-colors duration-200"
         @click="emit('open')"
       ) {{ project.name }}
-      NButton(v-if="isAdminRole(project.role)" size="small" quaternary title="專案設定" aria-label="專案設定" @click="emit('settings')")
+      NButton(size="small" quaternary title="專案設定" aria-label="專案設定" @click="emit('settings')")
         svg(viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
           path(d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12")
           circle(cx="16" cy="6" r="2")

@@ -6,9 +6,7 @@ const base: RouteState = { page: "overview", projectId: "", deploymentId: "", ba
 describe("routes", () => {
   it("builds the address of each kind of page", () => {
     expect(buildPath(base)).toBe("/");
-    expect(buildPath({ ...base, page: "account" })).toBe("/account");
-    expect(buildPath({ ...base, page: "manage", projectId: "p1" })).toBe("/manage");
-    expect(buildPath({ ...base, page: "species", projectId: "p1", deploymentId: "d1" })).toBe("/p/p1/species");
+    expect(buildPath({ ...base, page: "stats", projectId: "p1", deploymentId: "d1" })).toBe("/p/p1/stats");
     expect(buildPath({ ...base, page: "files", projectId: "p1", deploymentId: "d1" })).toBe("/p/p1/d/d1/files");
     // a deployment page without a deployment falls back to the project
     expect(buildPath({ ...base, page: "events", projectId: "p1" })).toBe("/p/p1/events");
@@ -39,6 +37,9 @@ describe("routes", () => {
 
   it("sends an unknown address to the home page", () => {
     expect(parsePath("/nope")).toMatchObject({ page: "overview", projectId: "" });
+    // the old settings pages are dialogs now
+    expect(parsePath("/settings")).toMatchObject({ page: "overview" });
+    expect(parsePath("/p/p1/species")).toMatchObject({ page: "overview", projectId: "" });
     expect(parsePath("/p/p1/d/d1/bogus")).toMatchObject({ page: "overview", projectId: "", deploymentId: "" });
   });
 });

@@ -18,15 +18,7 @@ export type PageKey =
   | "search"
   | "stats"
   | "map"
-  | "report"
-  | "species"
-  | "export"
-  | "manage"
-  | "members"
-  | "projects"
-  | "users"
-  | "account"
-  | "settings";
+  | "report";
 
 type ProjectRow = MeResponse["projects"][number];
 
@@ -57,7 +49,8 @@ const emit = defineEmits<{
   toggle: [];
   close: [];
   logout: [];
-  "exit-settings": [];
+  /** 系統設定 dialog; "projects" opens it on the project list. */
+  "system-settings": [tab?: "projects"];
 }>();
 
 // Monochrome line icons (Lucide-style paths). They inherit currentColor, so the
@@ -120,38 +113,6 @@ const groups = computed<Array<{ label: string; items: Item[] }>>(() => [
   },
 ]);
 
-/** Pages that live under 設定: the one sidebar item stays lit while any of them is open. */
-const SETTINGS_PAGES: PageKey[] = ["settings", "account", "species", "manage", "members", "export", "projects", "users"];
-const inSettings = computed(() => SETTINGS_PAGES.includes(props.page));
-
-// While a settings page is open the whole sidebar turns into the settings menu.
-interface SettingsTab {
-  key: PageKey;
-  label: string;
-  show: boolean;
-}
-const settingsGroups = computed<Array<{ label: string; hint?: string; tabs: SettingsTab[] }>>(() => [
-  {
-    label: "專案設定",
-    hint: props.activeProject?.name,
-    tabs: [
-      { key: "species", label: "物種清單", show: !!props.activeProject },
-      { key: "manage", label: "相機與布設", show: props.me.projects.length > 0 },
-      { key: "members", label: "成員", show: props.isAdmin },
-      { key: "export", label: "匯出", show: !!props.activeProject },
-    ],
-  },
-  {
-    label: "全域設定",
-    tabs: [
-      { key: "settings", label: "外觀", show: true },
-      { key: "account", label: "帳號", show: true },
-      { key: "projects", label: "專案管理", show: true },
-      { key: "users", label: "使用者", show: props.me.user.isSuperuser },
-    ],
-  },
-]);
-
 function pick(item: { key: PageKey }) {
   emit("go", item.key);
   emit("close");
@@ -200,116 +161,97 @@ onBeforeUnmount(() => {
         path(v-for="d in ICONS.camera" :key="d" :d="d")
       span.app-name(v-if="!collapsed") 自動相機
       button.toggle(
-        v-if="!inSettings"
         type="button"
         :title="collapsed ? '展開側邊欄' : '收合側邊欄'"
         :aria-label="collapsed ? '展開側邊欄' : '收合側邊欄'"
         @click="emit('toggle')"
       ) {{ collapsed ? "»" : "«" }}
-    nav.nav.settings(v-if="inSettings" aria-label="設定")
-      button.item(type="button" @click="emit('exit-settings'); emit('close')")
-        span.back(aria-hidden="true") ‹
-        span.lbl 返回
-      template(v-for="g in settingsGroups" :key="g.label")
-        section.group(v-if="g.tabs.some((t) => t.show)" :aria-label="g.label")
-          h2 {{ g.label }}{{ g.hint ? `：${g.hint}` : "" }}
-          template(v-for="t in g.tabs" :key="t.key")
-            button.item(
-              v-if="t.show"
-              type="button"
-              :class="{ on: page === t.key }"
-              :aria-current="page === t.key ? 'page' : undefined"
-              @click="pick(t)"
-            )
-              span.lbl {{ t.label }}
-    template(v-else)
-      .switcher(ref="switcherEl")
-        button.sw-btn(
-          ref="switcherBtn"
-          type="button"
-          aria-haspopup="listbox"
-          :aria-expanded="menuOpen"
-          :title="activeProject ? `目前專案：${activeProject.name}（點一下切換）` : '尚無專案'"
-          @click="menuOpen = !menuOpen"
-        )
-          span.avatar(aria-hidden="true") {{ initial }}
-          span.sw-text(v-if="!collapsed")
-            span.sw-label 目前專案
-            span.sw-name {{ activeProject?.name ?? "尚無專案" }}
-          span.chev(v-if="!collapsed" aria-hidden="true") ▾
-        ul.menu(v-if="menuOpen" ref="projectMenu" role="listbox" aria-label="切換專案")
-          li(v-for="p in me.projects" :key="p.id" role="none")
-            button(
-              type="button"
-              role="option"
-              :aria-selected="p.id === activeProject?.id"
-              :class="{ on: p.id === activeProject?.id }"
-              @click="choose(p.id)"
-            )
-              span.mark(aria-hidden="true") {{ p.id === activeProject?.id ? "✓" : "" }}
-              span.p-name {{ p.name }}
-              span.p-role {{ ROLE_LABEL[p.role] }}
-          li.none.muted(v-if="!me.projects.length") 你還不屬於任何專案
-          li.sep(role="separator")
-          li(role="none")
-            button(
-              type="button"
-              @click=`
-                  menuOpen = false;
-                  emit('go', 'projects');
-                  emit('close');
-                `
-            )
-              span.mark(aria-hidden="true")
-              |  管理所有專案…
-      button.start-tag(
-        v-if="activeProject"
+    .switcher(ref="switcherEl")
+      button.sw-btn(
+        ref="switcherBtn"
         type="button"
-        :disabled="!hasDeployment"
-        :title="collapsed ? '開始標記' : !hasDeployment ? '這個專案還沒有布設' : ''"
-        :aria-label="badges.events ? `開始標記（${badges.events} 件待標記）` : '開始標記'"
-        @click="emit('start-tagging'); emit('close')"
+        aria-haspopup="listbox"
+        :aria-expanded="menuOpen"
+        :title="activeProject ? `目前專案：${activeProject.name}（點一下切換）` : '尚無專案'"
+        @click="menuOpen = !menuOpen"
+      )
+        span.avatar(aria-hidden="true") {{ initial }}
+        span.sw-text(v-if="!collapsed")
+          span.sw-label 目前專案
+          span.sw-name {{ activeProject?.name ?? "尚無專案" }}
+        span.chev(v-if="!collapsed" aria-hidden="true") ▾
+      ul.menu(v-if="menuOpen" ref="projectMenu" role="listbox" aria-label="切換專案")
+        li(v-for="p in me.projects" :key="p.id" role="none")
+          button(
+            type="button"
+            role="option"
+            :aria-selected="p.id === activeProject?.id"
+            :class="{ on: p.id === activeProject?.id }"
+            @click="choose(p.id)"
+          )
+            span.mark(aria-hidden="true") {{ p.id === activeProject?.id ? "✓" : "" }}
+            span.p-name {{ p.name }}
+            span.p-role {{ ROLE_LABEL[p.role] }}
+        li.none.muted(v-if="!me.projects.length") 你還不屬於任何專案
+        li.sep(role="separator")
+        li(role="none")
+          button(
+            type="button"
+            @click=`
+                menuOpen = false;
+                emit('system-settings', 'projects');
+                emit('close');
+              `
+          )
+            span.mark(aria-hidden="true")
+            |  管理所有專案…
+    button.start-tag(
+      v-if="activeProject"
+      type="button"
+      :disabled="!hasDeployment"
+      :title="collapsed ? '開始標記' : !hasDeployment ? '這個專案還沒有布設' : ''"
+      :aria-label="badges.events ? `開始標記（${badges.events} 件待標記）` : '開始標記'"
+      @click="emit('start-tagging'); emit('close')"
+    )
+      svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+        path(v-for="d in ICONS.tag" :key="d" :d="d")
+      span.lbl(v-if="!collapsed") 開始標記
+      span.count(v-if="badges.events && !collapsed") {{ badges.events }}
+    nav.nav
+      template(v-for="g in groups" :key="g.label")
+        section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
+          h2(v-if="!collapsed") {{ g.label }}
+          hr(v-else)
+          template(v-for="it in g.items" :key="it.key")
+            button.item(
+              v-if="it.show"
+              type="button"
+              :class="{ on: page === it.key }"
+              :aria-current="page === it.key ? 'page' : undefined"
+              :disabled="!!it.needsDeployment && !hasDeployment"
+              :title="collapsed ? it.label : !hasDeployment && it.needsDeployment ? '這個專案還沒有布設' : ''"
+              @click="pick(it)"
+            )
+              svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+                path(v-for="d in ICONS[it.icon]" :key="d" :d="d")
+              span.lbl(v-if="!collapsed") {{ it.label }}
+              span.count(v-if="badges[it.key]" :class="{ dot: collapsed }") {{ collapsed ? "" : badges[it.key] }}
+    .foot
+      button.item(
+        type="button"
+        aria-haspopup="dialog"
+        :title="collapsed ? '系統設定' : me.user.email"
+        @click="emit('system-settings'); emit('close')"
       )
         svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-          path(v-for="d in ICONS.tag" :key="d" :d="d")
-        span.lbl(v-if="!collapsed") 開始標記
-        span.count(v-if="badges.events && !collapsed") {{ badges.events }}
-      nav.nav
-        template(v-for="g in groups" :key="g.label")
-          section.group(v-if="g.items.some((i) => i.show)" :aria-label="g.label")
-            h2(v-if="!collapsed") {{ g.label }}
-            hr(v-else)
-            template(v-for="it in g.items" :key="it.key")
-              button.item(
-                v-if="it.show"
-                type="button"
-                :class="{ on: page === it.key }"
-                :aria-current="page === it.key ? 'page' : undefined"
-                :disabled="!!it.needsDeployment && !hasDeployment"
-                :title="collapsed ? it.label : !hasDeployment && it.needsDeployment ? '這個專案還沒有布設' : ''"
-                @click="pick(it)"
-              )
-                svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-                  path(v-for="d in ICONS[it.icon]" :key="d" :d="d")
-                span.lbl(v-if="!collapsed") {{ it.label }}
-                span.count(v-if="badges[it.key]" :class="{ dot: collapsed }") {{ collapsed ? "" : badges[it.key] }}
-      .foot
-        button.item(
-          type="button"
-          :class="{ on: inSettings }"
-          :aria-current="inSettings ? 'page' : undefined"
-          :title="collapsed ? '設定' : me.user.email"
-          @click="pick({ key: 'settings' })"
-        )
-          svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-            path(v-for="d in ICONS.settings" :key="d" :d="d")
-          span.lbl.who(v-if="!collapsed")
-            | 設定
-            span.role {{ me.user.name ?? me.user.email }}{{ activeProject ? ` · ${ROLE_LABEL[activeProject.role]}` : "" }}
-        button.item(type="button" :title="collapsed ? '登出' : ''" @click="emit('logout')")
-          svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-            path(v-for="d in ICONS.logout" :key="d" :d="d")
-          span.lbl(v-if="!collapsed") 登出
+          path(v-for="d in ICONS.settings" :key="d" :d="d")
+        span.lbl.who(v-if="!collapsed")
+          | 系統設定
+          span.role {{ me.user.name ?? me.user.email }}{{ activeProject ? ` · ${ROLE_LABEL[activeProject.role]}` : "" }}
+      button.item(type="button" :title="collapsed ? '登出' : ''" @click="emit('logout')")
+        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+          path(v-for="d in ICONS.logout" :key="d" :d="d")
+        span.lbl(v-if="!collapsed") 登出
 </template>
 
 <style scoped>
@@ -532,14 +474,6 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.06em;
-}
-.back {
-  flex: none;
-  width: 18px;
-  text-align: center;
-  font-size: 1.2rem;
-  line-height: 1;
-  color: var(--muted);
 }
 .group hr {
   width: 60%;

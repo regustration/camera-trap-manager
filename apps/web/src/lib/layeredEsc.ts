@@ -14,11 +14,14 @@ export function overlayLayerOpen(): boolean {
   });
 }
 
-/** 掛載期間，Esc 在沒有上層開著時呼叫 onClose。回傳值沒有用處；請搭配 NModal 的 `:close-on-esc="false"`。 */
-export function useLayeredEsc(onClose: () => void) {
+/**
+ * 掛載期間，Esc 在沒有上層開著時呼叫 onClose。回傳值沒有用處；請搭配 NModal 的 `:close-on-esc="false"`。
+ * covered：另外的「上面還疊著東西」判斷（例如設定對話框上又開了一個對話框）。
+ */
+export function useLayeredEsc(onClose: () => void, covered: () => boolean = () => false) {
   let layerWasOpen = false;
   const before = (e: KeyboardEvent) => {
-    if (e.key === "Escape") layerWasOpen = overlayLayerOpen();
+    if (e.key === "Escape") layerWasOpen = overlayLayerOpen() || covered();
   };
   const after = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;

@@ -12,7 +12,11 @@ import type { PageKey } from "@/components/layout/Sidebar.vue";
 
 const props = defineProps<{ projectId: string; projectName: string; canUpload: boolean }>();
 /** Go to a page, optionally on a particular deployment, batch ("" = all of the deployment's batches) and files filter. */
-const emit = defineEmits<{ go: [page: PageKey, deploymentId?: string, batchId?: string, filter?: string] }>();
+const emit = defineEmits<{
+  go: [page: PageKey, deploymentId?: string, batchId?: string, filter?: string];
+  /** Open the project's 相機與布設 settings. */
+  "setup-cameras": [];
+}>();
 /** A reminder opens 回收管理 on its outing (the id is handed over in memory; the page takes it out once). */
 function openTrips(tripId?: string) {
   if (tripId) remember(TRIPS_OPEN, tripId);
@@ -182,7 +186,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
         p.muted(v-if="!data.mediaCount")
           | 這個專案還沒有資料。 
           button.link(v-if="canUpload && data.deploymentCount" @click="emit('go', 'upload')") 匯入第一批檔案
-          button.link(v-else-if="!data.deploymentCount" @click="emit('go', 'manage')") 先建立相機與布設
+          button.link(v-else-if="!data.deploymentCount" @click="emit('setup-cameras')") 先建立相機與布設
       //- ============================================ numbers
       section.tiles(aria-label="概況")
         .tile

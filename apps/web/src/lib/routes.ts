@@ -1,13 +1,13 @@
 // The address of each page. App.vue keeps the page state; these two functions turn it into a URL and back.
 //
-//   /                                  所有專案            /account   /settings   /projects   /users   /manage
-//   /p/:projectId/:page                dashboard inbox trips batches media stats map report species export members
+//   /                                  所有專案（專案設定與系統設定是對話框，沒有自己的網址）
+//   /p/:projectId/:page                dashboard inbox trips batches media stats map report
 //                                      (media is the one media page; /search is the old address of the same page)
 //   /p/:projectId/d/:deploymentId/:page   files events upload  (?batch=<id>|all  &event=<id>  &filter=SUSPECT…)
 import type { PageKey } from "@/components/layout/Sidebar.vue";
 
-const GLOBAL_PAGES: PageKey[] = ["overview", "account", "settings", "projects", "users", "manage"];
-const PROJECT_PAGES: PageKey[] = ["dashboard", "inbox", "trips", "batches", "search", "stats", "map", "report", "species", "export", "members"];
+const GLOBAL_PAGES: PageKey[] = ["overview"];
+const PROJECT_PAGES: PageKey[] = ["dashboard", "inbox", "trips", "batches", "search", "stats", "map", "report"];
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 const ALL_PAGES: PageKey[] = [...GLOBAL_PAGES, ...PROJECT_PAGES, ...DEPLOYMENT_PAGES];
 
@@ -25,7 +25,7 @@ const enc = encodeURIComponent;
 
 /** The URL for a state. Pages that need a project fall back to the home page while there is none. */
 export function buildPath(s: RouteState): string {
-  if (GLOBAL_PAGES.includes(s.page)) return s.page === "overview" ? "/" : `/${s.page}`;
+  if (GLOBAL_PAGES.includes(s.page)) return "/";
   if (!s.projectId) return "/";
   const base = `/p/${enc(s.projectId)}`;
   if (PROJECT_PAGES.includes(s.page) || !s.deploymentId) return `${base}/${s.page === "search" ? "media" : s.page}`;

@@ -24,10 +24,7 @@ const CorrectionPanel = defineAsyncComponent(() => import("@/components/tagging/
 const NameMismatchPanel = defineAsyncComponent(() => import("@/components/tagging/NameMismatchPanel.vue"));
 const OverlayValuesPanel = defineAsyncComponent(() => import("@/components/tagging/OverlayValuesPanel.vue"));
 import EventsView from "@/components/tagging/EventsView.vue";
-import ExportPanel from "@/components/analysis/ExportPanel.vue";
-const EventSheetPanel = defineAsyncComponent(() => import("@/components/analysis/EventSheetPanel.vue"));
 const InboxPanel = defineAsyncComponent(() => import("@/components/upload/InboxPanel.vue"));
-const ManagePanel = defineAsyncComponent(() => import("@/components/manage/ManagePanel.vue"));
 import MediaTable from "@/components/tagging/MediaTable.vue";
 const SegmentedChoice = defineAsyncComponent(() => import("@/components/shared/SegmentedChoice.vue"));
 const MapView = defineAsyncComponent(() => import("@/components/manage/MapView.vue"));
@@ -40,7 +37,10 @@ const TaggingBar = defineAsyncComponent(() => import("@/components/tagging/Taggi
 const StatsView = defineAsyncComponent(() => import("@/components/analysis/StatsView.vue"));
 const ReportView = defineAsyncComponent(() => import("@/components/analysis/ReportView.vue"));
 import Sidebar, { type PageKey } from "@/components/layout/Sidebar.vue";
-const SpeciesPanel = defineAsyncComponent(() => import("@/components/species/SpeciesPanel.vue"));
+import type { CoordinateFix, ProjectSettingsTab } from "@/components/project/ProjectSettingsDialog.vue";
+import type { SystemSettingsTab } from "@/components/layout/SystemSettingsDialog.vue";
+const ProjectSettingsDialog = defineAsyncComponent(() => import("@/components/project/ProjectSettingsDialog.vue"));
+const SystemSettingsDialog = defineAsyncComponent(() => import("@/components/layout/SystemSettingsDialog.vue"));
 import TagPanel from "@/components/tagging/TagPanel.vue";
 const UploadPanel = defineAsyncComponent(() => import("@/components/upload/UploadPanel.vue"));
 import VideoDialog from "@/components/tagging/VideoDialog.vue";
@@ -64,19 +64,14 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 ];
 
 type View = "overview" | "dashboard" | "files" | "events" | "search" | "stats" | "map" | "report";
-type Panel = "members" | "species" | "export" | "manage" | "projects" | "upload" | "inbox" | "trips" | "batches" | "users" | "settings" | null;
+type Panel = "upload" | "inbox" | "trips" | "batches" | null;
 
 // Naive UI controls other than the provider load with the screen that uses them, to keep the entry small.
 const ConfirmDialog = defineAsyncComponent(() => import("@/components/shared/ConfirmDialog.vue"));
 const ToastHost = defineAsyncComponent(() => import("@/components/shared/ToastHost.vue")); // toasts queue until it has loaded
 const LoginView = defineAsyncComponent(() => import("@/components/layout/LoginView.vue"));
-const AccountPanel = defineAsyncComponent(() => import("@/components/layout/AccountPanel.vue"));
 const TripsPanel = defineAsyncComponent(() => import("@/components/trips/TripsPanel.vue"));
 type TripsTab = "plan" | "import" | "history";
-const MembersPanel = defineAsyncComponent(() => import("@/components/project/MembersPanel.vue"));
-const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
-const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
-const AppearancePanel = defineAsyncComponent(() => import("@/components/layout/AppearancePanel.vue"));
 
 const me = ref<MeResponse | null>(null);
 const booting = ref(true);
@@ -102,7 +97,12 @@ const error = ref<string | null>(null);
 const playing = ref<PlayableMedia | null>(null);
 const correcting = ref<MediaRow | null>(null);
 const tagging = ref<EventRow | null>(null);
-const showAccount = ref(false);
+// 專案設定 / 系統設定 are dialogs over the current page; the project one is always for the active project.
+const projectDialog = ref<ProjectSettingsTab | null>(null);
+const systemDialog = ref<SystemSettingsTab | null>(null);
+/** Something was changed in a settings dialog: closing it reloads the pages that keep their own copy. */
+let settingsChanged = false;
+const dataRound = ref(0);
 
 // The project is chosen explicitly (sidebar switcher); a project may have no deployment yet.
 const PROJECT_KEY = "ctm.projectId";
@@ -288,8 +288,8 @@ function clearData() {
   tagging.value = null;
   playing.value = null;
   panel.value = null;
-  showAccount.value = false;
-  focusProjectId.value = "";
+  projectDialog.value = systemDialog.value = null;
+  coordFix.value = null;
   activeProjectId.value = localStorage.getItem(PROJECT_KEY) ?? "";
   error.value = null;
 }
@@ -327,9 +327,9 @@ function switchProject(id: string) {
   loadedKey = null;
   activeProjectId.value = id;
   const next = deploymentFor(id);
-  if (panel.value === "members") membersProjectId.value = id;
-  else if (!["manage", "species", "export", "projects", "settings"].includes(panel.value ?? "")) panel.value = null;
-  showAccount.value = false;
+  panel.value = null;
+  projectDialog.value = null;
+  coordFix.value = null;
   if (next !== deploymentId.value) deploymentId.value = next; // the watcher loads it
   else void run(loadDeployment);
 }
@@ -481,7 +481,7 @@ watch(deploymentId, (id) => {
   tagNote.value = null;
   correcting.value = null;
   tagging.value = null;
-  if (panel.value !== "manage") panel.value = null; // managing keeps its panel open while the selection moves
+  if (!projectDialog.value) panel.value = null; // a selection made in 專案設定 leaves the page under it alone
   filter.value = "ALL";
   if (wantBatch !== null) {
     batchId.value = wantBatch; // kept by validBatchId while it belongs to the deployment
@@ -502,7 +502,7 @@ watch(
   },
 );
 watch(
-  () => [activeProject.value?.name, view.value, panel.value, showAccount.value] as const,
+  () => [activeProject.value?.name, view.value, panel.value] as const,
   () => {
     const name = activeProject.value?.name;
     document.title = name ? `${name} · ${pageTitle.value} · 自動相機影片管理` : "自動相機影片管理";
@@ -696,6 +696,7 @@ async function afterChange() {
 
 /** A camera or deployment was added/edited/deleted. `selectId` = switch to the new deployment. */
 async function afterManage(selectId?: string) {
+  settingsChanged = true;
   await run(async () => {
     await loadDeployments();
     if (selectId && selectId !== deploymentId.value) deploymentId.value = selectId; // the watcher loads it
@@ -704,18 +705,20 @@ async function afterManage(selectId?: string) {
   });
 }
 
-/** A project was created, renamed or deleted: refresh the project list, and remember a new one for the manage panel. */
-const focusProjectId = ref("");
+/** A project was created, renamed or deleted: refresh the project list; a new one becomes the active project. */
 async function afterProjects(selectId?: string) {
+  settingsChanged = true;
   await run(async () => {
     me.value = await api.me();
-    if (selectId) {
-      focusProjectId.value = selectId;
-      activeProjectId.value = selectId; // a project you just created is the one you want to work in
-    } else if (!me.value.projects.some((p) => p.id === focusProjectId.value)) focusProjectId.value = "";
+    if (selectId) activeProjectId.value = selectId; // a project you just created is the one you want to work in
     await loadDeployments();
     await loadDeployment();
   });
+}
+
+function afterSpecies() {
+  settingsChanged = true;
+  return afterTag();
 }
 
 /** After tagging: events and the species list (a new species may have been created). */
@@ -882,23 +885,13 @@ const PAGE_TITLE: Record<PageKey, string> = {
   stats: "統計",
   map: "地圖",
   report: "製作報告",
-  species: "物種清單",
-  export: "匯出",
-  manage: "相機與布設",
-  members: "成員",
-  projects: "專案管理",
-  users: "使用者管理",
-  account: "帳號",
-  settings: "外觀",
 };
-/** Everything under 設定: the settings tab strip shows above these pages. */
-const SETTINGS_PAGES: PageKey[] = ["settings", "account", "species", "manage", "members", "export", "projects", "users"];
 /** Pages whose own numbers cover the project (or their own filters), not the working batch the sidebar has picked. */
 const ANALYSIS_PAGES: PageKey[] = ["search", "stats", "map"];
 /** Pages that show one deployment's data: the header names the deployment next to the project. */
 const DEPLOYMENT_PAGES: PageKey[] = ["files", "events", "upload"];
 
-const page = computed<PageKey>(() => (showAccount.value ? "account" : (panel.value ?? view.value)));
+const page = computed<PageKey>(() => panel.value ?? view.value);
 // only the file list and event pages read the per-deployment media / events
 /** Where the media page opens when another page sent the reader there (the deployment's files page, 以事件顯示). */
 const mediaScope = ref<{ deployment: string; batch: string; mode: "files" | "events"; status?: string } | null>(null);
@@ -926,45 +919,60 @@ watch(needsData, (on) => {
     loadedKey = null;
   }
 });
-const inSettings = computed(() => SETTINGS_PAGES.includes(page.value));
 const pageTitle = computed(() => PAGE_TITLE[page.value]);
-const focusPanel = computed(() => panel.value !== null || showAccount.value);
+const focusPanel = computed(() => panel.value !== null);
 /** The page the person came from, so 退出 goes back there. */
 let tagReturn: PageKey = "dashboard";
 watch(page, (now, before) => {
-  if (now === "events" && before !== "events" && before !== "overview" && !SETTINGS_PAGES.includes(before)) tagReturn = before;
+  if (now === "events" && before !== "events" && before !== "overview") tagReturn = before;
 });
 // A focused workspace exists only for a batch that is known: an address that names none (or a stale one) never lands in a
 // page without the bar, it is resolved to a batch or sent back to a page that can be left (see resolveTaggingTarget).
-const focusMode = computed(() => page.value === "events" && !!current.value && !!currentBatch.value && !inSettings.value);
+const focusMode = computed(() => page.value === "events" && !!current.value && !!currentBatch.value);
 watch(focusMode, (on) => {
   if (!on && document.fullscreenElement) void document.exitFullscreen();
 });
 
-// 設定 replaces the sidebar; "返回" goes back to the page that was open before it.
-let pageBeforeSettings: PageKey = "overview";
-watch(page, (now, before) => {
-  if (SETTINGS_PAGES.includes(now) && !SETTINGS_PAGES.includes(before)) pageBeforeSettings = before;
-});
-function exitSettings() {
-  go(pageBeforeSettings);
-}
-
 function go(key: PageKey) {
-  showAccount.value = key === "account";
-  if (key === "account") {
-    panel.value = null;
-    return;
-  }
   if (VIEWS.includes(key)) {
     view.value = key as View;
     panel.value = null;
     if (key !== "files") correcting.value = null;
     return;
   }
-  if (key === "members") membersProjectId.value = activeProjectId.value;
   panel.value = key as Exclude<Panel, null>;
   correcting.value = null;
+}
+
+// ---- 專案設定 / 系統設定 dialogs
+/** Open a project's settings; it becomes the active project, the page underneath stays where possible. */
+async function openProjectSettings(id: string, tab?: ProjectSettingsTab) {
+  if (id !== activeProjectId.value) {
+    if (!(await confirmLeave())) return;
+    switchProject(id);
+  }
+  const project = me.value?.projects.find((p) => p.id === id);
+  if (!project) return;
+  systemDialog.value = null;
+  projectDialog.value = tab ?? (isAdminRole(project.role) ? "general" : "species");
+}
+function closeSettings() {
+  projectDialog.value = systemDialog.value = null;
+  coordFix.value = null;
+  if (!settingsChanged) return;
+  settingsChanged = false;
+  dataRound.value++;
+}
+function onProjectTab(tab: ProjectSettingsTab) {
+  if (tab !== "manage") coordFix.value = null;
+  projectDialog.value = tab;
+}
+function onProjectDeleted() {
+  projectDialog.value = null;
+  void afterProjects().then(() => {
+    closeSettings();
+    go("overview");
+  });
 }
 
 const reportEditor = ref<InstanceType<typeof ReportView> | null>(null);
@@ -1047,8 +1055,7 @@ function onDrawerKey(e: KeyboardEvent) {
 onMounted(() => document.addEventListener("keydown", onDrawerKey));
 onBeforeUnmount(() => document.removeEventListener("keydown", onDrawerKey));
 const autoRail = computed(() => page.value === "events");
-// The settings menu is always shown in full: no icon rail there.
-const sidebarCollapsed = computed(() => (narrow.value || inSettings.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
+const sidebarCollapsed = computed(() => (narrow.value ? false : (eventsOverride.value ?? (autoRail.value || userCollapsed.value))));
 function toggleSidebar() {
   if (autoRail.value) eventsOverride.value = !sidebarCollapsed.value;
   else {
@@ -1061,19 +1068,6 @@ const navBadges = computed(() => {
   const mine = batches.value.filter((b) => projectDeployments.value.some((d) => d.id === b.deploymentId));
   return { events: mine.reduce((n, b) => n + b.untaggedEventCount, 0), files: mine.reduce((n, b) => n + (b.suspectCount ?? 0), 0) };
 });
-
-const membersProjectId = ref("");
-const membersProject = computed(() => me.value?.projects.find((p) => p.id === membersProjectId.value) ?? null);
-function openMembers(id: string) {
-  if (panel.value === "members" && membersProjectId.value === id) {
-    panel.value = null;
-    return;
-  }
-  membersProjectId.value = id;
-  panel.value = "members";
-  correcting.value = null;
-  tagging.value = null;
-}
 
 // A correction applies to the whole deployment, so its preview needs every file even while one batch is on screen.
 const correctionMedia = ref<MediaRow[]>([]);
@@ -1167,14 +1161,18 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
   correcting.value = row;
 }
 
-/** A project card on the home page: open it on its dashboard, or straight into tagging when it has somewhere to tag. */
-async function openFromOverview(id: string, target: "dashboard" | "events") {
+/** A project card's 開始標記: the same batch picker as the sidebar's, over the home page. */
+async function tagFromOverview(id: string) {
   switchProject(id);
-  go("dashboard");
-  if (target !== "events") return;
   await nextTick();
   await loadSettled(); // the project's deployment must be loaded before the picker can name its batches
   await startTagging();
+}
+
+/** A project card's name: its dashboard. */
+function openFromOverview(id: string) {
+  switchProject(id);
+  go("dashboard");
 }
 
 /** From the project dashboard: a page, optionally on one deployment, batch and filter (a to-do keeps its scope). */
@@ -1212,17 +1210,17 @@ function loadSettled(): Promise<void> {
 /** Why the inbox link could not open its batch; shown on the inbox page, which stays open. */
 const reviewError = ref<string | null>(null);
 
-// Sent to 相機與布設 to fill in a missing coordinate: which deployment, and the page to come back to.
-const coordFix = ref<{ deploymentId: string; from: "map" | "export" } | null>(null);
-const FIX_BACK: Record<"map" | "export", string> = { map: "地圖", export: "匯出" };
+// Sent to 相機與布設 to fill in a missing coordinate: which deployment, and where to go back to.
+const coordFix = ref<CoordinateFix | null>(null);
 function startCoordinateFix(deploymentId: string, from: "map" | "export") {
   coordFix.value = { deploymentId, from };
-  go("manage");
+  projectDialog.value = "manage";
 }
 function endCoordinateFix() {
   const back = coordFix.value?.from;
   coordFix.value = null;
-  if (back) go(back);
+  if (back === "export") projectDialog.value = "export";
+  else closeSettings(); // the map is still underneath
 }
 
 /**
@@ -1358,6 +1356,7 @@ function showPendingEvent() {
 async function applyRoute(r: RouteState) {
   if (!me.value) return;
   pickerOpen.value = false;
+  closeSettings();
   const ticket = routeLoad.begin();
   routing.value = true;
   try {
@@ -1479,7 +1478,7 @@ function openDeployment(id: string) {
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="leaveReport(logout)"
-      @exit-settings="exitSettings"
+      @system-settings="tab => (systemDialog = tab ?? 'appearance')"
     )
     .content(:inert="narrow && drawerOpen")
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
@@ -1499,7 +1498,7 @@ function openDeployment(id: string) {
         @toggle-fullscreen="toggleFullscreen"
         @complete="actOnBatch('complete')"
       )
-      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :ref="bindPageHead" :class="{ 'settings-head': inSettings }")
+      header.page-head(v-if="!(page === 'report' && current) && !focusMode" :ref="bindPageHead")
         button.menu-btn(type="button" aria-label="開啟選單" :aria-expanded="drawerOpen" @click="openDrawer") ☰
         nav.crumbs(aria-label="目前位置")
           template(v-if="page !== 'overview'")
@@ -1525,66 +1524,6 @@ function openDeployment(id: string) {
         @select-batch="selectBatch"
       )
       main
-        AppearancePanel(v-if="panel === 'settings'")
-        AccountPanel(v-if="showAccount" :me="me")
-        UsersPanel(
-          v-if="panel === 'users' && me.user.isSuperuser"
-          :current-user-id="me.user.id"
-        )
-        ProjectsPanel(
-          v-if="panel === 'projects'"
-          :projects="me.projects"
-          @changed="afterProjects"
-          @members="openMembers"
-        )
-        //- Outside the deployment-dependent block too: a brand-new project has no deployment yet.
-        MembersPanel(
-          v-if="panel === 'members' && membersProject"
-          :key="membersProject.id"
-          :project-id="membersProject.id"
-          :project-name="membersProject.name"
-          :current-user-id="me.user.id"
-        )
-        //- Outside the deployment-dependent block: a project with no deployments yet must still reach it.
-        ManagePanel(
-          v-if="panel === 'manage'"
-          :projects="me.projects"
-          :initial-project-id="focusProjectId || activeProjectId"
-          :deployments="deployments"
-          :selected-deployment-id="deploymentId"
-          :start-tab="deployments.length ? 'deployments' : 'cameras'"
-          :fix-id="coordFix?.deploymentId"
-          :back-label="coordFix ? FIX_BACK[coordFix.from] : undefined"
-          @back="endCoordinateFix"
-          @changed="afterManage"
-        )
-        //- Project-level pages: need the project, not a deployment.
-        SpeciesPanel(
-          v-if="panel === 'species' && activeProject"
-          :project-id="activeProject.id"
-          :project-name="activeProject.name"
-          :species="species"
-          :can-edit="canEdit"
-          @changed="afterTag"
-        )
-        EventSheetPanel(
-          v-if="panel === 'export' && activeProject"
-          :key="'sheet-' + activeProject.id"
-          :project-id="activeProject.id"
-          :project-name="activeProject.name"
-          :deployments="projectDeployments"
-          :batches="batches"
-        )
-        ExportPanel(
-          v-if="panel === 'export' && activeProject"
-          :key="activeProject.id"
-          :project-id="activeProject.id"
-          :project-name="activeProject.name"
-          :deployments="projectDeployments"
-          :default-contributor="me.user.name ?? ''"
-          :can-edit="canEdit"
-          @fix-coordinates="startCoordinateFix($event, 'export')"
-        )
         InboxPanel(
           v-if="panel === 'inbox' && canInbox && activeProject"
           :key="activeProject.id"
@@ -1599,7 +1538,7 @@ function openDeployment(id: string) {
         )
         TripsPanel(
           v-if="(panel === 'trips' || panel === 'batches') && activeProject"
-          :key="activeProject.id"
+          :key="`${activeProject.id}:${dataRound}`"
           :project-id="activeProject.id"
           :project-name="activeProject.name"
           :can-manage="isAdmin"
@@ -1632,18 +1571,21 @@ function openDeployment(id: string) {
         template(v-if="!focusPanel")
           OverviewView(
             v-if="view === 'overview'"
+            :key="dataRound"
             :active-project-id="activeProjectId"
             @open="openFromOverview"
-            @create="go('projects')"
-            @settings="switchProject($event); go('projects')"
+            @tag="tagFromOverview"
+            @create="systemDialog = 'projects'"
+            @settings="openProjectSettings"
           )
           ProjectDashboard(
             v-else-if="view === 'dashboard' && activeProject"
-            :key="activeProject.id"
+            :key="`${activeProject.id}:${dataRound}`"
             :project-id="activeProject.id"
             :project-name="activeProject.name"
             :can-upload="canUpload"
             @go="goFromDashboard"
+            @setup-cameras="projectDialog = 'manage'"
           )
           template(v-else)
             p.muted(v-if="loading") 載入中…
@@ -1652,12 +1594,12 @@ function openDeployment(id: string) {
                 p 「{{ activeProject.name }}」還沒有布設。
                 p.muted
                   | 先到「相機與布設」新增相機，再建立布設，之後就能匯入影片。 
-                  button.link(@click="go('manage')") 開啟相機與布設
+                  button.link(@click="projectDialog = 'manage'") 開啟相機與布設
               template(v-else)
                 p 目前沒有專案。
                 p.muted
                   | 你還不屬於任何專案。可以自己建立一個，或請專案管理員把你加入。 
-                  button.link(@click="go('projects')") 建立專案
+                  button.link(@click="systemDialog = 'projects'") 建立專案
             template(v-else-if="current")
               //- on the events tab the batch card already shows files, timezone and progress: only warnings are left here
               section.summary(
@@ -1677,7 +1619,7 @@ function openDeployment(id: string) {
               SearchView(
                 v-if="view === 'search'"
                 ref="searchViewRef"
-                :key="current.projectId"
+                :key="`${current.projectId}:${dataRound}`"
                 :project-id="current.projectId"
                 :deployments="projectDeployments"
                 :batches="batches"
@@ -1690,7 +1632,7 @@ function openDeployment(id: string) {
               )
               StatsView(
                 v-else-if="view === 'stats'"
-                :key="current.projectId"
+                :key="`${current.projectId}:${dataRound}`"
                 :project-id="current.projectId"
                 :deployments="projectDeployments"
               )
@@ -1706,7 +1648,7 @@ function openDeployment(id: string) {
               )
               MapView(
                 v-else-if="view === 'map'"
-                :key="current.projectId"
+                :key="`${current.projectId}:${dataRound}`"
                 :project-id="current.projectId"
                 :can-edit="canEdit"
                 @fix-coordinates="startCoordinateFix($event, 'map')"
@@ -1851,6 +1793,34 @@ function openDeployment(id: string) {
       @retry="refreshPicker"
       @go-upload="go('upload')"
     )
+    ProjectSettingsDialog(
+      v-if="projectDialog && activeProject"
+      :key="activeProject.id"
+      :tab="projectDialog"
+      :me="me"
+      :project="activeProject"
+      :deployments="projectDeployments"
+      :batches="batches"
+      :species="species"
+      :selected-deployment-id="deploymentId"
+      :coord-fix="coordFix"
+      @update:tab="onProjectTab"
+      @close="closeSettings"
+      @species-changed="afterSpecies"
+      @managed="afterManage"
+      @project-changed="afterProjects()"
+      @project-deleted="onProjectDeleted"
+      @fix-coordinates="startCoordinateFix($event, 'export')"
+      @end-fix="endCoordinateFix"
+    )
+    SystemSettingsDialog(
+      v-if="systemDialog"
+      v-model:tab="systemDialog"
+      :me="me"
+      @close="closeSettings"
+      @projects-changed="afterProjects"
+      @project-settings="openProjectSettings"
+    )
     ConfirmDialog
     ToastHost
 </template>
@@ -1881,11 +1851,6 @@ function openDeployment(id: string) {
 }
 .content > main {
   max-width: 1440px;
-}
-/* Settings has its own left-hand menu (which names the project): its page header is just the page title, with the ☰ button on narrow screens. */
-.settings-head > .role,
-.settings-head .crumbs > :not(h1) {
-  display: none;
 }
 .page-head {
   position: sticky;
