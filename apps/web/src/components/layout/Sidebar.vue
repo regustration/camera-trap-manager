@@ -485,25 +485,29 @@ onBeforeUnmount(() => {
   margin: 2px 2px 6px;
   padding: 10px 12px;
   font-weight: 600;
-  color: var(--ui-accent-text, #fff);
-  background: var(--ui-accent);
-  border: 1px solid var(--ui-accent);
+  color: var(--tag-text);
+  background: var(--tag);
+  border: 1px solid var(--tag);
   border-radius: var(--ui-radius);
 }
 .start-tag:disabled {
   opacity: 0.5;
 }
 .start-tag .ico {
+  color: inherit; /* not the muted grey of the menu icons */
   width: 18px;
   height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
 }
+.start-tag .lbl {
+  flex: none; /* icon and text sit together in the middle */
+}
 .start-tag .count {
   padding: 0 7px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.18);
   font-size: 0.8rem;
 }
 

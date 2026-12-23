@@ -488,7 +488,7 @@ defineExpose({
   inset: 0;
   width: 100%;
   height: 100%;
-  color: #f5b301;
+  color: var(--star);
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.7)); /* keeps it readable on a bright thumbnail without an outline */
 }
 .stars-badge span {

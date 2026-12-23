@@ -71,6 +71,9 @@
     --accent-text: #ffffff;
     --accent-2: #a9680f;
     --accent-2-bg: #f9edd6;
+    --tag: #a9680f; /* every 開始標記 button */
+    --tag-text: #ffffff;
+    --star: #f5b301; /* rating stars, both themes */
     /* Semantic */
     --ok: #2a6e52;
     --ok-bg: #e2f0e8;
@@ -103,6 +106,8 @@
       --accent-text: #08130d;
       --accent-2: #e0a94f;
       --accent-2-bg: #33280f;
+      --tag: #e0a94f;
+      --tag-text: #1c1302;
       --ok: #6cc79a;
       --ok-bg: #1a2e24;
       --suspect: #e0a94f;
@@ -125,6 +130,8 @@
     --accent-text: #08130d;
     --accent-2: #e0a94f;
     --accent-2-bg: #33280f;
+      --tag: #e0a94f;
+      --tag-text: #1c1302;
     --ok: #6cc79a;
     --ok-bg: #1a2e24;
     --suspect: #e0a94f;
@@ -330,6 +337,11 @@
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-text);
+  }
+  .btn--tag {
+    background: var(--tag);
+    border-color: var(--tag);
+    color: var(--tag-text);
   }
   .btn--danger {
     color: var(--danger);

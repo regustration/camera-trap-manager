@@ -173,7 +173,9 @@ onBeforeUnmount(() => {
                   dd {{ observationsByMedia.get(r.id)?.length ? summarizeObservations(observationsByMedia.get(r.id) ?? []).map((c) => c.label).join("、") : "—" }}
                 div
                   dt 星等
-                  dd {{ r.rating ? "★".repeat(r.rating) : "—" }}
+                  dd
+                    StarRating(v-if="r.rating" :model-value="r.rating" readonly)
+                    template(v-else) —
                 div
                   dt 長度
                   dd {{ formatDuration(r.durationSec) }}

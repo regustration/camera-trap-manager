@@ -1,5 +1,9 @@
 import type { GlobalThemeOverrides } from "naive-ui";
 
+/** The amber of every 開始標記 button, for NButton (same values as --tag / --tag-text in style.css). */
+export const tagButtonColors = (dark: boolean) =>
+  dark ? { color: "#e0a94f", textColor: "#1c1302" } : { color: "#a9680f", textColor: "#ffffff" };
+
 // The approved P7 palette. Naive UI derives colours in JS, so pass actual
 // colours to its theme and expose the same values to custom controls in CSS.
 export function createUiTheme(dark: boolean) {

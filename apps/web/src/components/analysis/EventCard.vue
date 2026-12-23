@@ -2,7 +2,8 @@
 // One event as a card. The picture opens the preview; 標記 (when allowed) goes to the tagging work for this event.
 import { computed } from "vue";
 import { type EventCard, api } from "@/api";
-import { BACKUP_LABEL, fileCountLabel, starsLabel } from "@/lib/eventCards";
+import { BACKUP_LABEL, fileCountLabel } from "@/lib/eventCards";
+import StarIcon from "@/components/shared/StarIcon.vue";
 import { describeObservation, formatInstantRange } from "@/lib/format";
 
 const props = defineProps<{ card: EventCard; canTag: boolean }>();
@@ -12,7 +13,7 @@ const chips = computed(() =>
   props.card.observations.map((o) => describeObservation({ type: o.type, speciesName: o.speciesName, count: o.count, lifeStage: null, sex: null })),
 );
 const when = computed(() => formatInstantRange(props.card.startAt, props.card.endAt, props.card.timezone));
-const stars = computed(() => starsLabel(props.card.maxRating));
+const stars = computed(() => Math.min(3, props.card.maxRating ?? 0));
 const place = computed(() => `${props.card.cameraName}${props.card.locationName ? ` · ${props.card.locationName}` : ""}`);
 </script>
 
@@ -26,7 +27,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
     >
       <img v-if="card.previewMediaId && card.previewHasThumb" :src="api.thumbUrl(card.previewMediaId)" alt="" loading="lazy" />
       <span v-else class="ecard__ph">處理中…</span>
-      <span v-if="stars" class="ecard__stars" :aria-label="`最高 ${card.maxRating} 顆星`">{{ stars }}</span>
+      <span v-if="stars" class="ecard__stars" role="img" :aria-label="`最高 ${card.maxRating} 顆星`"><StarIcon v-for="n in stars" :key="n" /></span>
       <span class="ecard__count">{{ fileCountLabel(card) }}</span>
     </button>
     <div class="ecard__body">
@@ -92,8 +93,10 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
 }
 .ecard__stars {
   left: 6px;
-  color: #f5c542;
-  letter-spacing: 1px;
+  display: flex;
+  gap: 1px;
+  padding-block: 4px;
+  color: var(--star);
 }
 .ecard__count {
   right: 6px;

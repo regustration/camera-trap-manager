@@ -22,6 +22,8 @@
 | 圖文按鈕 | `NButton` 內以 `inline-flex`、`align-items: center` 將圖示與文字置中，間隔 6px。純圖示按鈕需有可讀名稱 | 「調整佈設」的 `icon-label` |
 | 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，40px 外框內留 3px，選中項高 32px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | [SegmentedChoice.vue](../apps/web/src/components/shared/SegmentedChoice.vue) |
 
+「開始標記」按鈕一律用琥珀色（`--tag`、`--tag-text`；`.btn--tag`，`NButton` 用 `tagButtonColors`）。星等一律用 [StarIcon.vue](../apps/web/src/components/shared/StarIcon.vue) 的圓角星與 `--star`，不使用文字 `★`。
+
 ### 對話框與選單
 
 沿用 `askConfirm` 與 `toast` 的呼叫方式，逐步替換內部呈現。確認、取消及焦點行為見下方既有規則。參照 [BatchPicker.vue](../apps/web/src/components/tagging/BatchPicker.vue) 的搜尋、分組和鍵盤選取。對話框內的日曆與選單要掛載在可互動的範圍，全螢幕時放在全螢幕元素內。輸入或選單開啟時暫停標記快捷鍵。Esc 一次關閉一層，焦點回到觸發控制項。

@@ -6,6 +6,8 @@ import { NButton, NEmpty, NInput, NModal, NProgress, NSwitch, NTag, type InputIn
 import type { ProjectBatch } from "@/api";
 import Glyph from "@/components/shared/Glyph.vue";
 import { batchTitle } from "@/lib/batches";
+import { isDark } from "@/lib/theme";
+import { tagButtonColors } from "@/lib/uiTheme";
 import { filterPickerBatches, flatRows, groupPickerBatches, pendingLine, pickerEmpty, stepIndex } from "@/lib/tagging/batchPicker";
 
 const props = defineProps<{
@@ -28,6 +30,9 @@ const rows = computed(() => filterPickerBatches(props.batches, query.value, pend
 const groups = computed(() => groupPickerBatches(rows.value));
 const flat = computed(() => flatRows(groups.value));
 const current = computed(() => flat.value[cursor.value]);
+/** Whether the footer button starts tagging (amber, like every 開始標記) or only looks at a finished batch. */
+const tagging = computed(() => !current.value || !(current.value.curation === "ARCHIVED" || !current.value.untaggedEventCount));
+const tagColors = computed(() => tagButtonColors(isDark.value));
 const empty = computed(() => pickerEmpty(props.batches, rows.value, query.value));
 const pendingTotal = computed(() => rows.value.reduce((n, b) => n + b.untaggedEventCount, 0));
 
@@ -136,8 +141,8 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
     <template #footer>
       <div class="pick__foot">
         <small>↑ ↓ 選擇 · Enter 開啟 · Esc 關閉</small>
-        <NButton type="primary" :disabled="!current" @click="pick(current)">
-          {{ current && (current.curation === "ARCHIVED" || !current.untaggedEventCount) ? "檢視批次" : "開始標記" }}
+        <NButton type="primary" v-bind="tagging ? tagColors : {}" :disabled="!current" @click="pick(current)">
+          {{ tagging ? "開始標記" : "檢視批次" }}
         </NButton>
       </div>
     </template>

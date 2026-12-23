@@ -11,7 +11,5 @@ export function fileCountLabel(c: Counts): string {
   return parts.join(" · ") || "0 個檔案";
 }
 
-/** "★★★" for the best rating, "" when nothing is rated. */
-export const starsLabel = (maxRating: number | null): string => (maxRating ? "★".repeat(Math.min(3, Math.max(1, maxRating))) : "");
 
 export const BACKUP_LABEL = { done: "已備份", pending: "備份中" } as const;
