@@ -11,7 +11,7 @@ import { dayModel, dayUnfinished } from "@/lib/dateModel";
 import type { DateFieldState } from "@/lib/dates";
 import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
-import { OBS_TYPE_LABEL, STATUS_LABEL, describeObservation, formatDuration, formatInstant } from "@/lib/format";
+import { OBS_TYPE_LABEL, STATUS_LABEL, formatDuration, formatInstant, summarizeObservations } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean; scope?: { deployment: string; batch: string; mode: Mode; status?: string } | null }>();
 const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
@@ -272,8 +272,8 @@ const scopeText = computed(() => {
   if (f.deployment) return "單一佈設全部批次";
   return "全專案";
 });
-const chips = (i: SearchItem) =>
-  i.observations.map((o) => describeObservation({ type: o.type, speciesName: o.speciesName, count: o.count, lifeStage: null, sex: null }));
+/** One chip per species, with the animals of all its records added up. */
+const chips = (i: SearchItem) => summarizeObservations(i.observations);
 </script>
 
 <template lang="pug">
@@ -337,9 +337,11 @@ const chips = (i: SearchItem) =>
         span.muted(v-if="active") · 已套用 {{ active }} 項條件
     ul.search__grid(v-if="mode === 'files' && items.length")
       li(v-for="i in items" :key="i.id" :data-file="i.id")
-        button.thumb(:aria-label="`播放 ${i.originalFilename}`" @click="emit('play', i)")
+        button.thumb(:aria-label="`播放 ${i.originalFilename}${i.rating ? `，${i.rating} 顆星` : ''}`" @click="emit('play', i)")
           img(v-if="i.hasThumb" :src="api.thumbUrl(i.id)" :alt="i.originalFilename" loading="lazy")
           span.ph(v-else) {{ i.status === "FAILED" ? "處理失敗" : "處理中…" }}
+          span.rate(v-if="i.rating")
+            StarRating(:model-value="i.rating" readonly)
           span.dur(v-if="i.durationSec") {{ formatDuration(i.durationSec) }}
           span.flag(v-if="i.timeStatus !== 'OK'" :class="i.timeStatus") {{ STATUS_LABEL[i.timeStatus] }}
         .meta
@@ -348,11 +350,9 @@ const chips = (i: SearchItem) =>
             | {{ i.cameraName }}
             template(v-if="i.locationName") · {{ i.locationName }}
           .muted.small.name {{ i.originalFilename }}
-          .rate(v-if="i.rating")
-            StarRating(:model-value="i.rating" readonly)
           .note.small(v-if="i.note" :title="i.note") {{ i.note }}
           .chips
-            span.chip(v-for="(c, n) in chips(i)" :key="n" :class="i.observations[n]?.type") {{ c }}
+            span.chip(v-for="c in chips(i)" :key="c.key" :class="c.type") {{ c.label }}
             span.chip.none(v-if="!i.observations.length") 未標記
     ul.search__grid(v-else-if="mode === 'events' && cards.length" aria-label="事件")
       li.ev(v-for="c in cards" :key="c.id" :data-card="c.id")
@@ -482,6 +482,25 @@ label select {
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
+}
+/* the rating mirrors the length label: same height and backing, in the opposite corner */
+.rate {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  height: calc(0.75rem * 1.3 + 2px);
+  padding: 0 6px;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 4px;
+
+  :deep(.stars) {
+    font-size: 0.75rem;
+  }
+  :deep(.stars > :not(.on)) {
+    color: rgb(255 255 255 / 0.35);
+  }
 }
 .flag {
   position: absolute;
