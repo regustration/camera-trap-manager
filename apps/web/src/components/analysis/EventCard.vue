@@ -4,7 +4,8 @@ import { computed } from "vue";
 import { type EventCard, api } from "@/api";
 import { BACKUP_LABEL, fileCountLabel } from "@/lib/eventCards";
 import StarIcon from "@/components/shared/StarIcon.vue";
-import { formatDuration, formatInstant, formatInstantRange, summarizeObservations } from "@/lib/format";
+import ThumbLength from "@/components/shared/ThumbLength.vue";
+import { formatInstant, formatInstantRange, summarizeObservations } from "@/lib/format";
 
 const props = defineProps<{ card: EventCard }>();
 const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement] }>();
@@ -12,9 +13,8 @@ const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement] }>()
 /** One chip per species, as on the file thumbnails. */
 const chips = computed(() => summarizeObservations(props.card.observations));
 const when = computed(() => formatInstantRange(props.card.startAt, props.card.endAt, props.card.timezone));
-// The card shows when the event began; how long it lasted sits on the picture, as on a file thumbnail.
+// The card shows when the event began; how much footage it holds sits on the picture, as in the tagging list.
 const startedAt = computed(() => formatInstant(props.card.startAt, props.card.timezone).replaceAll("-", "/"));
-const seconds = computed(() => Math.round((Date.parse(props.card.endAt) - Date.parse(props.card.startAt)) / 1000));
 const stars = computed(() => Math.min(3, props.card.maxRating ?? 0));
 const place = computed(() => `${props.card.cameraName}${props.card.locationName ? ` · ${props.card.locationName}` : ""}`);
 </script>
@@ -30,8 +30,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
       <img v-if="card.previewMediaId && card.previewHasThumb" :src="api.thumbUrl(card.previewMediaId)" alt="" loading="lazy" />
       <span v-else class="ecard__ph">處理中…</span>
       <span v-if="stars" class="ecard__stars" role="img" :aria-label="`最高 ${card.maxRating} 顆星`"><StarIcon v-for="n in stars" :key="n" /></span>
-      <span v-if="seconds > 0" class="ecard__dur">{{ formatDuration(seconds) }}</span>
-      <span v-if="card.fileCount > 1" class="ecard__count">{{ fileCountLabel(card) }}</span>
+      <ThumbLength :files="card.fileCount" :seconds="card.durationSec" :files-label="fileCountLabel(card)" />
     </button>
     <div class="ecard__body">
       <div class="ecard__chips">
@@ -81,44 +80,19 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   font-size: 0.9rem;
   color: var(--muted);
 }
-.ecard__stars,
-.ecard__count {
-  position: absolute;
-  top: 6px;
-  padding: 1px 7px;
-  font-size: 0.9rem;
-  line-height: 1.4;
-  font-weight: 600;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.68);
-  border-radius: 4px;
-}
+/* bottom-left, like the rating on a file thumbnail */
 .ecard__stars {
-  /* bottom-left, like the rating on a file thumbnail */
-  top: auto;
-  bottom: 6px;
+  position: absolute;
   left: 6px;
+  bottom: 6px;
   display: flex;
   align-items: center;
   gap: 2px;
   height: calc(0.9rem * 1.3 + 2px);
-  padding-block: 0;
+  padding-inline: 7px;
   font-size: 0.9rem;
   color: var(--star);
-}
-.ecard__count {
-  right: 6px;
-}
-/* bottom-right, level with the stars */
-.ecard__dur {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  padding: 1px 6px;
-  font-size: 0.9rem;
-  line-height: 1.3;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.68);
   border-radius: 4px;
 }
 .ecard__body {

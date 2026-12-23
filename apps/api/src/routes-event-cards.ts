@@ -76,7 +76,7 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
     const pageWhere = { eventId: { in: ids }, deletedAt: null };
     const hitWhere = { AND: [where, pageWhere] };
     const [counts, missingBackups, hitCounts, firsts] = await Promise.all([
-      prisma.media.groupBy({ by: ["eventId", "type"], where: pageWhere, _count: true, _max: { rating: true } }),
+      prisma.media.groupBy({ by: ["eventId", "type"], where: pageWhere, _count: true, _max: { rating: true }, _sum: { durationSec: true } }),
       prisma.media.groupBy({ by: ["eventId"], where: { ...pageWhere, backedUpAt: null }, _count: true }),
       prisma.media.groupBy({ by: ["eventId"], where: hitWhere, _count: true }),
       Promise.all(events.map(async (e) => {
@@ -100,6 +100,7 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
         const videos = rows.find((c) => c.type === "VIDEO")?._count ?? 0;
         const fileCount = rows.reduce((n, c) => n + c._count, 0);
         const stars = rows.map((c) => c._max.rating ?? 0);
+        const duration = rows.reduce((n, c) => n + (c._sum.durationSec ?? 0), 0);
         const real = e.observations.filter((o) => o.observationType !== "unclassified");
         const first = firstById.get(e.id);
         const preview = first?.thumb ?? e.media[0] ?? null;
@@ -117,6 +118,8 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
           fileCount,
           videoCount: videos,
           photoCount: fileCount - videos,
+          /** All its files' lengths added up (not the time from first to last); null when none has one. */
+          durationSec: duration || null,
           maxRating: stars.length ? Math.max(...stars) || null : null,
           tagged: real.length > 0,
           observations: real.map((o) => ({ type: o.observationType, speciesName: o.species?.commonName ?? null, count: o.count })),

@@ -68,6 +68,8 @@ export interface EventCard {
   fileCount: number;
   videoCount: number;
   photoCount: number;
+  /** Total length of the event's files in seconds; null when none has one. */
+  durationSec: number | null;
   /** Highest star of its files, null = none rated. */
   maxRating: number | null;
   tagged: boolean;

@@ -11,7 +11,7 @@ process.env.NODE_ENV = "test";
 const { prisma, up } = await connect();
 
 type Card = {
-  id: string; fileCount: number; videoCount: number; photoCount: number; maxRating: number | null; tagged: boolean; batchId: string | null;
+  id: string; fileCount: number; videoCount: number; photoCount: number; durationSec: number | null; maxRating: number | null; tagged: boolean; batchId: string | null;
   firstHitId: string | null; matchedCount: number; observations: { speciesName: string | null }[]; backup: string | null; archived: boolean;
 };
 
@@ -70,9 +70,9 @@ describe.skipIf(!up)("event cards", () => {
     expect(r.total).toBe(3);
     const big = r.items.find((i) => i.fileCount === 3)!;
     expect((await filesOf(big.id)).map((f) => f.originalFilename)).toEqual(["CAM001.MP4", "CAM002.MP4", "CAM005.MP4"]); // no 003 or 004
-    expect(big).toMatchObject({ videoCount: 3, photoCount: 0, maxRating: 3, tagged: false });
+    expect(big).toMatchObject({ videoCount: 3, photoCount: 0, maxRating: 3, tagged: false, durationSec: 30 }); // the three clips added up, not the 40 s from first to last
     const photo = r.items.find((i) => i.photoCount === 1)!;
-    expect(photo).toMatchObject({ videoCount: 0, maxRating: null });
+    expect(photo).toMatchObject({ videoCount: 0, maxRating: null, durationSec: null });
     expect(new Set(r.items.map((i) => i.batchId)).size).toBe(2); // the same-time events stayed in their own batches
   });
 
