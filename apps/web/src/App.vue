@@ -490,13 +490,16 @@ watch(deploymentId, (id) => {
   } else pickDefaultBatch = true;
   void run(loadDeployment);
 });
+watch(projectId, (id) => {
+  if (id) localStorage.setItem(PROJECT_KEY, id);
+});
+// The species list needs a session as well as a project: logging in does not change a remembered project, so both are watched.
 watch(
-  projectId,
+  () => (me.value ? projectId.value : ""),
   (id) => {
-    if (id) localStorage.setItem(PROJECT_KEY, id);
-    void run(loadSpecies);
+    if (id) void run(loadSpecies);
+    else species.value = [];
   },
-  { immediate: true },
 );
 watch(
   () => [activeProject.value?.name, view.value, panel.value, showAccount.value] as const,
