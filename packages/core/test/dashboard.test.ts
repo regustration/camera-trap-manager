@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, isValidTimeZone, mergeDayCounts, weeklyTotals } from "../src/dashboard.ts";
+import { ACTIVITY_DAYS, activityStart, countByDay, dayKey, isValidTimeZone, mergeDayCounts } from "../src/dashboard.ts";
 
 const D = (iso: string) => new Date(iso);
 
@@ -29,14 +29,6 @@ describe("countByDay / mergeDayCounts", () => {
   });
 });
 
-describe("weeklyTotals", () => {
-  it("sums 7-day buckets ending on the end day, oldest first", () => {
-    const counts = { "2026-07-14": 5, "2026-07-08": 1, "2026-07-07": 4, "2026-07-01": 2 };
-    // week ends: 07-14 (07-08..07-14) = 6 ; 07-07 (07-01..07-07) = 6
-    expect(weeklyTotals(counts, "2026-07-14", 2)).toEqual([6, 6]);
-    expect(weeklyTotals(counts, "2026-07-14", 3)).toEqual([0, 6, 6]);
-  });
-});
 
 describe("activity window", () => {
   it("is 53 whole weeks", () => {

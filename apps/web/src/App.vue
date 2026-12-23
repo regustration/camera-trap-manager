@@ -490,13 +490,16 @@ watch(deploymentId, (id) => {
   } else pickDefaultBatch = true;
   void run(loadDeployment);
 });
+watch(projectId, (id) => {
+  if (id) localStorage.setItem(PROJECT_KEY, id);
+});
+// The species list needs a session as well as a project: logging in does not change a remembered project, so both are watched.
 watch(
-  projectId,
+  () => (me.value ? projectId.value : ""),
   (id) => {
-    if (id) localStorage.setItem(PROJECT_KEY, id);
-    void run(loadSpecies);
+    if (id) void run(loadSpecies);
+    else species.value = [];
   },
-  { immediate: true },
 );
 watch(
   () => [activeProject.value?.name, view.value, panel.value, showAccount.value] as const,
@@ -1155,7 +1158,7 @@ async function startCorrection(row: MediaRow, button: HTMLElement) {
 async function openFromOverview(id: string, target: "dashboard" | "events") {
   switchProject(id);
   go("dashboard");
-  if (target !== "events" || !deploymentFor(id)) return;
+  if (target !== "events") return;
   await nextTick();
   await loadSettled(); // the project's deployment must be loaded before the picker can name its batches
   await startTagging();
@@ -1181,17 +1184,15 @@ async function goFromDashboard(key: PageKey, depId?: string, bId?: string, flt?:
 
 /** Resolves when no deployment load is running (the deployment watcher has started its load by the time this is called). */
 function loadSettled(): Promise<void> {
+  // already idle: answer at once (an immediate watcher would call stop() before it is assigned)
+  if (loadingCount.value === 0) return Promise.resolve();
   return new Promise((resolve) => {
-    const stop = watch(
-      loadingCount,
-      (n) => {
-        if (n === 0) {
-          stop();
-          resolve();
-        }
-      },
-      { immediate: true },
-    );
+    const stop = watch(loadingCount, (n) => {
+      if (n === 0) {
+        stop();
+        resolve();
+      }
+    });
   });
 }
 
