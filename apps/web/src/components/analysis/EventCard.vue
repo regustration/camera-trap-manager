@@ -79,7 +79,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 .ecard__stars,
@@ -87,7 +87,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   position: absolute;
   top: 6px;
   padding: 1px 7px;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   line-height: 1.4;
   font-weight: 600;
   color: #fff;
@@ -102,9 +102,9 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   display: flex;
   align-items: center;
   gap: 2px;
-  height: calc(0.75rem * 1.3 + 2px);
+  height: calc(0.9rem * 1.3 + 2px);
   padding-block: 0;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--star);
 }
 .ecard__count {
@@ -116,7 +116,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   right: 6px;
   bottom: 6px;
   padding: 1px 6px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   color: #fff;
   background: rgba(0, 0, 0, 0.7);
@@ -136,7 +136,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;
@@ -154,7 +154,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   color: var(--suspect);
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .ecard__foot {
   display: flex;

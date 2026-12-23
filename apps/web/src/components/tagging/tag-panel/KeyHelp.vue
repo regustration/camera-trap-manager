@@ -88,7 +88,7 @@
 }
 .keys-help summary {
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--muted);
   margin-bottom: 8px;
 }
@@ -97,7 +97,7 @@
   list-style: none;
   margin: 0 0 8px;
   padding: 0;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--muted);
 }
 .keylist li {
@@ -118,6 +118,6 @@
   width: 9.5em;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 </style>

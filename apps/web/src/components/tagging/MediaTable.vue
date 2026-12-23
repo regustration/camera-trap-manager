@@ -257,7 +257,7 @@ th {
   transform: translateY(var(--head-y, 0px)); /* see pinHead() */
   background: var(--surface);
   box-shadow: inset 0 -1px 0 var(--line); /* collapsed borders do not travel with a moved cell */
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -348,7 +348,7 @@ td.thumbcol:hover .play,
   place-items: center;
   width: 112px;
   height: 63px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.2;
   color: var(--muted);
   background: var(--surface);
@@ -376,13 +376,13 @@ td.thumbcol:hover .play,
 
 .when .badge {
   margin-top: 2px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 .when.suspect {
   color: var(--suspect);
 }
 .proc {
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   max-width: 112px;
   margin-top: 2px;
 }
@@ -390,14 +390,14 @@ td.thumbcol:hover .play,
   color: var(--danger);
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 td.nw {
   white-space: nowrap;
 }
 td.ov {
   min-width: 9rem;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 td.sp {
   min-width: 7rem;
@@ -410,7 +410,7 @@ td.sp {
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;
@@ -429,7 +429,7 @@ td.sp {
 /* the same pill as the 可疑 time tag, as a button */
 .mismatch .badge {
   border: 0;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: inherit;
   cursor: pointer;
 }
@@ -459,7 +459,7 @@ table.compact .detail {
   cursor: pointer;
   border-radius: 4px;
   padding: 2px 4px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--accent);
   opacity: 0;
 }
@@ -476,7 +476,7 @@ td.when:hover .fix {
 }
 .more {
   margin-top: 6px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .more summary {
   cursor: pointer;

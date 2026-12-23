@@ -53,7 +53,7 @@ figcaption {
 .axis {
   display: flex;
   justify-content: space-between;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--muted);
   margin-bottom: 4px;
 }
@@ -75,7 +75,7 @@ li {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .track {
   height: 16px;
@@ -95,11 +95,11 @@ li {
 .val {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .sub {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   white-space: nowrap;
 }
 @media (max-width: 600px) {

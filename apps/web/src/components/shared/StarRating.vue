@@ -54,6 +54,6 @@ button:hover:not(:disabled) {
   transform: scale(1.15);
 }
 .ro {
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 </style>

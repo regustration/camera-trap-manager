@@ -207,14 +207,14 @@ h2 {
 }
 h3 {
   margin: 16px 0 6px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .intro {
   margin: 8px 0 12px;
   max-width: 72ch;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .rows {
   list-style: none;

@@ -82,12 +82,12 @@ figure :deep(svg) {
   min-width: 470px;
   width: 100%;
   border-collapse: collapse;
-  font-size: .9rem;
+  font-size: 1rem;
 }
 .tablecard th { background: var(--chart-head); text-align: left; }
 .tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid var(--chart-grid); }
 .tablecard th.num, .tablecard td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--alien) 16%, transparent); color: var(--alien); font-size: .72rem; font-weight: 600; }
-p { margin: 0; font-size: .85rem; }
+.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--alien) 16%, transparent); color: var(--alien); font-size: 0.9rem; font-weight: 600; }
+p { margin: 0; font-size: 0.93rem; }
 .on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid var(--chart-grid); }
 </style>

@@ -1918,7 +1918,7 @@ h1 {
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 .summary {
@@ -1975,7 +1975,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.9rem;
+  font-size: 1rem;
   white-space: nowrap;
 }
 .rating-filter .ui-select {

@@ -32,7 +32,7 @@ const QUICK_TYPE_LABEL: Partial<Record<ObservationType, string>> = { blank: "空
 <style scoped>
 h3 {
   margin: 0 0 8px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .card {
   border-top: 1px solid var(--line);
@@ -56,7 +56,7 @@ h3 {
   padding-right: 6px;
 }
 .quick-tags__grid .lbl {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

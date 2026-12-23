@@ -60,7 +60,7 @@ const retrievedOn = defineModel<string | null>("retrievedOn", { required: true }
 }
 .edit__field label,
 .edit__label {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   font-weight: 600;
 }
 .edit__field .err {
@@ -72,7 +72,7 @@ const retrievedOn = defineModel<string | null>("retrievedOn", { required: true }
   align-self: flex-end;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .err {
   color: var(--danger);

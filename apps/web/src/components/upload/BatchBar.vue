@@ -106,7 +106,7 @@ function confirm() {
   white-space: nowrap;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .prog {
   display: flex;
@@ -127,7 +127,7 @@ function confirm() {
 }
 .note {
   margin: 2px 0 0;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .locked .note {
   color: var(--muted);

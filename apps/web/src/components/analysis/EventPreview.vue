@@ -179,7 +179,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onEsc));
   word-break: break-all;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .pv__more {
   display: flex;

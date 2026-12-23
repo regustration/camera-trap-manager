@@ -110,18 +110,18 @@ const bad = () => props.invalid || state.value === "partial" || state.value === 
 <style scoped>
 .date-field {
   display: flex; align-items: center; gap: 3px; width: 100%; padding: 3px 6px 3px 10px;
-  height: var(--ui-control-h); font-size: 15px; color: var(--text); background: var(--ui-paper);
+  height: var(--ui-control-h); font-size: 14px; color: var(--text); background: var(--ui-paper);
   border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .date-field:hover, .date-field:focus-within { border-color: var(--accent); }
 .date-field[aria-invalid="true"] { border-color: var(--danger); }
 .date-field[aria-disabled="true"] { opacity: .6; }
 .date-field input {
-  text-align: center; width: 2.4ch; height: 26px; padding: 0; border: none; border-radius: 4px;
+  text-align: center; width: 2.4ch; height: 24px; padding: 0; border: none; border-radius: 4px;
   font-variant-numeric: tabular-nums; background: transparent; color: inherit;
 }
 .date-field input:first-child { width: 4.5ch; }
 .date-field input:focus { outline: none; background: var(--accent); color: var(--accent-text); }
 .date-field input::selection { background: transparent; }
-.date-field .n-button { margin-left: auto; width: 30px; height: 30px; }
+.date-field .n-button { margin-left: auto; width: 26px; height: 26px; }
 </style>

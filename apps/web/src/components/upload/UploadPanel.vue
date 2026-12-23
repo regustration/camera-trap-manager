@@ -367,7 +367,7 @@ const STATE_LABEL: Record<State, string> = {
   min-width: 0;
 }
 .upload-panel__target dt {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 .upload-panel__target dd {
@@ -431,7 +431,7 @@ h2 {
   border-color: var(--accent);
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .bar {
   height: 8px;
@@ -472,7 +472,7 @@ th {
   position: sticky;
   top: 0;
   background: var(--surface);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 tr.imported td:nth-child(3) {
@@ -517,7 +517,7 @@ code {
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .partial {
   border-color: var(--suspect);

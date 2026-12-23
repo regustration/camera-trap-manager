@@ -193,7 +193,7 @@ a {
 }
 .note {
   margin: 10px 0 0;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 @media (max-width: 600px) {
   dialog {

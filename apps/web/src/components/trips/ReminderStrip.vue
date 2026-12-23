@@ -101,7 +101,7 @@ ul {
   list-style: none;
   display: grid;
   gap: 2px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .reminders__trip {
   padding: 0;
@@ -113,7 +113,7 @@ ul {
   cursor: pointer;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .reminders__note {
   margin: 0 0 12px;

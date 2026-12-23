@@ -411,7 +411,7 @@ reset();
   }
   dt {
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.93rem;
   }
   dd {
     margin: 0;
@@ -427,7 +427,7 @@ reset();
   font-weight: 600;
 }
 .hint {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   margin: 0 0 12px;
 }
 code {
@@ -446,7 +446,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 
   &.num input,
   &.num select {
@@ -460,7 +460,7 @@ label {
   }
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .warnbox {
   background: var(--suspect-bg);

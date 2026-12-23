@@ -522,7 +522,7 @@ h3 {
   font-size: 1rem;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .trips__tabs {
   display: flex;
@@ -598,7 +598,7 @@ h3 {
 .trips__label {
   display: block;
   margin: 10px 0 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   font-weight: 600;
 }
 .trips__edit-field .trips__label {
@@ -656,7 +656,7 @@ h3 {
   display: flex;
   justify-content: space-between;
   margin-bottom: 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--ui-muted);
 }
 .trips__trip-actions {

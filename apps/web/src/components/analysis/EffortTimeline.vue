@@ -56,7 +56,7 @@ figcaption {
 .axis {
   display: flex;
   justify-content: space-between;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--muted);
   margin-bottom: 4px;
 }
@@ -72,7 +72,7 @@ figcaption {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .track {
   position: relative;
@@ -88,7 +88,7 @@ figcaption {
   background: var(--chart);
   border-radius: 4px;
   color: var(--accent-text); /* white on the dark light-theme green, near-black on the light dark-theme green */
-  font-size: 0.72rem;
+  font-size: 0.9rem;
   line-height: 18px;
   padding-left: 6px;
   white-space: nowrap;
@@ -100,7 +100,7 @@ figcaption {
   overflow: hidden;
   display: flex;
   justify-content: space-between;
-  font-size: 0.72rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 @media (max-width: 600px) {

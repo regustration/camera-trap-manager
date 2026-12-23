@@ -82,18 +82,18 @@ svg { flex: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .report-name { min-width: 0; gap: 4px; overflow-wrap: anywhere; align-items: flex-start; }
 .recent .report-name { flex: 1 1 216px; }
 .report-name small { color: var(--accent); }
-.report-name small, .report-name span, p { font-size: .85rem; }
+.report-name small, .report-name span, p { font-size: 0.93rem; }
 .filters { gap: 4px; }
 .filters button, .report-title, .trash-btn { background: none; border: none; padding: 0; }
 .filters button { padding: 6px 10px; color: var(--muted); }
 .filters button[aria-pressed="true"] { color: var(--accent); background: var(--ok-bg); font-weight: 600; }
-.filters span { margin-left: 6px; font-size: .75rem; padding: 0 7px; background: var(--line); color: var(--text); border-radius: 999px; }
+.filters span { margin-left: 6px; font-size: 0.9rem; padding: 0 7px; background: var(--line); color: var(--text); border-radius: 999px; }
 .search-box { width: min(100%, 210px); flex-wrap: nowrap; position: relative; }
 .search-box svg { position: absolute; left: 8px; color: var(--muted); }
 .search-box input { width: 100%; min-width: 0; padding-left: 34px; }
 .report-row { display: grid; grid-template-columns: minmax(0,1fr) 76px 104px 128px; gap: 12px; align-items: center; padding: 8px 10px; }
 .report-row + .report-row { border-top: 1px solid var(--line); }
-.row-head { font-size: .8rem; font-weight: 600; color: var(--muted); }
+.row-head { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
 .report-entry { flex-wrap: nowrap; gap: 10px; }
 .report-entry svg, .report-ops a, .trash-btn { color: var(--muted); }
 .report-title { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
@@ -101,12 +101,12 @@ svg { flex: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .report-ops { gap: 2px; }
 .report-ops a, .trash-btn { padding: 6px; display: inline-flex; }
 .trash-btn:hover { color: var(--danger); }
-time { font-size: .9rem; font-variant-numeric: tabular-nums; }
+time { font-size: 1rem; font-variant-numeric: tabular-nums; }
 @container report (max-width: 655px) {
   .report-row { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
   .row-head, .report-entry svg, .recent-icon { display: none; }
   .report-row > :nth-child(even) { justify-self: end; }
   .search-box { width: 100%; }
-  .filters button { font-size: .9rem; padding: 6px; }
+  .filters button { font-size: 1rem; padding: 6px; }
 }
 </style>

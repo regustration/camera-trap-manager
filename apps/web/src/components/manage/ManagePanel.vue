@@ -116,7 +116,7 @@ async function afterFixed() {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
   margin-bottom: 12px;
   max-width: 22rem;
 }

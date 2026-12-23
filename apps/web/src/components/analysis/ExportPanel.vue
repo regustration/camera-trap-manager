@@ -209,7 +209,7 @@ fieldset {
   padding: 8px 12px;
 }
 legend {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--muted);
   padding: 0 6px;
 }
@@ -230,7 +230,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 label.wide {
   flex: 1 1 320px;

@@ -94,7 +94,7 @@ const bad = computed(() => props.invalid || state.value === "partial" || state.v
 .datetime-field { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .datetime-field > :first-child { flex: 1 1 190px; min-width: 190px; }
 .time {
-  display: flex; align-items: center; gap: 3px; padding: 3px 10px; height: var(--ui-control-h); font-size: 15px;
+  display: flex; align-items: center; gap: 3px; padding: 3px 10px; height: var(--ui-control-h); font-size: 14px;
   color: var(--text); background: var(--ui-paper); border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .time:hover, .time:focus-within { border-color: var(--accent); }

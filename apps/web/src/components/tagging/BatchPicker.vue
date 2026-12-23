@@ -163,11 +163,11 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .pick__count {
   margin: 10px 0 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--ui-muted);
 }
 .pick__list {
@@ -180,7 +180,7 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
   align-items: center;
   gap: 6px;
   margin: 14px 0 8px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .pick__row {
   margin-bottom: 6px;
@@ -211,11 +211,11 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
 .pick__stats {
   display: grid;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .pick__lock {
   margin: 4px 4px 0;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .pick__foot {
   display: flex;

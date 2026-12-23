@@ -329,7 +329,7 @@ textarea {
   border-radius: 8px;
   padding: 6px 8px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 textarea::placeholder {
   color: rgb(255 255 255 / 0.55);

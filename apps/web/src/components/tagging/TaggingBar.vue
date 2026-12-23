@@ -62,11 +62,11 @@ const emit = defineEmits<{ exit: []; "switch-batch": []; "toggle-list": []; "tog
   min-width: 0;
 }
 .tbar__lock {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--suspect);
 }
 .tbar__progress {
-  font-size: 0.9rem;
+  font-size: 1rem;
   color: var(--ui-muted);
 }
 .tbar__space {

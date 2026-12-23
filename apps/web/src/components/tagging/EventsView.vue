@@ -241,7 +241,7 @@ function confirmBlank() {
 .filters button {
   flex: 1;
   padding: 4px 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   white-space: nowrap;
 }
 .filters button.on {
@@ -257,7 +257,7 @@ function confirmBlank() {
   border-radius: 6px;
   background: var(--bg);
   border: 1px solid var(--line);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
 }
@@ -275,7 +275,7 @@ function confirmBlank() {
   border-radius: 8px;
   padding: 8px 10px;
   margin-bottom: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .events {
   list-style: none;
@@ -341,7 +341,7 @@ function confirmBlank() {
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: #aaa;
   line-height: 1.2;
 }
@@ -354,7 +354,7 @@ function confirmBlank() {
   bottom: 6px;
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
@@ -372,7 +372,7 @@ function confirmBlank() {
   top: 6px;
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
@@ -402,7 +402,7 @@ function confirmBlank() {
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;
@@ -440,7 +440,7 @@ function confirmBlank() {
   margin: 0;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .events > li.empty {
   border: none;

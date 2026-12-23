@@ -74,7 +74,7 @@ form.edit(role="group" :aria-label="`編輯 ${species.commonName}`" @submit.prev
   }
   h3 {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
   .fields {
     display: grid;
@@ -86,7 +86,7 @@ form.edit(role="group" :aria-label="`編輯 ${species.commonName}`" @submit.prev
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 0.9rem;
+    font-size: 1rem;
 
     input[type="text"] {
       width: 100%;

@@ -52,8 +52,8 @@ async function submit() {
   section.mb-4(class="max-w-[460px]" aria-label="帳號")
     p.muted(class="my-1.5") {{ me.user.email }}
     form.flex.flex-col.mt-3(class="gap-2.5" @submit.prevent="submit")
-      h3.m-0(class="text-[0.95rem]") 修改密碼
-      label.flex.flex-col.gap-1(class="text-[0.9rem]")
+      h3.m-0(class="text-[1rem]") 修改密碼
+      label.flex.flex-col.gap-1(class="text-[1rem]")
         | 目前的密碼 
         NInput(
           ref="currentEl"
@@ -62,11 +62,11 @@ async function submit() {
           :status="errorField === 'current' ? 'error' : undefined"
           :input-props="{ type: 'password', autocomplete: 'current-password', required: true, 'aria-invalid': errorField === 'current', 'aria-describedby': errorField === 'current' ? 'account-error' : undefined }"
         )
-        span.text-danger(v-if="errorField === 'current'" id="account-error" class="text-[0.85rem]") {{ error }}
-      label.flex.flex-col.gap-1(class="text-[0.9rem]")
+        span.text-danger(v-if="errorField === 'current'" id="account-error" class="text-[0.93rem]") {{ error }}
+      label.flex.flex-col.gap-1(class="text-[1rem]")
         | 新密碼（至少 10 個字元） 
         NInput(placeholder="" v-model:value="next" :input-props="{ type: 'password', autocomplete: 'new-password', required: true, minlength: 10 }")
-      label.flex.flex-col.gap-1(class="text-[0.9rem]")
+      label.flex.flex-col.gap-1(class="text-[1rem]")
         | 再輸入一次新密碼 
         NInput(
           ref="againEl"
@@ -75,7 +75,7 @@ async function submit() {
           :status="errorField === 'again' ? 'error' : undefined"
           :input-props="{ type: 'password', autocomplete: 'new-password', required: true, minlength: 10, 'aria-invalid': errorField === 'again', 'aria-describedby': errorField === 'again' ? 'account-error' : undefined }"
         )
-        span.text-danger(v-if="errorField === 'again'" id="account-error" class="text-[0.85rem]") {{ error }}
+        span.text-danger(v-if="errorField === 'again'" id="account-error" class="text-[0.93rem]") {{ error }}
       p.text-danger(class="my-1.5" v-if="error && !errorField" role="alert") {{ error }}
       p.text-ok(class="my-1.5" v-if="done" role="status") 密碼已更新，其他裝置上的登入已被登出。
       div

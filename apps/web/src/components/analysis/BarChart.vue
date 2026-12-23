@@ -188,7 +188,7 @@ rect:focus-visible {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
@@ -203,7 +203,7 @@ rect:focus-visible {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 th,
 td {

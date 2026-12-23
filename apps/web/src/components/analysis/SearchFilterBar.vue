@@ -147,7 +147,7 @@ const SHOWN = 3;
   grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .searchbar__dates :deep(.date-field) {
   padding-block: 0;
@@ -164,7 +164,7 @@ const SHOWN = 3;
   grid-column: 1 / 3;
   align-self: center;
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .searchbar__clear {
   grid-column: 3;
@@ -182,7 +182,7 @@ const SHOWN = 3;
   border-radius: 999px;
   background: var(--ok-bg);
   color: var(--ok);
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;

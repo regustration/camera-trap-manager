@@ -21,7 +21,7 @@ const confirming = ref<string | null>(null);
           span.muted(v-if="c.scope.batchId") · 僅一個批次
           span.muted(v-if="c.scope.rawFrom") · 範圍 {{ formatWall(c.scope.rawFrom) }} ～ {{ c.scope.rawTo ? formatWall(c.scope.rawTo) : "—" }}
           .muted(v-if="c.reason") 原因：{{ c.reason }}
-          .muted(class="text-[0.8rem]") {{ new Date(c.createdAt).toLocaleString() }}
+          .muted(class="text-[0.9rem]") {{ new Date(c.createdAt).toLocaleString() }}
         .flex.items-center.gap-2.whitespace-nowrap
           span.muted(v-if="c.revertedAt") 已還原
           template(v-else-if="!canEdit")

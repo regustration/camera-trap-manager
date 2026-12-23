@@ -197,7 +197,7 @@ watch(basemap, applyBasemap);
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   min-width: 0;
   width: 190px;
 }
@@ -205,7 +205,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 label.check {
   flex-direction: row;
@@ -214,7 +214,7 @@ label.check {
   align-self: center;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .map {
   height: 480px;
@@ -242,6 +242,6 @@ code {
 .map-missing__list {
   margin: 0 0 8px;
   padding-left: 1.2em;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 </style>

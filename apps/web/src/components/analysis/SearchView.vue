@@ -333,7 +333,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   border: none;
   border-radius: 8px;
   background: color-mix(in srgb, var(--text) 9%, transparent);
-  font-size: 14px;
+  font-size: 13px;
 }
 @media (max-width: 600px) {
   .modebar {
@@ -341,6 +341,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   }
 }
 .summary {
+  font-size: 13px;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -389,7 +390,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   line-height: 1.2;
 }
@@ -399,7 +400,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   bottom: 6px;
   background: rgba(0, 0, 0, 0.7);
   color: #fff;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
@@ -411,13 +412,13 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   bottom: 6px;
   display: flex;
   align-items: center;
-  height: calc(0.75rem * 1.3 + 2px);
+  height: calc(0.9rem * 1.3 + 2px);
   padding: 0 6px;
   background: rgba(0, 0, 0, 0.7);
   border-radius: 4px;
 }
 .rate :deep(.stars) {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 .rate :deep(.stars > :not(.on)) {
   color: rgb(255 255 255 / 0.35);
@@ -426,7 +427,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   position: absolute;
   left: 6px;
   top: 6px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   font-weight: 600;
   padding: 1px 6px;
@@ -445,7 +446,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
   gap: 2px;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .name {
   word-break: break-all;
@@ -466,7 +467,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;

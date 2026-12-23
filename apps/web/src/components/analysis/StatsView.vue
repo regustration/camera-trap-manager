@@ -259,7 +259,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   min-width: 0;
   width: 190px;
 }
@@ -267,7 +267,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 label input[type="number"] {
   width: 7rem;
@@ -300,7 +300,7 @@ label input[type="number"] {
 }
 .tile .l {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .others {
   margin: 0 0 4px;
@@ -331,7 +331,7 @@ tbody tr:last-child td {
   border-bottom: none;
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
@@ -344,7 +344,7 @@ th {
   white-space: nowrap;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .alien-tag {
   margin-left: 6px;
@@ -352,13 +352,13 @@ th {
   border-radius: 999px;
   background: #f6e3ef;
   color: #a3306f;
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 .sci {
   font-style: italic;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .species tbody tr {
   cursor: pointer;

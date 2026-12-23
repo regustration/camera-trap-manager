@@ -371,7 +371,7 @@ header {
   display: none;
 }
 .hint {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 @container (max-width: 760px) {
   .watch {
@@ -420,7 +420,7 @@ header {
 }
 label {
   display: flex;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   min-width: 0;
 }
 .auto {

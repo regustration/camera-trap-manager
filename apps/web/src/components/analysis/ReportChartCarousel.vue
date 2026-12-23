@@ -101,11 +101,11 @@ function onPointerUp(e: PointerEvent) {
   gap: 8px;
 }
 .carousel-tools, .carousel-selection { justify-content: space-between; gap: 8px 12px; }
-.chart-jump { font-size: .9rem; min-width: 0; max-width: 100%; }
+.chart-jump { font-size: 1rem; min-width: 0; max-width: 100%; }
 .chart-jump select { min-width: 0; max-width: 100%; }
 .chart-inclusion { padding-block: 4px; }
 .chart-inclusion input { accent-color: var(--accent); }
-.carousel-position, .swipe-hint { font-size: .85rem; }
+.carousel-position, .swipe-hint { font-size: 0.93rem; }
 .carousel-position { font-variant-numeric: tabular-nums; }
 .carousel-selection, .carousel-position { touch-action: pan-y pinch-zoom; }
 .swipe-hint, .carousel-position, .carousel-slide :deep(svg) { user-select: none; }

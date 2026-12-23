@@ -161,7 +161,7 @@ defineExpose({ focus: () => input.value?.focus() });
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
 
   &.warn {
@@ -174,6 +174,6 @@ defineExpose({ focus: () => input.value?.focus() });
   }
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 </style>

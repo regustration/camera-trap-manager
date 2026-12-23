@@ -194,7 +194,7 @@ function menuItems(c: Camera): CardMenuItem[] {
   }
   dt {
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.93rem;
   }
   dd {
     margin: 0;
@@ -215,7 +215,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 
   &.wide {
     flex: 1 1 300px;

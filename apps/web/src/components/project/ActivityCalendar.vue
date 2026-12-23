@@ -70,7 +70,7 @@ svg {
   display: block;
 }
 .lbl {
-  font-size: 10px;
+  font-size: 11px;
   fill: var(--muted);
 }
 .cell {
@@ -99,13 +99,13 @@ svg {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .legend {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 </style>

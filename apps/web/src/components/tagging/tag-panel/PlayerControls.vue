@@ -408,7 +408,7 @@ onBeforeUnmount(() => {
   padding: 1px 6px;
   border-radius: 4px;
   background: rgb(0 0 0 / 0.8);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   pointer-events: none;
 }
 .row {
@@ -519,7 +519,7 @@ onBeforeUnmount(() => {
 .clock {
   margin-left: 8px;
   transition: margin-left 0.25s ease;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   white-space: nowrap;
 }
 .lead.hide + .clock {
@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
   padding: 0 6px;
   border-radius: 4px;
   background: rgb(255 255 255 / 0.2);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 .menuwrap {
   position: relative;
@@ -546,7 +546,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: rgb(20 24 22 / 0.94);
   box-shadow: 0 4px 18px rgb(0 0 0 / 0.5);
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .menu.tall {
   max-height: 60vh;
@@ -581,6 +581,6 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 6px 14px;
   color: #bbb;
-  font-size: 0.78rem;
+  font-size: 0.9rem;
 }
 </style>
