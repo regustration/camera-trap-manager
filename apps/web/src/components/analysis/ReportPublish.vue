@@ -132,9 +132,9 @@ section.pub(aria-labelledby="pub-title")
 .head { justify-content: space-between; }
 h3 { margin: 0; font-size: 1rem; }
 p { margin: 0; }
-.small { font-size: .85rem; }
+.small { font-size: 0.93rem; }
 .failure { color: var(--danger); }
-.badge { font-size: .8rem; padding: 2px 10px; border-radius: 999px; }
+.badge { font-size: 0.9rem; padding: 2px 10px; border-radius: 999px; }
 .badge.ok { color: var(--ok); background: var(--ok-bg); }
 .badge.stale { color: var(--suspect); background: var(--suspect-bg); }
 .badge.off { color: var(--muted, inherit); background: color-mix(in srgb, currentColor 10%, transparent); }

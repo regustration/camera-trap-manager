@@ -33,7 +33,7 @@ async function submit() {
     form.flex.flex-col.bg-surface.border.border-line.p-7(class="w-[min(380px,100%)] gap-3.5 rounded-[10px]" @submit.prevent="submit" aria-labelledby="login-title")
       h1#login-title.m-0(class="text-[1.25rem]") 自動相機影片管理
       p.muted.m-0 請登入以繼續
-      label.flex.flex-col.gap-1(class="text-[0.9rem]")
+      label.flex.flex-col.gap-1(class="text-[1rem]")
         | Email 
         NInput(
           v-model:value="email"
@@ -41,7 +41,7 @@ async function submit() {
           autofocus
           :input-props="{ type: 'email', name: 'email', autocomplete: 'username', required: true }"
         )
-      label.flex.flex-col.gap-1(class="text-[0.9rem]")
+      label.flex.flex-col.gap-1(class="text-[1rem]")
         | 密碼 
         NInput(
           ref="passwordEl"
@@ -52,5 +52,5 @@ async function submit() {
         )
       p.m-0.text-danger#login-error(v-if="error" role="alert") {{ error }}
       NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy || !email || !password") {{ busy ? "登入中…" : "登入" }}
-      p.muted.m-0(class="text-[0.85rem]") 還沒有帳號？請向專案管理員索取。
+      p.muted.m-0(class="text-[0.93rem]") 還沒有帳號？請向專案管理員索取。
 </template>

@@ -6,7 +6,8 @@ import { api, type EventRow, type ProjectBatch } from "@/api";
 import { batchTitle } from "@/lib/batches";
 import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
-import { eventSummary, formatDuration, summarizeObservations } from "@/lib/format";
+import ThumbLength from "@/components/shared/ThumbLength.vue";
+import { eventSummary, summarizeObservations } from "@/lib/format";
 import { isTagged } from "@/lib/tagging/tagging";
 
 const props = defineProps<{
@@ -48,12 +49,6 @@ const batchName = computed(() => new Map(props.batches.map((b) => [b.id, batchTi
 /** With every batch listed, a heading marks where each SD card begins. */
 const showDividers = computed(() => props.batch === null && props.batches.length > 1);
 const startsBatch = (i: number) => showDividers.value && (i === 0 || shown.value[i - 1]!.batchId !== shown.value[i]!.batchId);
-
-/** "41 秒" becomes the number plus a tiny "SEC" tag (one full-width character wide); "3:03" has no unit. */
-function durationParts(sec: number | null): { value: string; unit: boolean } {
-  const text = formatDuration(sec);
-  return text.endsWith(" 秒") ? { value: text.slice(0, -2), unit: true } : { value: text, unit: false };
-}
 
 const thumbOf = (e: EventRow) => e.media.find((m) => m.hasThumb)?.id ?? null;
 
@@ -188,24 +183,7 @@ function confirmBlank() {
             span.thumb
               img(v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy")
               span.ph(v-else) {{ e.media.length ? "處理中…" : "沒有檔案" }}
-              //- one file: only how long it is; several: a stack icon with the file count, then the total length
-              span.count(
-                v-if="e.media.length > 1 || eventSummary(e, tz).durationSec"
-                :title="e.media.length > 1 ? `${e.media.length} 個檔案` : undefined"
-              )
-                template(v-if="e.media.length > 1")
-                  svg.stack(viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true")
-                    rect(x="8" y="8" width="13" height="13" rx="2")
-                    path(d="M16 4H5a1 1 0 0 0-1 1v11")
-                  span.sr {{ e.media.length }} 個檔案
-                  span(aria-hidden="true") {{ e.media.length }}
-                span.dot(v-if="e.media.length > 1 && eventSummary(e, tz).durationSec" aria-hidden="true") ·
-                template(v-if="eventSummary(e, tz).durationSec")
-                  span {{ durationParts(eventSummary(e, tz).durationSec).value }}
-                  //- vector text squeezed to one character width (textLength): stays sharp, unlike a CSS transform
-                  svg.unit(v-if="durationParts(eventSummary(e, tz).durationSec).unit" viewBox="0 0 12 9" role="img" aria-label="秒")
-                    title 秒
-                    text(x="0" y="8.4" font-size="9.5" font-weight="700" fill="currentColor" textLength="12" lengthAdjust="spacingAndGlyphs") SEC
+              ThumbLength(:files="e.media.length" :seconds="eventSummary(e, tz).durationSec" :files-label="`${e.media.length} 個檔案`")
               span.keep(
                 v-if="e.keepBackup"
                 :title="e.media.every((m) => m.backedUp) ? '原始檔已備份' : '已標為需備份，尚未全部複製'"
@@ -241,7 +219,7 @@ function confirmBlank() {
 .filters button {
   flex: 1;
   padding: 4px 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   white-space: nowrap;
 }
 .filters button.on {
@@ -257,7 +235,7 @@ function confirmBlank() {
   border-radius: 6px;
   background: var(--bg);
   border: 1px solid var(--line);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
 }
@@ -275,7 +253,7 @@ function confirmBlank() {
   border-radius: 8px;
   padding: 8px 10px;
   margin-bottom: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .events {
   list-style: none;
@@ -341,30 +319,9 @@ function confirmBlank() {
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: #aaa;
   line-height: 1.2;
-}
-.count {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  font-size: 0.75rem;
-  line-height: 1.3;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-.unit {
-  display: inline-block;
-  width: 1em; /* as wide as one full-width character such as 秒 */
-  height: 0.75em;
-  margin-left: -1px;
-  overflow: visible;
 }
 .keep {
   position: absolute;
@@ -372,7 +329,7 @@ function confirmBlank() {
   top: 6px;
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.3;
   padding: 1px 6px;
   border-radius: 4px;
@@ -402,7 +359,7 @@ function confirmBlank() {
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;
@@ -440,7 +397,7 @@ function confirmBlank() {
   margin: 0;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .events > li.empty {
   border: none;

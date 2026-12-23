@@ -30,7 +30,7 @@ describe("shared UI theme", () => {
     expect(css["--ui-primary"]).toBe(primary);
     expect(overrides.common.primaryColor).toBe(primary);
     expect(overrides.Radio.buttonColorActive).toBe(css["--ui-accent"]);
-    expect(css["--ui-control-h"]).toBe("40px");
+    expect(css["--ui-control-h"]).toBe("32px");
     expect(overrides.common.heightMedium).toBe(css["--ui-control-h"]);
     expect(overrides.Card.borderRadius).toBe("16px");
   });

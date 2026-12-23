@@ -198,6 +198,11 @@ describe.skipIf(!up)("project media search", () => {
       expect(await names({ species: deer })).toEqual(["ny-1130.MOV", "taipei-2330.MOV"]);
       expect(await names({ species: boar })).toEqual(["taipei-0030.MOV"]);
     });
+    it("by several species: any of them matches", async () => {
+      expect(await names({ species: `${deer},${boar}` })).toEqual(["ny-1130.MOV", "taipei-0030.MOV", "taipei-2330.MOV"]);
+      expect((await search({ species: `${deer},nope` })).statusCode).toBe(400);
+      expect((await search({ species: `${deer},` })).statusCode).toBe(400);
+    });
     it("by observation type", async () => {
       expect(await names({ type: "human" })).toEqual(["taipei-human.MOV"]);
       expect(await names({ type: "animal" })).toHaveLength(3);

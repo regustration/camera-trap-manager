@@ -70,6 +70,6 @@ dl {
 .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 </style>

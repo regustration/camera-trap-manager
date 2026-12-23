@@ -173,7 +173,7 @@ const STATUS: Record<string, string> = { ACCEPTED: "接受名", SYNONYM: "同物
   }
   h3 {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
   > p {
     margin: 0;
@@ -211,14 +211,14 @@ const STATUS: Record<string, string> = { ACCEPTED: "接受名", SYNONYM: "同物
 
   h4 {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
 }
 .status {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .finder {
   display: flex;
@@ -258,7 +258,7 @@ const STATUS: Record<string, string> = { ACCEPTED: "接受名", SYNONYM: "同物
   }
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .warn {
   color: var(--suspect);
@@ -275,7 +275,7 @@ const STATUS: Record<string, string> = { ACCEPTED: "接受名", SYNONYM: "同物
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
 
   &.warn {

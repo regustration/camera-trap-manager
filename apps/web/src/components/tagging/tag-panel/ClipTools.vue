@@ -179,7 +179,7 @@ function close() {
   grid-area: 1 / 1;
 }
 .star.on {
-  color: #f2b705;
+  color: var(--star);
 }
 /* the rating, in the middle of the star */
 .num {
@@ -239,7 +239,7 @@ function close() {
   color: rgb(255 255 255 / 0.45);
 }
 .rate > :deep(.on) {
-  color: #f2b705;
+  color: var(--star);
 }
 .rate > :deep(button) {
   font-size: 1.4rem;
@@ -329,7 +329,7 @@ textarea {
   border-radius: 8px;
   padding: 6px 8px;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 textarea::placeholder {
   color: rgb(255 255 255 / 0.55);

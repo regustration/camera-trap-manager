@@ -10,7 +10,8 @@ import { type DateFieldState, dateFieldState, isoDate } from "@/lib/dates";
 
 // The calendar (date-fns and its panel) is a large dependency: fetch it on first open.
 const DateCalendar = defineAsyncComponent(() => import("./DateCalendar.vue"));
-const props = defineProps<{ label: string; invalid?: boolean; disabled?: boolean }>();
+// `inline` keeps the calendar next to the field, so a panel that closes on outside clicks counts it as inside.
+const props = defineProps<{ label: string; invalid?: boolean; disabled?: boolean; inline?: boolean }>();
 const emit = defineEmits<{ state: [state: DateFieldState] }>();
 const value = defineModel<string | null>({ required: true });
 const labels = ["年", "月", "日"] as const;
@@ -93,7 +94,7 @@ const bad = () => props.invalid || state.value === "partial" || state.value === 
         :value="parts[i]" :placeholder="part" :maxlength="i ? 2 : 4"
         @focus="focus(i)" @click="focus(i)" @input="edit($event, i)" @keydown="step($event, i)" @paste="paste"/>
     </template>
-    <NPopover v-model:show="open" trigger="click" placement="bottom-end" :show-arrow="false" :style="{ padding: '0' }">
+    <NPopover v-model:show="open" trigger="click" placement="bottom-end" :to="inline ? false : undefined" :show-arrow="false" :style="{ padding: '0' }">
       <template #trigger>
         <NButton text type="primary" :disabled="disabled" :aria-label="'選擇' + label" :aria-expanded="open">
           <Glyph name="calendar"/>
@@ -109,18 +110,18 @@ const bad = () => props.invalid || state.value === "partial" || state.value === 
 <style scoped>
 .date-field {
   display: flex; align-items: center; gap: 3px; width: 100%; padding: 3px 6px 3px 10px;
-  height: var(--ui-control-h); font-size: 15px; color: var(--text); background: var(--ui-paper);
+  height: var(--ui-control-h); font-size: 14px; color: var(--text); background: var(--ui-paper);
   border: 1px solid var(--ui-border); border-radius: 9px;
 }
 .date-field:hover, .date-field:focus-within { border-color: var(--accent); }
 .date-field[aria-invalid="true"] { border-color: var(--danger); }
 .date-field[aria-disabled="true"] { opacity: .6; }
 .date-field input {
-  text-align: center; width: 2.4ch; height: 26px; padding: 0; border: none; border-radius: 4px;
+  text-align: center; width: 2.4ch; height: 24px; padding: 0; border: none; border-radius: 4px;
   font-variant-numeric: tabular-nums; background: transparent; color: inherit;
 }
 .date-field input:first-child { width: 4.5ch; }
 .date-field input:focus { outline: none; background: var(--accent); color: var(--accent-text); }
 .date-field input::selection { background: transparent; }
-.date-field .n-button { margin-left: auto; width: 30px; height: 30px; }
+.date-field .n-button { margin-left: auto; width: 26px; height: 26px; }
 </style>

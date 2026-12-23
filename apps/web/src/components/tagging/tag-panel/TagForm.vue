@@ -140,7 +140,7 @@ defineExpose({ reset, load, hasDraft });
 <style scoped>
 h3 {
   margin: 0 0 8px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .card {
   border-top: 1px solid var(--line);
@@ -169,7 +169,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   min-width: 0;
 }
 label input,
@@ -180,7 +180,7 @@ label select {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .seg {
   display: flex;
@@ -208,14 +208,14 @@ label select {
   gap: 3px;
   flex: 1 1 0;
   min-width: 0;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .more {
   margin-bottom: 10px;
 }
 .more summary {
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   color: var(--muted);
   margin-bottom: 8px;
 }

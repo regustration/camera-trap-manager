@@ -309,7 +309,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
 .warn-note {
   margin: 0;
   color: var(--suspect);
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .todo-arrow {
   margin-left: 0.35em;
@@ -373,7 +373,7 @@ const place = (x: { cameraName?: string; camera?: string | null; locationName: s
 }
 .tile .k {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .card {
   background: var(--surface);
@@ -395,7 +395,7 @@ h2 {
 }
 .hint {
   margin: 0 0 10px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .modes {
   display: flex;
@@ -428,7 +428,7 @@ td {
   vertical-align: middle;
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
 }
@@ -448,7 +448,7 @@ td.warn {
   white-space: nowrap;
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .bar {
   height: 8px;
@@ -487,7 +487,7 @@ td.warn {
 .status {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 600;
   background: var(--corrected-bg);
   color: var(--corrected);

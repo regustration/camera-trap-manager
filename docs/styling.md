@@ -10,7 +10,7 @@
 
 - [正式入口](../apps/web/src/main.ts) 掛載一次 [UiProvider](../apps/web/src/components/shared/UiProvider.vue)。內部的 `NConfigProvider` 使用 `abstract`、`preflight-style-disabled`、`zhTW` 和 `dateZhTW`。正式入口由 [theme.ts](../apps/web/src/lib/theme.ts) 的 `isDark` 提供即時結果。
 - 主題值統一在 [uiTheme.ts](../apps/web/src/lib/uiTheme.ts) 定義。淺色以暖灰底、米白卡片與森林綠為主，深色用深綠灰底與亮綠。一般按鈕主色為淺色模式 `#21694e`、深色模式 `#79d2ad`。自訂控制項和彈層從根元素繼承 `--ui-primary`、`--ui-accent`、`--ui-muted`、`--ui-canvas`、`--ui-paper`、`--ui-wash`、`--ui-border` 和 `--ui-font`。
-- 標準單行欄位與主要按鈕高 40px（`--ui-control-h`），一般圓角 8px（`--ui-radius`）、卡片 16px（`--ui-card-radius`）。標籤置上，字重 600。表單在可用寬度不足時改成單欄，操作列換行。密集的播放器控制列可保留專用尺寸。
+- 採精簡尺寸：內文 14px（根字級 87.5%），標準單行欄位與主要按鈕高 32px（`--ui-control-h`），小型控制項高 28px、字級 13px，一般圓角 8px（`--ui-radius`）、卡片 16px（`--ui-card-radius`）。標籤置上，字重 600。表單在可用寬度不足時改成單欄，操作列換行。密集的播放器控制列可保留專用尺寸。
 - 由主題管理共通外觀。重複的特殊互動放在共用元件內，單一畫面只處理排版。避免在各頁重複覆寫 `.n-*`。
 
 ### 四個共用設計
@@ -20,7 +20,9 @@
 | 狀態 | 無底框，7px 圓點與文字間隔 6px。「待登記」用琥珀色，「已暫存」用綠色。始終保留狀態名稱 | [StatusDot.vue](../apps/web/src/components/shared/StatusDot.vue) |
 | 日期 | 同一外框內以斜線分隔年、月、日，聚焦時只強調該段。原生數字輸入搭配 `NPopover` 及 `NDatePicker`。左右移動、上下調整，可貼上完整日期。純日期傳遞 `YYYY-MM-DD`，無效值不可儲存 | [DateField.vue](../apps/web/src/components/shared/DateField.vue) |
 | 圖文按鈕 | `NButton` 內以 `inline-flex`、`align-items: center` 將圖示與文字置中，間隔 6px。純圖示按鈕需有可讀名稱 | 「調整佈設」的 `icon-label` |
-| 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，40px 外框內留 3px，選中項高 32px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | [SegmentedChoice.vue](../apps/web/src/components/shared/SegmentedChoice.vue) |
+| 分段單選 | `NRadioGroup` 與 `NRadioButton` 等寬排列，32px 外框內留 3px，選中項高 24px、圓角 6px，實心綠底配對比文字。保留單選語意與焦點提示 | [SegmentedChoice.vue](../apps/web/src/components/shared/SegmentedChoice.vue) |
+
+「開始標記」按鈕一律用琥珀色（`--tag`、`--tag-text`；`.btn--tag`，`NButton` 用 `tagButtonColors`）。星等一律用 [StarIcon.vue](../apps/web/src/components/shared/StarIcon.vue) 的圓角星與 `--star`，不使用文字 `★`。
 
 ### 對話框與選單
 
@@ -77,6 +79,6 @@ Never call `window.confirm` / `alert` / `prompt`.
 
 ### Form controls share one height
 
-`--control-h` (2.4rem, in `style.css`) is the height of every single-line `input` (not check boxes, radios, range, colour, file) and `select`, set once with `:where()` so a component can still size its own. The segmented buttons in the tagging form and the species picker use the same variable, so a text box, a select and a segmented control side by side line up. Do not give a control its own `height` or vertical padding to match another: change the variable.
+`--control-h` (32px, in `style.css`) is the height of every single-line `input` (not check boxes, radios, range, colour, file) and `select`, set once with `:where()` so a component can still size its own. The segmented buttons in the tagging form and the species picker use the same variable, so a text box, a select and a segmented control side by side line up. Do not give a control its own `height` or vertical padding to match another: change the variable.
 
 The action buttons share it too (as a `min-height`): `button.primary`, `button.danger`, `.btn` (not `.btn--link`), a plain classless button inside a `form`, `footer`, dialog, `.actions`, `.dialog-actions` or `.ask`, and a plain button next to a `.primary` or `.danger` one. A button with a class of its own (a pill, a tab, a filter, an icon, a menu item) and `.link` keep the size their component gives them; to make one of those match the controls, use `min-height: var(--control-h)` in its component.

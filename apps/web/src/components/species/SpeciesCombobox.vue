@@ -429,7 +429,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 }
 .meta {
   margin-left: auto;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--muted);
 
   &.add {
@@ -441,7 +441,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
 
   &.warn {
@@ -455,7 +455,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 }
 .note {
   padding: 6px 10px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 
   &.err {
     color: var(--danger);

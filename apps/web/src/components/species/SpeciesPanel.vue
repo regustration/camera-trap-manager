@@ -253,7 +253,7 @@ td {
   border-bottom: 1px solid var(--line);
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
 }
@@ -320,13 +320,13 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .err {
   color: var(--danger);
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .ok {
   color: var(--ok);
@@ -342,7 +342,7 @@ label {
   border-radius: 8px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 tr.sub td {
   background: var(--bg);
@@ -360,7 +360,7 @@ td a {
 }
 h3 {
   margin: 0 0 8px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 td input[type="text"] {
   width: 100%;
@@ -395,7 +395,7 @@ td input[type="text"] {
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 .pill.protected {
@@ -412,7 +412,7 @@ td input[type="text"] {
 }
 .species-panel__help {
   margin: 0 0 12px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .species-panel__help summary {
   cursor: pointer;

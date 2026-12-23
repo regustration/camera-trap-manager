@@ -1,18 +1,21 @@
 <script setup lang="ts">
-// One event as a card. The picture opens the preview; 標記 (when allowed) goes to the tagging work for this event.
+// One event as a card. The picture opens the preview, which is also where tagging the event starts.
 import { computed } from "vue";
 import { type EventCard, api } from "@/api";
-import { BACKUP_LABEL, fileCountLabel, starsLabel } from "@/lib/eventCards";
-import { describeObservation, formatInstantRange } from "@/lib/format";
+import { BACKUP_LABEL, fileCountLabel } from "@/lib/eventCards";
+import StarIcon from "@/components/shared/StarIcon.vue";
+import ThumbLength from "@/components/shared/ThumbLength.vue";
+import { formatInstant, formatInstantRange, summarizeObservations } from "@/lib/format";
 
-const props = defineProps<{ card: EventCard; canTag: boolean }>();
-const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement]; tag: [card: EventCard] }>();
+const props = defineProps<{ card: EventCard }>();
+const emit = defineEmits<{ preview: [card: EventCard, trigger: HTMLElement] }>();
 
-const chips = computed(() =>
-  props.card.observations.map((o) => describeObservation({ type: o.type, speciesName: o.speciesName, count: o.count, lifeStage: null, sex: null })),
-);
+/** One chip per species, as on the file thumbnails. */
+const chips = computed(() => summarizeObservations(props.card.observations));
 const when = computed(() => formatInstantRange(props.card.startAt, props.card.endAt, props.card.timezone));
-const stars = computed(() => starsLabel(props.card.maxRating));
+// The card shows when the event began; how much footage it holds sits on the picture, as in the tagging list.
+const startedAt = computed(() => formatInstant(props.card.startAt, props.card.timezone).replaceAll("-", "/"));
+const stars = computed(() => Math.min(3, props.card.maxRating ?? 0));
 const place = computed(() => `${props.card.cameraName}${props.card.locationName ? ` · ${props.card.locationName}` : ""}`);
 </script>
 
@@ -26,20 +29,19 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
     >
       <img v-if="card.previewMediaId && card.previewHasThumb" :src="api.thumbUrl(card.previewMediaId)" alt="" loading="lazy" />
       <span v-else class="ecard__ph">處理中…</span>
-      <span v-if="stars" class="ecard__stars" :aria-label="`最高 ${card.maxRating} 顆星`">{{ stars }}</span>
-      <span class="ecard__count">{{ fileCountLabel(card) }}</span>
+      <span v-if="stars" class="ecard__stars" role="img" :aria-label="`最高 ${card.maxRating} 顆星`"><StarIcon v-for="n in stars" :key="n" /></span>
+      <ThumbLength :files="card.fileCount" :seconds="card.durationSec" :files-label="fileCountLabel(card)" />
     </button>
     <div class="ecard__body">
       <div class="ecard__chips">
-        <span v-for="(c, n) in chips" :key="n" class="chip" :class="card.observations[n]?.type">{{ c }}</span>
+        <span v-for="c in chips" :key="c.key" class="chip" :class="c.type">{{ c.label }}</span>
         <span v-if="!card.tagged" class="chip none">未標記</span>
       </div>
-      <div class="ecard__when mono">{{ when }}</div>
+      <div class="ecard__when mono">{{ startedAt }}</div>
       <div class="muted small">{{ place }}<template v-if="card.batchName"> · 批次 {{ card.batchName }}</template></div>
-      <div class="ecard__foot">
+      <div v-if="card.backup || card.archived" class="ecard__foot">
         <span v-if="card.backup" class="muted small">{{ BACKUP_LABEL[card.backup] }}</span>
         <span v-if="card.archived" class="muted small">已歸檔</span>
-        <button v-if="canTag && !card.archived" type="button" class="ecard__tag" @click="emit('tag', card)">標記</button>
       </div>
     </div>
   </article>
@@ -75,28 +77,23 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   display: grid;
   place-items: center;
   height: 100%;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
-.ecard__stars,
-.ecard__count {
+/* bottom-left, like the rating on a file thumbnail */
+.ecard__stars {
   position: absolute;
-  top: 6px;
-  padding: 1px 7px;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  font-weight: 600;
-  color: #fff;
+  left: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: calc(0.9rem * 1.3 + 2px);
+  padding-inline: 7px;
+  font-size: 0.9rem;
+  color: var(--star);
   background: rgba(0, 0, 0, 0.68);
   border-radius: 4px;
-}
-.ecard__stars {
-  left: 6px;
-  color: #f5c542;
-  letter-spacing: 1px;
-}
-.ecard__count {
-  right: 6px;
 }
 .ecard__body {
   display: flex;
@@ -112,7 +109,7 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
 .chip {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   background: var(--ok-bg);
   color: var(--ok);
   font-weight: 600;
@@ -130,15 +127,12 @@ const place = computed(() => `${props.card.cameraName}${props.card.locationName 
   color: var(--suspect);
 }
 .small {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 .ecard__foot {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-top: 4px;
-}
-.ecard__tag {
-  margin-left: auto;
 }
 </style>

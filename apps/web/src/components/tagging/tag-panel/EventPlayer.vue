@@ -386,7 +386,7 @@ defineExpose({
   padding: 4px 10px;
   background: linear-gradient(rgb(0 0 0 / 0.65), transparent);
   color: #eee;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   pointer-events: none;
 }
 .caption .warn {
@@ -464,7 +464,7 @@ defineExpose({
   place-items: center;
   background: rgb(0 0 0 / 0.78);
   color: #eee;
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
   line-height: 1;
   border-top-right-radius: 4px;
@@ -488,14 +488,14 @@ defineExpose({
   inset: 0;
   width: 100%;
   height: 100%;
-  color: #f5b301;
+  color: var(--star);
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.7)); /* keeps it readable on a bright thumbnail without an outline */
 }
 .stars-badge span {
   position: relative;
   margin-top: 2px; /* the star's visual centre sits a little below the box centre */
   color: #1a1200;
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 700;
 }
 .clipbtn img {
@@ -510,7 +510,7 @@ defineExpose({
   width: 100%;
   height: 100%;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .preload {
   position: absolute;

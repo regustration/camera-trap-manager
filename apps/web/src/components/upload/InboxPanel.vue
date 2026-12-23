@@ -245,7 +245,7 @@ h2 {
   max-width: 72ch;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .note {
   padding: 8px 12px;
@@ -259,7 +259,7 @@ h2 {
 .warnings {
   list-style: none;
   padding-left: 12px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .card {
   border: 1px solid var(--line);
@@ -280,7 +280,7 @@ h2 {
   flex-wrap: wrap;
 }
 .badge {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -299,7 +299,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .progress {
   height: 6px;

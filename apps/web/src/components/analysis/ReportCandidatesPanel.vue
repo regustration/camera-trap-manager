@@ -125,7 +125,7 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
   max-width: 260px;
 }
 h4 {
@@ -164,7 +164,7 @@ h4 {
   border-radius: 50%;
   background: rgb(0 0 0 / 0.55);
   color: #fff;
-  font-size: 0.9rem;
+  font-size: 1rem;
   pointer-events: none;
   transition: background 0.15s;
 }
@@ -207,6 +207,6 @@ figcaption {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 </style>

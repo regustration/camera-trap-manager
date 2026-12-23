@@ -40,10 +40,6 @@
 
 /* The app's own global styles. Kept in one layer, in their original order, until they are split into components. */
 @layer base {
-  /* Reserve the scrollbar's width on every page: it appearing or disappearing must not shift the layout. */
-  html {
-    scrollbar-gutter: stable;
-  }
   /* A full-screen page (the tagging page on a narrow screen) covers the document: nothing behind it should scroll. */
   html.scroll-lock,
   html.scroll-lock body {
@@ -59,7 +55,9 @@
     --z-panel: 60; /* panels that open from a button (FloatingPanel) */
     --z-sheet: 80; /* the species picker's phone sheet */
     --z-toast: 1000;
-    --control-h: 2.4rem; /* height of a text box, a select and the segmented buttons beside them */
+    /* compact scale: 1rem is 14px at the browser's default, and still follows a person's own font size setting */
+    font-size: 87.5%;
+    --control-h: 32px; /* height of a text box, a select and the segmented buttons beside them */
     /* Light theme: ivory canvas with lighter warm surfaces. */
     --bg: #f8f5ed;
     --surface: #fffdf8;
@@ -71,6 +69,9 @@
     --accent-text: #ffffff;
     --accent-2: #a9680f;
     --accent-2-bg: #f9edd6;
+    --tag: #a9680f; /* every 開始標記 button */
+    --tag-text: #ffffff;
+    --star: #f5b301; /* rating stars, both themes */
     /* Semantic */
     --ok: #2a6e52;
     --ok-bg: #e2f0e8;
@@ -103,6 +104,8 @@
       --accent-text: #08130d;
       --accent-2: #e0a94f;
       --accent-2-bg: #33280f;
+      --tag: #e0a94f;
+      --tag-text: #1c1302;
       --ok: #6cc79a;
       --ok-bg: #1a2e24;
       --suspect: #e0a94f;
@@ -125,6 +128,8 @@
     --accent-text: #08130d;
     --accent-2: #e0a94f;
     --accent-2-bg: #33280f;
+      --tag: #e0a94f;
+      --tag-text: #1c1302;
     --ok: #6cc79a;
     --ok-bg: #1a2e24;
     --suspect: #e0a94f;
@@ -170,6 +175,10 @@
 
   * {
     box-sizing: border-box;
+  }
+  /* scrolling something into view must not put it under the app header */
+  html {
+    scroll-padding-top: var(--head-h, 0px);
   }
   body {
     margin: 0;
@@ -257,7 +266,7 @@
     display: inline-block;
     padding: 1px 8px;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 0.9rem;
     font-weight: 600;
   }
   .badge.OK {
@@ -330,6 +339,11 @@
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-text);
+  }
+  .btn--tag {
+    background: var(--tag);
+    border-color: var(--tag);
+    color: var(--tag-text);
   }
   .btn--danger {
     color: var(--danger);

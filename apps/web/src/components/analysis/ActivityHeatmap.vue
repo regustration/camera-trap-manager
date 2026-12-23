@@ -202,7 +202,7 @@ figcaption {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 
   &[aria-expanded="true"] {
     border-color: var(--accent);
@@ -257,7 +257,7 @@ figcaption {
   color: #a3306f;
 }
 .alien-tag {
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: color-mix(in srgb, #a3306f 55%, var(--text));
 }
@@ -265,7 +265,7 @@ figcaption {
   grid-column: 1 / -1;
   margin-top: 6px;
   padding-left: 2px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
@@ -285,7 +285,7 @@ figcaption {
 .corner,
 .hour,
 .totalh {
-  font-size: 0.72rem;
+  font-size: 0.9rem;
   color: var(--muted);
   text-align: center;
 }
@@ -321,7 +321,7 @@ figcaption {
 .name {
   text-align: right;
   padding-right: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -349,7 +349,7 @@ figcaption {
   padding-right: 6px;
 }
 .totalv {
-  font-size: 0.82rem;
+  font-size: 0.93rem;
   font-weight: 600;
   color: color-mix(in srgb, #c9741a 70%, var(--text));
   font-variant-numeric: tabular-nums;
@@ -371,7 +371,7 @@ figcaption {
   border-radius: 6px;
   background: var(--text);
   color: var(--surface);
-  font-size: 0.82rem;
+  font-size: 0.93rem;
   line-height: 1.4;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
   white-space: nowrap;

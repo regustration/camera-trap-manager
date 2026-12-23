@@ -406,7 +406,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 .sw-label {
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   color: var(--muted);
   letter-spacing: 0.04em;
 }
@@ -463,7 +463,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .p-role {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 .sep {
@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
 }
 .none {
   padding: 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 
 /* ---- 開始標記: the one prominent action */
@@ -485,26 +485,30 @@ onBeforeUnmount(() => {
   margin: 2px 2px 6px;
   padding: 10px 12px;
   font-weight: 600;
-  color: var(--ui-accent-text, #fff);
-  background: var(--ui-accent);
-  border: 1px solid var(--ui-accent);
+  color: var(--tag-text);
+  background: var(--tag);
+  border: 1px solid var(--tag);
   border-radius: var(--ui-radius);
 }
 .start-tag:disabled {
   opacity: 0.5;
 }
 .start-tag .ico {
+  color: inherit; /* not the muted grey of the menu icons */
   width: 18px;
   height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
 }
+.start-tag .lbl {
+  flex: none; /* icon and text sit together in the middle */
+}
 .start-tag .count {
   padding: 0 7px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.22);
-  font-size: 0.8rem;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 0.9rem;
 }
 
 /* ---- navigation */
@@ -524,7 +528,7 @@ onBeforeUnmount(() => {
 }
 .group h2 {
   margin: 10px 8px 2px;
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.06em;
@@ -591,7 +595,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--suspect-bg);
   color: var(--suspect);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 700;
   text-align: center;
 }
@@ -615,10 +619,10 @@ onBeforeUnmount(() => {
 .who {
   display: flex;
   flex-direction: column;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .role {
-  font-size: 0.7rem;
+  font-size: 0.9rem;
   color: var(--corrected);
   font-weight: 600;
 }

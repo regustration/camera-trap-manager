@@ -76,6 +76,6 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 </style>

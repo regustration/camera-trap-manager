@@ -36,7 +36,7 @@ const pick = (n: number) => emit("update:modelValue", props.modelValue === n ? n
   color: var(--line);
 }
 .stars > .on {
-  color: #e0a100;
+  color: var(--star);
 }
 button {
   border: none;
@@ -54,6 +54,6 @@ button:hover:not(:disabled) {
   transform: scale(1.15);
 }
 .ro {
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 </style>

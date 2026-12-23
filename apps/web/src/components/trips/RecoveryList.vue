@@ -245,7 +245,7 @@ async function retryInbox(i: RecoveryItem) {
   gap: 10px;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .err {
   color: var(--danger);

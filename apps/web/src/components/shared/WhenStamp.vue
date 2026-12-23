@@ -28,7 +28,7 @@ const p = computed(() => splitInstant(props.at, props.tz));
   gap: 12px;
 }
 .yr {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   opacity: 0.7;
   line-height: 1.2;
 }
@@ -45,7 +45,7 @@ const p = computed(() => splitInstant(props.at, props.tz));
   padding-top: 1px;
 }
 .sec {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   opacity: 0.7;
 }
 </style>

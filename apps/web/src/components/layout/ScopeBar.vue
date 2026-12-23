@@ -59,7 +59,7 @@ label {
   min-width: min(260px, 100%);
 }
 .scope__label {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--ui-muted);
 }
 </style>

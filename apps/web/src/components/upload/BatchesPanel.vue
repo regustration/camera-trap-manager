@@ -168,7 +168,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
               button.primary(type="button" :disabled="busy" @click="act(b, 'archive')") 確定
               button(type="button" @click="asking.id = asking.action = null") 取消
           .actions
-            button(type="button" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : b.eventCount && !b.untaggedEventCount ? "檢視標記" : "開始標記" }}
+            button(type="button" :class="{ 'btn btn--tag': b.curation !== 'ARCHIVED' && !(b.eventCount && !b.untaggedEventCount) }" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : b.eventCount && !b.untaggedEventCount ? "檢視標記" : "開始標記" }}
             template(v-if="canEdit")
               button(
                 v-if="b.curation === 'IN_PROGRESS'"
@@ -207,14 +207,14 @@ h2 {
 }
 h3 {
   margin: 16px 0 6px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .intro {
   margin: 8px 0 12px;
   max-width: 72ch;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .rows {
   list-style: none;

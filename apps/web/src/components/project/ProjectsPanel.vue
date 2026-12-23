@@ -107,7 +107,7 @@ const remove = (id: string) =>
 }
 h3 {
   margin: 0 0 10px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .intro {
   margin: 8px 0 12px;
@@ -125,7 +125,7 @@ td {
   border-bottom: 1px solid var(--line);
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
 }
@@ -146,7 +146,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 label.wide {
   flex: 1 1 300px;

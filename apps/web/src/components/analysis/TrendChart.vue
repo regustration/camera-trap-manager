@@ -115,7 +115,7 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .sw {
   display: inline-block;

@@ -145,7 +145,7 @@ td {
   border-bottom: 1px solid var(--line);
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
 }
@@ -163,7 +163,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .members-panel__create {
   align-self: center;
@@ -190,7 +190,7 @@ label {
   display: grid;
   gap: 4px;
   margin: 0 0 14px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .members-panel__roles div {
   display: flex;

@@ -233,7 +233,7 @@ dl {
   legend {
     padding: 0;
     margin-bottom: 4px;
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
 }
 .fields {
@@ -246,7 +246,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 
   &.radio {
     flex-direction: row;
@@ -271,7 +271,7 @@ label {
     text-align: left;
     padding: 6px 10px;
     border-bottom: 1px solid var(--line);
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
   th {
     color: var(--muted);

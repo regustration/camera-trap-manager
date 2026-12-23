@@ -14,7 +14,8 @@ export const filterShape = {
   batch: z.uuid().optional(),
   from: day.optional(),
   to: day.optional(),
-  species: z.uuid().optional(),
+  // one species id or several separated by commas: a file matches when any of them was recorded
+  species: z.string().transform((s) => s.split(",")).pipe(z.array(z.uuid()).max(200)).optional(),
   type: z.enum(["animal", "human", "vehicle", "blank", "unknown", "unclassified"]).optional(),
   tagged: z.enum(["tagged", "untagged"]).optional(),
   status: z.enum(["OK", "SUSPECT", "CORRECTED", "NAME_MISMATCH"]).optional(),
@@ -64,7 +65,7 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
       event: {
         observations: {
           some: {
-            ...(f.species ? { speciesId: f.species } : {}),
+            ...(f.species ? { speciesId: { in: f.species } } : {}),
             ...(f.type ? { observationType: f.type } : {}),
           },
         },

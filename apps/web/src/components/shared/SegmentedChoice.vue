@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// A few mutually exclusive options as equal-width segments: a 40px frame with 3px inside, the chosen
-// segment 32px high on a solid green fill. A radio group underneath, so the arrow keys keep working.
+// A few mutually exclusive options as equal-width segments: a 32px frame with 3px inside, the chosen
+// segment 24px high on a solid green fill. A radio group underneath, so the arrow keys keep working.
 import { NRadioButton, NRadioGroup } from "naive-ui";
 
 export interface SegmentOption<T extends string> {

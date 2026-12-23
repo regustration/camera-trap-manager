@@ -10,6 +10,7 @@ export interface SearchFilters {
   /** Calendar days in each deployment's own timezone (YYYY-MM-DD). */
   from?: string;
   to?: string;
+  /** One species id, or several separated by commas (any of them). */
   species?: string;
   type?: ObservationType;
   tagged?: "tagged" | "untagged";
@@ -67,6 +68,8 @@ export interface EventCard {
   fileCount: number;
   videoCount: number;
   photoCount: number;
+  /** Total length of the event's files in seconds; null when none has one. */
+  durationSec: number | null;
   /** Highest star of its files, null = none rated. */
   maxRating: number | null;
   tagged: boolean;

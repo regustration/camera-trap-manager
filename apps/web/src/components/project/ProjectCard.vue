@@ -109,7 +109,7 @@ header {
   border-radius: 999px;
   background: var(--corrected-bg);
   color: var(--corrected);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -128,7 +128,7 @@ header {
     background: var(--bg);
   }
   dt {
-    font-size: 0.75rem;
+    font-size: 0.9rem;
     color: var(--muted);
   }
   dd {
@@ -177,18 +177,18 @@ h3 {
   flex-wrap: wrap;
   gap: 4px;
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
   font-variant-numeric: tabular-nums;
 }
 th {
   text-align: left;
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 th,
@@ -225,6 +225,6 @@ tr.danger td {
 }
 .link {
   margin-top: 6px;
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 </style>

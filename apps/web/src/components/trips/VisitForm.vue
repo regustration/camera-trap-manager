@@ -329,10 +329,10 @@ h2 {
 }
 h3 {
   margin: 0 0 10px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .visit-form__row {
   display: grid;

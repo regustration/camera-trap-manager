@@ -43,7 +43,7 @@ const onShow = (show: boolean) => {
 <style scoped>
 .line {
   margin: 0 0 8px;
-  font-size: 0.9rem;
+  font-size: 1rem;
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;

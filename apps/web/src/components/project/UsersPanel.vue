@@ -223,7 +223,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW"
 }
 h3 {
   margin: 0 0 10px;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .intro {
   margin: 8px 0 12px;
@@ -246,7 +246,7 @@ td {
   vertical-align: top;
 }
 th {
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   color: var(--muted);
   font-weight: 600;
 }
@@ -257,7 +257,7 @@ tr.users-panel__reset-row td {
   background: var(--corrected-bg);
 }
 .small {
-  font-size: 0.85rem;
+  font-size: 0.93rem;
 }
 .nw {
   white-space: nowrap;
@@ -273,7 +273,7 @@ tr.users-panel__reset-row td {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   font-weight: 600;
   margin-right: 4px;
 }
@@ -303,7 +303,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .err {
   color: var(--danger);
@@ -313,7 +313,7 @@ label {
 }
 .users-panel__group th {
   text-align: left;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--muted);
   background: var(--bg);
