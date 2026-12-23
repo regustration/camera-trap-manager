@@ -10,6 +10,7 @@ export interface SearchFilters {
   /** Calendar days in each deployment's own timezone (YYYY-MM-DD). */
   from?: string;
   to?: string;
+  /** One species id, or several separated by commas (any of them). */
   species?: string;
   type?: ObservationType;
   tagged?: "tagged" | "untagged";

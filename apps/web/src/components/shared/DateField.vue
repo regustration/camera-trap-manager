@@ -10,7 +10,8 @@ import { type DateFieldState, dateFieldState, isoDate } from "@/lib/dates";
 
 // The calendar (date-fns and its panel) is a large dependency: fetch it on first open.
 const DateCalendar = defineAsyncComponent(() => import("./DateCalendar.vue"));
-const props = defineProps<{ label: string; invalid?: boolean; disabled?: boolean }>();
+// `inline` keeps the calendar next to the field, so a panel that closes on outside clicks counts it as inside.
+const props = defineProps<{ label: string; invalid?: boolean; disabled?: boolean; inline?: boolean }>();
 const emit = defineEmits<{ state: [state: DateFieldState] }>();
 const value = defineModel<string | null>({ required: true });
 const labels = ["年", "月", "日"] as const;
@@ -93,7 +94,7 @@ const bad = () => props.invalid || state.value === "partial" || state.value === 
         :value="parts[i]" :placeholder="part" :maxlength="i ? 2 : 4"
         @focus="focus(i)" @click="focus(i)" @input="edit($event, i)" @keydown="step($event, i)" @paste="paste"/>
     </template>
-    <NPopover v-model:show="open" trigger="click" placement="bottom-end" :show-arrow="false" :style="{ padding: '0' }">
+    <NPopover v-model:show="open" trigger="click" placement="bottom-end" :to="inline ? false : undefined" :show-arrow="false" :style="{ padding: '0' }">
       <template #trigger>
         <NButton text type="primary" :disabled="disabled" :aria-label="'選擇' + label" :aria-expanded="open">
           <Glyph name="calendar"/>

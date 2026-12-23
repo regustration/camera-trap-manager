@@ -5,16 +5,14 @@ import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData,
 import EventCard from "./EventCard.vue";
 import EventPreview from "./EventPreview.vue";
 import SegmentedChoice from "@/components/shared/SegmentedChoice.vue";
-import { NSelect } from "naive-ui";
-import DateField from "@/components/shared/DateField.vue";
-import { dayModel, dayUnfinished } from "@/lib/dateModel";
+import SearchFilterBar from "./SearchFilterBar.vue";
+import { dayUnfinished } from "@/lib/dateModel";
 import type { DateFieldState } from "@/lib/dates";
 import { batchTitle } from "@/lib/batches";
 import StarRating from "@/components/shared/StarRating.vue";
 import { OBS_TYPE_LABEL, STATUS_LABEL, formatDuration, formatInstant, summarizeObservations } from "@/lib/format";
 
 const props = defineProps<{ projectId: string; deployments: DeploymentSummary[]; batches: ProjectBatch[]; species: Species[]; canTag?: boolean; scope?: { deployment: string; batch: string; mode: Mode; status?: string } | null }>();
-const showFilters = ref(!window.matchMedia("(max-width: 600px)").matches); // narrow screens start folded; the toggle is hidden on wide ones
 const emit = defineEmits<{ play: [item: PlayableMedia]; "tag-event": [card: EventCardData]; "open-files": [deploymentId: string, batchId: string, filter?: string] }>();
 
 // Files or events: same filters, same scope (all deployments, one deployment, one batch). Switching keeps them.
@@ -23,7 +21,7 @@ const mode = ref<Mode>("files");
 const legacyTable = ref(props.scope?.status !== undefined);
 const MODES = [
   { value: "files", label: "檔案" },
-  { value: "events", label: "以事件顯示" },
+  { value: "events", label: "事件" },
 ];
 const cards = ref<EventCardData[]>([]);
 const previewing = ref<EventCardData | null>(null);
@@ -145,8 +143,6 @@ function changeMode(next: string) {
   }
   mode.value = next as Mode;
 }
-const fromModel = dayModel(() => f.from, (v) => (f.from = v));
-const toModel = dayModel(() => f.to, (v) => (f.to = v));
 const fromState = ref<DateFieldState>("empty");
 const toState = ref<DateFieldState>("empty");
 // a half typed or impossible day (2/31) is not searched as "no limit": the search waits until it is a whole day
@@ -254,17 +250,17 @@ watch(
   },
 );
 
-// The filters as Naive UI select options; "" is "no limit" for every one of them.
-const ALL = { label: "全部", value: "" };
-const ratingOptions = [ALL, ...[1, 2, 3].map((n) => ({ label: n === 3 ? "3 星" : `${n} 星以上`, value: String(n) }))];
-const cameraOptions = computed(() => [ALL, ...cameras.value.map((c) => ({ label: c.name, value: c.id }))]);
-const deploymentOptions = computed(() => [ALL, ...deploymentChoices.value.map((d) => ({ label: label(d), value: d.id }))]);
-const batchOptions = computed(() => [ALL, ...batchChoices.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id }))]);
-const speciesOptions = computed(() => [ALL, ...props.species.map((sp) => ({ label: sp.commonName, value: sp.id }))]);
-const typeOptions = [ALL, ...Object.entries(OBS_TYPE_LABEL).map(([value, label]) => ({ label, value }))];
-const taggedOptions = [ALL, { label: "未標記", value: "untagged" }, { label: "已標記", value: "tagged" }];
-const statusOptions = [ALL, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ label, value })), { label: "相機名稱不符", value: "NAME_MISMATCH" }];
-const orderOptions = [{ label: "新到舊", value: "desc" }, { label: "舊到新", value: "asc" }];
+// The choices of each filter; a select left empty means "no limit".
+const filterOptions = computed(() => ({
+  camera: cameras.value.map((c) => ({ label: c.name, value: c.id })),
+  deployment: deploymentChoices.value.map((d) => ({ label: label(d), value: d.id })),
+  batch: batchChoices.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id })),
+  species: props.species.map((sp) => ({ label: sp.commonName, value: sp.id })),
+  minRating: [1, 2, 3].map((n) => ({ label: n === 3 ? "3 星" : `${n} 星以上`, value: String(n) })),
+  type: Object.entries(OBS_TYPE_LABEL).map(([value, label]) => ({ label, value })),
+  tagged: [{ label: "未標記", value: "untagged" }, { label: "已標記", value: "tagged" }],
+  status: [...Object.entries(STATUS_LABEL).map(([value, label]) => ({ label, value })), { label: "相機名稱不符", value: "NAME_MISMATCH" }],
+}));
 const clear = () => Object.assign(f, blank());
 /** Which of the three scopes the filters describe. */
 const scopeText = computed(() => {
@@ -278,63 +274,21 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
 
 <template lang="pug">
   div(ref="root")
-    //- narrow screens: the 12 conditions fold away so the results are not pushed off the screen
-    button.filters-toggle(type="button" :aria-expanded="showFilters" aria-controls="search-filters" @click="showFilters = !showFilters") {{ showFilters ? "收起搜尋條件" : "展開搜尋條件" }}{{ active ? `（已套用 ${active} 項）` : "" }}
-    .modebar
-      SegmentedChoice(:model-value="mode" @update:model-value="changeMode" label="顯示方式" name="search-mode" :options="MODES")
-    form#search-filters.filters(:class="{ folded: !showFilters }" aria-label="搜尋條件" @submit.prevent="load(false)")
-      label
-        | 檔名或備註 
-        input(v-model="f.q" type="search" maxlength="100" placeholder="例如 IMG_0022、清晰")
-      .field
-        span.field__label 星等
-        NSelect(v-model:value="f.minRating" :options="ratingOptions" aria-label="星等")
-      .field
-        span.field__label 相機
-        NSelect(v-model:value="f.camera" :options="cameraOptions" aria-label="相機")
-      .field
-        span.field__label 布設
-        NSelect(v-model:value="f.deployment" :options="deploymentOptions" aria-label="布設")
-      .field
-        span.field__label 批次
-        NSelect(v-model:value="f.batch" :options="batchOptions" aria-label="批次")
-      .field
-        span.field__label 從
-        DateField(v-model="fromModel" label="從" :invalid="!!dateProblem" @state="fromState = $event")
-      .field
-        span.field__label 到
-        DateField(v-model="toModel" label="到" :invalid="!!dateProblem" @state="toState = $event")
-      .field
-        span.field__label 物種
-        NSelect(v-model:value="f.species" :options="speciesOptions" aria-label="物種")
-      .field
-        span.field__label 類型
-        NSelect(v-model:value="f.type" :options="typeOptions" aria-label="類型")
-      .field
-        span.field__label 標記
-        NSelect(v-model:value="f.tagged" :options="taggedOptions" aria-label="標記")
-      .field
-        span.field__label 時間狀態
-        NSelect(v-model:value="f.status" :options="statusOptions" aria-label="時間狀態")
-      .field
-        span.field__label 排序
-        NSelect(v-model:value="f.order" :options="orderOptions" aria-label="排序")
-      button.link.clear(type="button" :disabled="!active" @click="clear") 清除篩選{{ active ? `（${active}）` : "" }}
-    //- time correction needs exactly one deployment: with one chosen, the files page of that deployment is one click away
-    .correct-bar(v-if="f.deployment && canTag")
-      button(type="button" @click="emit('open-files', f.deployment, f.batch, f.status || 'ALL')") 校時與檔案檢查
-      span.muted 時間校正一次處理一個布設，會先列出影響的批次。
-      span.muted(v-if="!tableCompatible") 校時頁以佈設、批次和時間狀態為範圍，其他搜尋條件暫不套用。
-    p.muted.correct-hint(v-else-if="canTag") 要校時請先選一個布設。
+    SearchFilterBar(:form="f" :options="filterOptions" :date-invalid="!!dateProblem" :can-clear="!!active" @clear="clear" @from-state="fromState = $event" @to-state="toState = $event" :note="canTag && !f.deployment ? '選一個布設後，可校正相機時間' : undefined")
+      .modebar
+        SegmentedChoice(:model-value="mode" @update:model-value="changeMode" label="顯示方式" name="search-mode" :options="MODES")
     p.err(v-if="dateProblem" role="alert") {{ dateProblem }}
     p.err(v-if="error" role="alert") {{ error }}
     p.muted(v-if="placeNote" role="status") {{ placeNote }}
-    p.count(role="status")
-      template(v-if="loading && !shown") 搜尋中…
-      template(v-else)
-        | {{ scopeText }} · {{ active ? "符合條件" : "共" }} {{ total }} {{ mode === "events" ? "個事件" : "個檔案" }}
-        span(v-if="total > shown") （已顯示 {{ shown }}）
-        span.muted(v-if="active") · 已套用 {{ active }} 項條件
+    .summary
+      p.count(role="status")
+        template(v-if="loading && !shown") 搜尋中…
+        template(v-else)
+          | {{ scopeText }} · {{ active ? "符合條件" : "共" }} {{ total }} {{ mode === "events" ? "個事件" : "個檔案" }}
+          span(v-if="total > shown") （已顯示 {{ shown }}）
+          span.muted(v-if="active") · 已套用 {{ active }} 項條件
+      //- time correction works on exactly one deployment: its files page, where the affected batches are listed first
+      button.link(v-if="f.deployment && canTag" type="button" :title="tableCompatible ? '一次處理一個布設，會先列出影響的批次' : '那一頁只依布設、批次和時間狀態篩選，其他搜尋條件不套用'" @click="emit('open-files', f.deployment, f.batch, f.status || 'ALL')") 校正時間與檢查檔案
     ul.search__grid(v-if="mode === 'files' && items.length")
       li(v-for="i in items" :key="i.id" :data-file="i.id")
         button.thumb(:aria-label="`播放 ${i.originalFilename}${i.rating ? `，${i.rating} 顆星` : ''}`" @click="emit('play', i)")
@@ -366,69 +320,36 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
 </template>
 
 <style scoped>
+/* the files / events switch sits in the search bar, at the height and fill of the controls beside it */
 .modebar {
-  margin-bottom: 10px;
-  max-width: 360px;
+  --ui-control-h: 28px;
+  flex: none;
+  width: 132px;
 }
-.correct-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 4px 0 10px;
-}
-.correct-hint {
-  margin: 4px 0 10px;
-}
-.filters-toggle {
-  display: none;
-  width: 100%;
-  margin-bottom: 8px;
-  text-align: left;
+.modebar :deep(.segmented.n-radio-group.n-radio-group--button-group) {
+  --n-height: 22px !important;
+  padding: 2px;
+  gap: 2px;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  font-size: 14px;
 }
 @media (max-width: 600px) {
-  .filters-toggle {
-    display: block;
-  }
-  .filters.folded {
-    display: none;
+  .modebar {
+    width: 100%;
   }
 }
-.filters {
+.summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  align-items: flex-end;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.85rem;
-  min-width: 0;
-  width: 190px;
-}
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.85rem;
-  min-width: 0;
-}
-label input,
-label select {
-  max-width: 11rem;
-}
-.clear {
-  align-self: center;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 10px;
 }
 .count {
-  margin: 0 0 10px;
+  margin: 0;
   color: var(--muted);
 }
 .search__grid {
@@ -494,13 +415,12 @@ label select {
   padding: 0 6px;
   background: rgba(0, 0, 0, 0.7);
   border-radius: 4px;
-
-  :deep(.stars) {
-    font-size: 0.75rem;
-  }
-  :deep(.stars > :not(.on)) {
-    color: rgb(255 255 255 / 0.35);
-  }
+}
+.rate :deep(.stars) {
+  font-size: 0.75rem;
+}
+.rate :deep(.stars > :not(.on)) {
+  color: rgb(255 255 255 / 0.35);
 }
 .flag {
   position: absolute;
