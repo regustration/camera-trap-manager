@@ -12,6 +12,7 @@ import { createInterface } from "node:readline";
 import { hashPassword, validatePassword } from "./auth/password.ts";
 import { LocalInbox, importFiles, inboxConfig, pendingProxies, putReport, r2FromEnv, reportStoreFromEnv, scanInbox, syncProxies } from "@ctm/services";
 import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
+import { logTaxaImport } from "./services/taxa-update.ts";
 import { enqueueMissingDerived, jobSummary, migrateThumbnailsToDb, requeueFailed } from "./services/jobs.ts";
 import { recomputeDeploymentTimes } from "@ctm/services";
 import { backupKeyVideos } from "./services/video-backup.ts";
@@ -247,6 +248,8 @@ try {
     const dry = args.includes("--dry-run");
     const r = await importSnapshot(prisma, snap, `TaiCOL ${snap.fetchedAt.slice(0, 10)}`, { dryRun: dry });
     if (dry) console.log("--dry-run: nothing was written to the database");
+    else await logTaxaImport(prisma, null, "cli", `TaiCOL ${snap.fetchedAt.slice(0, 10)}`, r);
+    if (r.gbifFailed) console.log(`GBIF did not answer for ${r.gbifFailed} entries: their earlier key is kept`);
     console.log(`${r.total} taxa: ${r.created} new, ${r.updated} updated, ${r.removed} removed (no longer listed), ${r.keptInUse} no longer listed but kept (a project uses them)`);
     console.log(`GBIF key: ${r.byOutcome.EXACT} exact, ${r.byOutcome.SYNONYM} via accepted name, ${r.byOutcome.REVIEW} to review, ${r.byOutcome.NONE} none`);
     const reviewFile = join(dirname(file), "review.csv");

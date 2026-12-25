@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./report": "./src/report-browser.ts",
-    "./schedule": "./src/schedule.ts"
+    "./schedule": "./src/schedule.ts",
+    "./taxa": "./src/taxa.ts"
   },
   "scripts": {
     "test": "vitest run",

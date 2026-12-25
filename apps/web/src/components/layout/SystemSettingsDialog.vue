@@ -1,5 +1,5 @@
 <script lang="ts">
-export type SystemSettingsTab = "appearance" | "account" | "projects" | "users";
+export type SystemSettingsTab = "appearance" | "account" | "projects" | "users" | "taxa";
 </script>
 
 <script setup lang="ts">
@@ -12,6 +12,7 @@ const AppearancePanel = defineAsyncComponent(() => import("./AppearancePanel.vue
 const AccountPanel = defineAsyncComponent(() => import("./AccountPanel.vue"));
 const ProjectsPanel = defineAsyncComponent(() => import("@/components/project/ProjectsPanel.vue"));
 const UsersPanel = defineAsyncComponent(() => import("@/components/project/UsersPanel.vue"));
+const CatalogAdminPanel = defineAsyncComponent(() => import("@/components/species/CatalogAdminPanel.vue"));
 
 const props = defineProps<{ me: MeResponse }>();
 const tab = defineModel<SystemSettingsTab>("tab", { required: true });
@@ -24,6 +25,7 @@ const tabs = computed(() =>
       { key: "account", label: "帳號", show: true },
       { key: "projects", label: "專案管理", show: true },
       { key: "users", label: "使用者", show: props.me.user.isSuperuser },
+      { key: "taxa", label: "物種名錄", show: props.me.user.isSuperuser },
     ] as const
   ).filter((t) => t.show),
 );
@@ -40,4 +42,5 @@ const tabs = computed(() =>
       @settings="emit('project-settings', $event)"
     )
     UsersPanel(v-else-if="tab === 'users' && me.user.isSuperuser" :current-user-id="me.user.id")
+    CatalogAdminPanel(v-else-if="tab === 'taxa' && me.user.isSuperuser")
 </template>

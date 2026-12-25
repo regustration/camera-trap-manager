@@ -92,7 +92,7 @@ scripts/          資料庫備份、驗證、還原（db-backup.ts）
 - 事件（60 秒內的檔案自動分組）、觀察紀錄（類型、物種、數量、年齡階段、性別、行為、備註）；重新分組時標記跟著事件走。
 - 快速標記（1–9 物種鍵、B／H／V／X、Z 復原）、標完自動跳下一個未標記、批次標空拍（不覆蓋已有標記）。
 - 內嵌播放器：自訂控制列、逐格、變速、全螢幕、瀏覽版／原始檔切換、截圖模式、預先載入下一個事件；檔案列表與播放視窗可評星、寫備註、標備份（K）。
-- **物種名錄**：TaiCOL 現存台灣的哺乳類、鳥類、爬蟲類與兩棲類（含亞種）加 GBIF key；`pnpm cli import-taxa` 匯入，標記面板與物種清單可搜尋並加入專案；Camtrap DP 匯出帶 taxonID 與階層。維護方式見 [species-catalog-maintenance-plan.md](species-catalog-maintenance-plan.md)。
+- **物種名錄**：TaiCOL 現存台灣的哺乳類、鳥類、爬蟲類與兩棲類（含亞種）加 GBIF key；系統設定「物種名錄」分頁（系統管理員）可瀏覽總表、預覽差異後更新，也可用 `pnpm cli import-taxa`；標記面板與物種清單可搜尋並加入專案；Camtrap DP 匯出帶 taxonID 與階層。維護方式見 [species-catalog-maintenance-plan.md](species-catalog-maintenance-plan.md)。
 - Camtrap DP 1.0 匯出：用官方 table schema 驗證，下載前先列出問題。
 
 ### 備份（詳見 [backup.md](backup.md)）

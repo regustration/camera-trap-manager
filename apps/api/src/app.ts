@@ -18,7 +18,9 @@ import { registerUserRoutes } from "./routes-users.ts";
 import { registerDashboardRoutes } from "./routes-dashboard.ts";
 import { registerSpeciesLinkRoutes } from "./routes-species-link.ts";
 import { registerStatsRoutes } from "./routes-stats.ts";
+import { registerTaxaAdminRoutes } from "./routes-taxa-admin.ts";
 import { registerTaxaRoutes } from "./routes-taxa.ts";
+import type { TaxaFiles } from "./services/taxa-update.ts";
 import { registerTaggingRoutes } from "./routes-tagging.ts";
 import { registerTripRoutes } from "./routes-trips.ts";
 import { registerRecoveryRoutes } from "./routes-recovery.ts";
@@ -35,6 +37,8 @@ export interface AppDeps {
   reports?: ReportDeps;
   /** Signs R2 play addresses for browser versions. Left out = they are streamed from this machine. */
   proxyStore?: ProxySigner;
+  /** Where the species list snapshots are (default: data/taxa). Tests point it elsewhere. */
+  taxaFiles?: TaxaFiles;
 }
 
 export interface AppOptions extends AuthRouteOptions {
@@ -104,6 +108,7 @@ export async function buildApp(deps?: AppDeps, opts: AppOptions = {}) {
     registerStatsRoutes(app, deps.prisma);
     registerDashboardRoutes(app, deps.prisma);
     registerTaxaRoutes(app, deps.prisma);
+    registerTaxaAdminRoutes(app, deps.prisma, { fetchJson: deps.fetchJson, files: deps.taxaFiles });
     registerSpeciesLinkRoutes(app, deps.prisma, deps.fetchJson);
     if (deps.reports) registerReportRoutes(app, deps.prisma, deps.reports);
     registerPublicReportRoutes(app, deps.prisma, opts.reportViewer);

@@ -15,6 +15,7 @@ import { reportsApi } from "./reports";
 import { searchApi } from "./search";
 import { speciesApi } from "./species";
 import { statsApi } from "./stats";
+import { taxaAdminApi } from "./taxa-admin";
 import { tripsApi } from "./trips";
 import { usersApi } from "./users";
 
@@ -34,6 +35,7 @@ export type * from "./reports";
 export type * from "./search";
 export type * from "./species";
 export type * from "./stats";
+export type * from "./taxa-admin";
 export type * from "./trips";
 export type * from "./users";
 
@@ -50,6 +52,7 @@ export const api = {
   ...speciesApi,
   ...searchApi,
   ...statsApi,
+  ...taxaAdminApi,
   ...dashboardApi,
   ...reportsApi,
   ...importsApi,
