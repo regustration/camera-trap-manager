@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { MeResponse } from "@/api";
 import { floatNextTo } from "@/lib/floating";
 import { ROLE_LABEL } from "@/lib/format";
+import { isDark, setTheme } from "@/lib/theme";
 
 export type PageKey =
   | "overview"
@@ -74,6 +75,8 @@ const ICONS: Record<string, string[]> = {
   layers: ["m12 2 10 5-10 5L2 7z", "m2 17 10 5 10-5", "m2 12 10 5 10-5"],
   shield: ["M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"],
   settings: ["M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.2a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.2a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
+  sun: ["M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z", "M12 2v2", "M12 20v2", "m4.9 4.9 1.4 1.4", "m17.7 17.7 1.4 1.4", "M2 12h2", "M20 12h2", "m6.3 17.7-1.4 1.4", "m19.1 4.9-1.4 1.4"],
+  moon: ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"],
   user: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"],
   logout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"],
 };
@@ -137,11 +140,40 @@ function choose(id: string) {
   if (id !== props.activeProject?.id) emit("switch-project", id);
   emit("close");
 }
+// ---- account menu: opens upwards from the row at the bottom
+const accountOpen = ref(false);
+const accountEl = ref<HTMLElement | null>(null);
+const accountBtn = ref<HTMLElement | null>(null);
+const accountMenu = ref<HTMLElement | null>(null);
+let stopAccountFloat: (() => void) | null = null;
+watch(accountMenu, (el) => {
+  stopAccountFloat?.();
+  stopAccountFloat = el && accountBtn.value ? floatNextTo(accountBtn.value, el, { placement: "top-start", onHidden: () => (accountOpen.value = false) }) : null;
+});
+onBeforeUnmount(() => stopAccountFloat?.());
+const userName = computed(() => props.me.user.name ?? props.me.user.email);
+const userInitial = computed(() => (userName.value.trim()[0] ?? "?").toUpperCase());
+function openSettings() {
+  accountOpen.value = false;
+  emit("system-settings");
+  emit("close");
+}
+function signOut() {
+  accountOpen.value = false;
+  emit("logout");
+}
+
 function onDocClick(e: MouseEvent) {
   if (menuOpen.value && switcherEl.value && !switcherEl.value.contains(e.target as Node)) menuOpen.value = false;
+  if (accountOpen.value && accountEl.value && !accountEl.value.contains(e.target as Node)) accountOpen.value = false;
 }
 function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape" && menuOpen.value) menuOpen.value = false;
+  if (e.key !== "Escape") return;
+  if (menuOpen.value) menuOpen.value = false;
+  if (accountOpen.value) {
+    accountOpen.value = false;
+    accountBtn.value?.focus();
+  }
 }
 onMounted(() => {
   document.addEventListener("click", onDocClick);
@@ -236,22 +268,38 @@ onBeforeUnmount(() => {
                 path(v-for="d in ICONS[it.icon]" :key="d" :d="d")
               span.lbl(v-if="!collapsed") {{ it.label }}
               span.count(v-if="badges[it.key]" :class="{ dot: collapsed }") {{ collapsed ? "" : badges[it.key] }}
-    .foot
-      button.item(
+    .foot(ref="accountEl")
+      button.account(
+        ref="accountBtn"
         type="button"
-        aria-haspopup="dialog"
-        :title="collapsed ? '系統設定' : me.user.email"
-        @click="emit('system-settings'); emit('close')"
+        :aria-expanded="accountOpen"
+        :aria-label="`帳號選單：${userName}`"
+        :title="me.user.email"
+        @click="accountOpen = !accountOpen"
       )
-        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-          path(v-for="d in ICONS.settings" :key="d" :d="d")
-        span.lbl.who(v-if="!collapsed")
-          | 系統設定
-          span.role {{ me.user.name ?? me.user.email }}{{ activeProject ? ` · ${ROLE_LABEL[activeProject.role]}` : "" }}
-      button.item(type="button" :title="collapsed ? '登出' : ''" @click="emit('logout')")
-        svg.ico(viewBox="0 0 24 24" aria-hidden="true")
-          path(v-for="d in ICONS.logout" :key="d" :d="d")
-        span.lbl(v-if="!collapsed") 登出
+        span.avatar(aria-hidden="true") {{ userInitial }}
+        span.account__text(v-if="!collapsed")
+          span.account__name {{ userName }}
+          template(v-if="activeProject")
+            span.muted(aria-hidden="true") ·
+            span.role {{ ROLE_LABEL[activeProject.role] }}
+        svg.ico.caret(v-if="!collapsed" viewBox="0 0 24 24" aria-hidden="true")
+          path(d="m6 9 6 6 6-6")
+      .menu.account-menu(v-if="accountOpen" ref="accountMenu")
+        button(type="button" aria-haspopup="dialog" @click="openSettings")
+          svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+            path(v-for="d in ICONS.settings" :key="d" :d="d")
+          span.p-name 系統設定
+        button(type="button" role="switch" :aria-checked="isDark" @click="setTheme(isDark ? 'light' : 'dark')")
+          svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+            path(v-for="d in ICONS[isDark ? 'moon' : 'sun']" :key="d" :d="d")
+          span.p-name 外觀主題
+          span.knob(aria-hidden="true" :class="{ on: isDark }")
+        .sep(role="separator")
+        button(type="button" @click="signOut")
+          svg.ico(viewBox="0 0 24 24" aria-hidden="true")
+            path(v-for="d in ICONS.logout" :key="d" :d="d")
+          span.p-name 登出
 </template>
 
 <style scoped>
@@ -544,21 +592,92 @@ onBeforeUnmount(() => {
   background: var(--suspect);
 }
 .foot {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
-.who {
+.account {
   display: flex;
-  flex-direction: column;
-  font-size: 0.93rem;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+  border-radius: 8px;
+}
+/* a wash of the text colour: visible on the sidebar in both themes */
+.account:hover:not(:disabled),
+.account[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  border-color: transparent;
+}
+.account .avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.account__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.account__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+.sidebar.collapsed .account {
+  justify-content: center;
+  padding: 6px 0;
+}
+.caret {
+  transition: transform 0.15s ease;
+}
+.account[aria-expanded="true"] .caret {
+  transform: rotate(180deg);
 }
 .role {
   font-size: 0.9rem;
   color: var(--corrected);
   font-weight: 600;
+}
+.menu.account-menu {
+  min-width: 216px;
+}
+.account-menu .sep {
+  margin: 6px 0;
+}
+.knob {
+  flex: none;
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.15s ease;
+}
+.knob::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  transition: transform 0.15s ease;
+}
+.knob.on {
+  background: var(--accent);
+}
+.knob.on::after {
+  transform: translateX(14px);
 }
 .backdrop {
   display: none;

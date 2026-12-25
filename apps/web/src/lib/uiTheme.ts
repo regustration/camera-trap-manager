@@ -48,7 +48,8 @@ export function createUiTheme(dark: boolean) {
       buttonHeightMedium: "24px",
       buttonBoxShadowHover: "none",
     },
-    Card: { borderRadius: "16px" },
+    // compact dialog and card headers (the default is 19/24px padding and an 18px title)
+    Card: { borderRadius: "16px", paddingMedium: "10px 16px 12px", titleFontSizeMedium: "15px" },
     Form: { labelFontWeight: "600" },
   } satisfies GlobalThemeOverrides;
 

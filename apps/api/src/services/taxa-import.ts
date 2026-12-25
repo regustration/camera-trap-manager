@@ -102,12 +102,13 @@ export async function matchGbif(name: string, fetchJson: FetchJson = httpJson): 
 
 export async function collectTaxa(
   groups: string[],
-  opts: { fetchJson?: FetchJson; concurrency?: number; log?: (s: string) => void } = {},
+  opts: { fetchJson?: FetchJson; concurrency?: number; log?: (s: string) => void; onProgress?: (done: number, total: number) => void } = {},
 ): Promise<TaxaSnapshot> {
   const fetchJson = opts.fetchJson ?? httpJson;
   const log = opts.log ?? (() => {});
   const entries = (await fetchTaicol(groups, fetchJson, log)).map(toCatalogEntry);
   const taxa: TaxaSnapshot["taxa"] = new Array(entries.length);
+  opts.onProgress?.(0, entries.length);
   let next = 0;
   let done = 0;
   const worker = async () => {
@@ -115,6 +116,7 @@ export async function collectTaxa(
       const i = next++;
       taxa[i] = { entry: entries[i]!, gbif: await matchGbif(entries[i]!.scientificName, fetchJson) };
       if (++done % 200 === 0) log(`GBIF ${done}/${entries.length}`);
+      opts.onProgress?.(done, entries.length);
     }
   };
   await Promise.all(Array.from({ length: opts.concurrency ?? 6 }, worker));
@@ -129,14 +131,16 @@ export interface ImportReport {
   removed: number;
   /** Not in this snapshot, but a project's species points at them: kept, so its export keeps the classification. */
   keptInUse: number;
+  /** Already listed, but GBIF did not answer this time: the earlier key is kept. */
+  gbifFailed: number;
   byOutcome: Record<GbifOutcome, number>;
   /** Entries without a safe GBIF key, for a person to look at. */
   review: Array<{ taicolId: string; scientificName: string; commonNameZh: string | null; rank: string; outcome: GbifOutcome; gbifRank: string | null; gbifMatchType: string | null }>;
-  /** What this import changes about protection level, IUCN category and scientific name, for a person to check against the official notice. */
+  /** What this import changes (entries, names, protection level, IUCN, GBIF key), for a person to check against the official notice. */
   changes: CatalogChange[];
 }
 
-export type ChangeKind = "LEVEL_CHANGED" | "IUCN_CHANGED" | "NAME_CHANGED" | "NEW_PROTECTED" | "REMOVED" | "KEPT_IN_USE";
+export type ChangeKind = "LEVEL_CHANGED" | "IUCN_CHANGED" | "NAME_CHANGED" | "COMMON_CHANGED" | "GBIF_CHANGED" | "NEW_PROTECTED" | "ADDED" | "REMOVED" | "KEPT_IN_USE";
 
 // a type alias (not an interface) so it can be handed to toCsv
 export type CatalogChange = {
@@ -150,10 +154,17 @@ export type CatalogChange = {
   projectsUsing: number;
 };
 
+/** A real import is one transaction: a failure part way leaves the list as it was. */
 export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, sourceVersion: string, opts: { dryRun?: boolean } = {}): Promise<ImportReport> {
-  const dry = opts.dryRun === true;
+  if (opts.dryRun === true) return applySnapshot(prisma, snap, sourceVersion, true);
+  return prisma.$transaction((tx) => applySnapshot(tx, snap, sourceVersion, false), { maxWait: 10_000, timeout: 300_000 });
+}
+
+type Db = Pick<PrismaClient, "taxonCatalog" | "species">;
+
+async function applySnapshot(prisma: Db, snap: TaxaSnapshot, sourceVersion: string, dry: boolean): Promise<ImportReport> {
   const before = new Map(
-    (await prisma.taxonCatalog.findMany({ select: { taicolId: true, scientificName: true, commonNameZh: true, protectedLevel: true, iucn: true } })).map((r) => [r.taicolId, r]),
+    (await prisma.taxonCatalog.findMany({ select: { taicolId: true, scientificName: true, commonNameZh: true, protectedLevel: true, iucn: true, gbifKey: true, gbifMatch: true } })).map((r) => [r.taicolId, r]),
   );
   const existing = new Set(before.keys());
   const usage = new Map<string, number>();
@@ -165,6 +176,7 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
     updated: 0,
     removed: 0,
     keptInUse: 0,
+    gbifFailed: 0,
     byOutcome: { EXACT: 0, SYNONYM: 0, REVIEW: 0, NONE: 0 },
     review: [],
     changes,
@@ -173,7 +185,11 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
 
   for (const { entry, gbif } of snap.taxa) {
     inSnapshot.add(entry.taicolId);
-    const { gbifKey, gbifMatch } = decideGbif(entry, gbif);
+    const old = before.get(entry.taicolId);
+    // null = the request failed (a "no match" answer is an object): do not wipe a key over a network problem
+    const unanswered = gbif === null && old !== undefined && old.scientificName === entry.scientificName;
+    if (unanswered) report.gbifFailed++;
+    const { gbifKey, gbifMatch } = unanswered ? { gbifKey: old.gbifKey, gbifMatch: (old.gbifMatch ?? "NONE") as GbifOutcome } : decideGbif(entry, gbif);
     report.byOutcome[gbifMatch]++;
     if (gbifKey === null) {
       report.review.push({
@@ -186,14 +202,16 @@ export async function importSnapshot(prisma: PrismaClient, snap: TaxaSnapshot, s
         gbifMatchType: gbif?.matchType ?? null,
       });
     }
-    const old = before.get(entry.taicolId);
     const note = (kind: ChangeKind, from: string | null, to: string | null) =>
       changes.push({ kind, taicolId: entry.taicolId, scientificName: entry.scientificName, commonNameZh: entry.commonNameZh, from, to, projectsUsing: usage.get(entry.taicolId) ?? 0 });
     if (old) {
       if ((old.protectedLevel ?? null) !== (entry.protectedLevel ?? null)) note("LEVEL_CHANGED", old.protectedLevel, entry.protectedLevel);
       if ((old.iucn ?? null) !== (entry.iucn ?? null)) note("IUCN_CHANGED", old.iucn, entry.iucn);
       if (old.scientificName !== entry.scientificName) note("NAME_CHANGED", old.scientificName, entry.scientificName);
+      if ((old.commonNameZh ?? null) !== (entry.commonNameZh ?? null)) note("COMMON_CHANGED", old.commonNameZh, entry.commonNameZh);
+      if (old.gbifKey !== gbifKey) note("GBIF_CHANGED", old.gbifKey?.toString() ?? null, gbifKey?.toString() ?? null);
     } else if (entry.protectedLevel) note("NEW_PROTECTED", null, entry.protectedLevel);
+    else note("ADDED", null, null);
     // the search text is rebuilt here, so a change to the normalising rules reaches an old snapshot too
     const data = { ...entry, searchKey: buildSearchKey(entry), gbifKey, gbifMatch, sourceVersion };
     const { taicolId, ...update } = data;

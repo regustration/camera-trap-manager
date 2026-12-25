@@ -9,5 +9,7 @@ dist/
 .p0-thumb.jpg
 .storage/
 backups/
+# snapshots fetched from the system settings screen (the committed one is data/taxa/taicol-vertebrates.json)
+data/taxa/fetched/
 /tmp/
 /.claude/launch.json

@@ -4,10 +4,11 @@
 // because the same person can belong to other projects.
 // Accounts are never deleted: they are referenced by audit logs, corrections, observations and imports.
 import type { PrismaClient } from "@ctm/db";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { hashPassword, validatePassword } from "./auth/password.ts";
 import { destroyUserSessions } from "./auth/sessions.ts";
+import { requireSuperuser } from "./auth/superuser.ts";
 
 const email = z.string().trim().toLowerCase().pipe(z.email());
 const password = z.string().max(500);
@@ -25,19 +26,7 @@ export function registerUserRoutes(app: FastifyInstance, prisma: PrismaClient) {
   const audit = (userId: string, action: string, entityId: string, detail?: object) =>
     prisma.auditLog.create({ data: { userId, action, entity: "User", entityId, detail } });
 
-  /** 401 when signed out, 403 when not a system administrator. Reads the flag fresh so a revoke takes effect at once. */
-  async function superuser(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
-    if (!req.user) {
-      void reply.code(401).send({ error: "unauthenticated", message: "請先登入" });
-      return null;
-    }
-    const me = await prisma.user.findUnique({ where: { id: req.user.id }, select: { isSuperuser: true, disabledAt: true } });
-    if (!me?.isSuperuser || me.disabledAt) {
-      void reply.code(403).send({ error: "forbidden", message: "只有系統管理員可以管理帳號" });
-      return null;
-    }
-    return req.user.id;
-  }
+  const superuser = requireSuperuser(prisma, "只有系統管理員可以管理帳號");
 
   /** Active system administrators other than `exceptId`. */
   const otherActiveSuperusers = (exceptId: string) =>

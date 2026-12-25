@@ -1478,7 +1478,7 @@ function openDeployment(id: string) {
       @toggle="toggleSidebar"
       @close="drawerOpen = false"
       @logout="leaveReport(logout)"
-      @system-settings="tab => (systemDialog = tab ?? 'appearance')"
+      @system-settings="tab => (systemDialog = tab ?? 'account')"
     )
     .content(:inert="narrow && drawerOpen")
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there

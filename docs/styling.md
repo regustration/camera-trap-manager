@@ -11,6 +11,7 @@
 - [正式入口](../apps/web/src/main.ts) 掛載一次 [UiProvider](../apps/web/src/components/shared/UiProvider.vue)。內部的 `NConfigProvider` 使用 `abstract`、`preflight-style-disabled`、`zhTW` 和 `dateZhTW`。正式入口由 [theme.ts](../apps/web/src/lib/theme.ts) 的 `isDark` 提供即時結果。
 - 主題值統一在 [uiTheme.ts](../apps/web/src/lib/uiTheme.ts) 定義。淺色以暖灰底、米白卡片與森林綠為主，深色用深綠灰底與亮綠。一般按鈕主色為淺色模式 `#21694e`、深色模式 `#79d2ad`。自訂控制項和彈層從根元素繼承 `--ui-primary`、`--ui-accent`、`--ui-muted`、`--ui-canvas`、`--ui-paper`、`--ui-wash`、`--ui-border` 和 `--ui-font`。
 - 採精簡尺寸：內文 14px（根字級 87.5%），標準單行欄位與主要按鈕高 32px（`--ui-control-h`），小型控制項高 28px、字級 13px，一般圓角 8px（`--ui-radius`）、卡片 16px（`--ui-card-radius`）。標籤置上，字重 600。表單在可用寬度不足時改成單欄，操作列換行。密集的播放器控制列可保留專用尺寸。
+- 對話框與卡片標題列採緊湊尺寸（內距 10/16px、標題 15px），在 `uiTheme.ts` 的 `Card` 設定。
 - 由主題管理共通外觀。重複的特殊互動放在共用元件內，單一畫面只處理排版。避免在各頁重複覆寫 `.n-*`。
 
 ### 四個共用設計

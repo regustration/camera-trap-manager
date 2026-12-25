@@ -107,7 +107,8 @@ describe.skipIf(!up)("species reference list", () => {
       const snap = await collectTaxa(["Mammalia"], { fetchJson: fakeFetch });
       const withLevel = (id: string, level: string | null) => ({ ...snap, taxa: snap.taxa.map((x) => (x.entry.taicolId === id ? { ...x, entry: { ...x.entry, protectedLevel: level } } : x)) });
       const first = await importSnapshot(prisma, withLevel("t1", "III"), "v1");
-      expect(first.changes).toEqual([expect.objectContaining({ kind: "NEW_PROTECTED", taicolId: "t1", from: null, to: "III" })]);
+      expect(first.changes.filter((c) => c.kind !== "ADDED")).toEqual([expect.objectContaining({ kind: "NEW_PROTECTED", taicolId: "t1", from: null, to: "III" })]);
+      expect(first.changes).toHaveLength(5);
 
       const project = await prisma.project.findFirstOrThrow();
       await prisma.species.create({ data: { projectId: project.id, commonName: "山羌", taicolId: "t1" } });
@@ -128,6 +129,18 @@ describe.skipIf(!up)("species reference list", () => {
       const snap = await collectTaxa(["Mammalia"], { fetchJson: flaky });
       const r = await importSnapshot(prisma, snap, "x");
       expect(r.byOutcome.NONE).toBe(5);
+    });
+
+    it("keeps the earlier GBIF key when GBIF does not answer on a later import", async () => {
+      await importSnapshot(prisma, await collectTaxa(["Mammalia"], { fetchJson: fakeFetch }), "v1");
+      const flaky = async (url: string) => {
+        if (url.includes("api.gbif.org")) throw new Error("network down");
+        return fakeFetch(url);
+      };
+      const r = await importSnapshot(prisma, await collectTaxa(["Mammalia"], { fetchJson: flaky }), "v2");
+      expect(r.gbifFailed).toBe(5);
+      expect(r.changes).toEqual([]);
+      expect((await prisma.taxonCatalog.findUniqueOrThrow({ where: { taicolId: "t1" } })).gbifKey).toBe(2440946);
     });
   });
 
