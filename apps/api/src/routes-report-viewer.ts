@@ -13,7 +13,9 @@ import {
   type ProjectStats,
   type ReportPayload,
   ReportPayloadError,
+  type ReportLayout,
   buildReportMarkdown,
+  reportSectionBlocks,
   buildReportPayload,
   hasBlockingIssues,
   validateReportMarkdown,
@@ -60,7 +62,8 @@ export function registerReportViewerRoutes(
   deps: { share: ShareProvider | null; viewerUrl?: string | null; store?: ReportStore | null },
   h: ViewerHelpers,
 ) {
-  const markdownOf = (r: LoadedReport) => r.bodyMd ?? buildReportMarkdown(r.bodyText, r.chartKeys);
+  const layoutOf = (r: LoadedReport) => r.layout as ReportLayout | null;
+  const markdownOf = (r: LoadedReport) => r.bodyMd ?? buildReportMarkdown(r.bodyText, r.chartKeys, layoutOf(r));
   const orderedItems = (r: LoadedReport) => [...r.items].sort((a, b) => a.sortOrder - b.sortOrder);
 
   /** The payload for this report as it is now. Deleted media make it fail (they cannot be shown or downloaded). */
@@ -165,7 +168,9 @@ export function registerReportViewerRoutes(
     if (!got) return reply;
     const p = await payloadOf(got.report, got.report.publicRev + 1, new Date());
     try {
-      return { payload: buildReportPayload(p.input), issues: p.issues };
+      // The blocks the editor can move or remove; custom markdown (API only) has none.
+      const sections = got.report.bodyMd === null ? reportSectionBlocks(got.report.bodyText, got.report.chartKeys, layoutOf(got.report)) : [];
+      return { payload: buildReportPayload(p.input), issues: p.issues, sections, hidden: layoutOf(got.report)?.hidden ?? [] };
     } catch (e) {
       if (e instanceof ReportPayloadError) return reply.code(422).send({ error: "invalid_markdown", message: e.message, issues: e.issues });
       throw e;

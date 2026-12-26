@@ -1,7 +1,7 @@
 import { json, request } from "./client";
 import type { PlayableMedia } from "./media";
 import type { ProjectStats } from "./stats";
-import type { ReportPayload } from "@ctm/core/report";
+import type { ReportLayout, ReportPayload, ReportSectionBlock } from "@ctm/core/report";
 
 export interface ReportSummary {
   id: string;
@@ -37,6 +37,8 @@ export interface ReportDetail extends ReportSummary {
   snapshotAt: string;
   needsReview: boolean;
   bodyText: string;
+  /** Ready-made paragraphs by topic, to put into the text. */
+  textSections: Array<{ key: string; label: string; text: string }>;
   summary: ProjectStats["summary"];
   chartKeys: string[];
   metric: "RAI" | "OI";
@@ -122,7 +124,7 @@ export const reportsApi = {
   /** `species`: a species id, "other" or "none"; without it, the best 60 of all. */
   reportCandidates: (id: string, species = "") =>
     request<{ candidates: ReportCandidate[]; filters: ReportCandidateFilter[] }>(`/api/reports/${id}/candidates${species ? `?species=${encodeURIComponent(species)}` : ""}`),
-  updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI"; reviewed?: true }) =>
+  updateReport: (id: string, patch: { title?: string; bodyText?: string; charts?: string[]; metric?: "RAI" | "OI"; reviewed?: true; layout?: ReportLayout }) =>
     request<{ ok: true; chartKeys?: string[] }>(`/api/reports/${id}`, json("PATCH", patch)),
   /** Re-run the statistics with the latest data; the text is kept unless regenerateText. */
   refreshReport: (id: string, regenerateText = false) =>
@@ -133,7 +135,7 @@ export const reportsApi = {
   reportViewer: (id: string) => request<ReportViewerDetail>(`/api/reports/${id}/viewer`),
   saveReportViewer: (id: string, body: { markdown?: string }) =>
     request<{ ok: true; issues: ViewerIssue[] }>(`/api/reports/${id}/viewer`, json("PUT", body)),
-  reportViewerPreview: (id: string) => request<{ payload: ReportPayload; issues: ViewerIssue[] }>(`/api/reports/${id}/viewer/preview`),
+  reportViewerPreview: (id: string) => request<{ payload: ReportPayload; issues: ViewerIssue[]; sections: ReportSectionBlock[]; hidden: string[] }>(`/api/reports/${id}/viewer/preview`),
   publishReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/publish`, json("POST")),
   unpublishReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/unpublish`, json("POST")),
   rotateReportViewer: (id: string) => request<{ state: ViewerState }>(`/api/reports/${id}/viewer/rotate`, json("POST")),

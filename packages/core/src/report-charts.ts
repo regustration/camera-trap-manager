@@ -3,6 +3,7 @@
 //
 // Every chart is a card: title + one-line subtitle (what the numbers mean), labelled axes with units, light grid,
 // value labels on the bars, the highest bar in an accent colour, and a footer with the counting rule.
+import { BADGE_LEGEND, BADGE_SIZE, type SpeciesMarked, badgeShape, bySpeciesGroup, speciesBadges } from "./species-marks.ts";
 import { type AbundanceMetric, METRIC_LABEL, type ProjectStats, abundance } from "./stats.ts";
 
 const FONT = "'Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif";
@@ -16,6 +17,8 @@ const ACCENT_TOP = "#f4a340";
 const ACCENT_BOTTOM = "#d9822b";
 // Not pure white: themedChartSvg tells the card background from the white text and markers by its exact value.
 const CARD_BG = "#fefefe";
+const PROTECTED_INK = "#8a5a00";
+const ALIEN_INK = "#a3306f";
 const HEAD_BG = "#f3f8f5";
 
 const W = 760;
@@ -82,6 +85,28 @@ const empty = (id: string, title: string, subtitle: string, msg: string) =>
 
 const rule = (stats: ProjectStats) => `獨立偵測：同點位同物種 ${stats.independenceMin} 分鐘內合併計為 1 次`;
 
+// ---------------------------------------------------------------- species badges and group headings
+
+/** Room the badges of one species take next to its name. */
+const badgesWidth = (s: SpeciesMarked) => speciesBadges(s).length * (BADGE_SIZE + 3);
+
+/** Outlined badges in a row starting at x, centred on cy. */
+function badges(s: SpeciesMarked, x: number, cy: number): string {
+  let out = "";
+  for (const b of speciesBadges(s)) {
+    const color = b.kind === "alien" ? ALIEN_INK : PROTECTED_INK;
+    out += `<g${tip(b.title)}>${badgeShape(b, num(x), num(cy - BADGE_SIZE / 2), color)}</g>`;
+    x += BADGE_SIZE + 3;
+  }
+  return out;
+}
+
+const HEAD = 24; // a group heading
+const groupHeading = (y: number, text: string, color: string = MUTED) =>
+  `<text x="24" y="${y + 15}" font-size="12" font-weight="700" fill="${color}">${escapeXml(text)}</text>` +
+  `<line x1="24" x2="${W - 24}" y1="${y + 20}" y2="${y + 20}" stroke="${color}" stroke-opacity="0.35"/>`;
+const legendText = (y: number) => `<text x="24" y="${y}" font-size="11.5" fill="${MUTED}">${BADGE_LEGEND}</text>`;
+
 /** Axis title helpers. */
 const xTitle = (cx: number, y: number, text: string) =>
   `<text x="${cx}" y="${y}" font-size="12.5" font-weight="600" text-anchor="middle" fill="${INK}">${escapeXml(text)}</text>`;
@@ -125,17 +150,20 @@ export function speciesChartSvg(stats: ProjectStats, limit = Number.POSITIVE_INF
   const rows = stats.species.slice(0, limit);
   const sub = `長條越長代表越常被拍到，數字後為 ${METRIC_LABEL[metric].short}（${METRIC_LABEL[metric].unit}）`;
   if (!rows.length) return empty("species", title, sub, "尚無已辨識的物種");
-  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5);
+  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5) + Math.max(0, ...rows.map(badgesWidth));
   const right = 150; // room for "320  ·  RAI 51.2" after the longest bar
   const top = 80;
   const rowH = 30;
   const axisH = 52;
   const plotW = W - left - right;
-  const h = top + rows.length * rowH + axisH + 30;
+  const sections = bySpeciesGroup(rows);
+  const headings = sections.filter((g) => g.label).length;
+  const marked = rows.some((r) => speciesBadges(r).length > 0);
+  const plotBottom = top + rows.length * rowH + headings * HEAD;
+  const h = plotBottom + axisH + 30 + (marked ? 18 : 0);
   const max = Math.max(...rows.map((r) => r.detections));
   const { top: axisMax, ticks } = scale(max);
   const x = (v: number) => left + (v / axisMax) * plotW;
-  const plotBottom = top + rows.length * rowH;
   let body = "";
   for (const tk of ticks) {
     body +=
@@ -143,17 +171,30 @@ export function speciesChartSvg(stats: ProjectStats, limit = Number.POSITIVE_INF
       `<text x="${num(x(tk))}" y="${plotBottom + 18}" font-size="12" text-anchor="middle" fill="${MUTED}">${tk}</text>`;
   }
   body += `<line x1="${left}" x2="${left}" y1="${top - 4}" y2="${plotBottom}" stroke="${AXIS}"/>`;
-  rows.forEach((r, i) => {
-    const y = top + i * rowH;
+  let y = top;
+  let hotDone = false;
+  const bar = (r: (typeof rows)[number]) => {
     const len = Math.max(2, Math.round(x(r.detections) - left));
-    const hot = i === 0;
+    const hot = !hotDone && r.detections === max;
+    if (hot) hotDone = true;
+    const bw = badgesWidth(r);
     body +=
-      `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>` +
+      `<text x="${left - 10 - bw}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>` +
       `<rect x="${left}" y="${y + 5}" width="${len}" height="20" rx="4" fill="url(#species-${hot ? "hith" : "barh"})"/>` +
       `<text x="${left + len + 8}" y="${y + 20}" font-size="13" font-weight="600" fill="${INK}">${r.detections} 次<tspan font-weight="400" fill="${MUTED}" font-size="12" dx="14">${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}</tspan></text>` +
-      hit(24, y, W - 48, rowH, tip(r.name, `獨立偵測 ${r.detections} 次`, `${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}（${METRIC_LABEL[metric].unit}）`, `出現於 ${r.deployments} 個點位`));
-  });
+      hit(24, y, W - 48, rowH, tip(r.name, `獨立偵測 ${r.detections} 次`, `${METRIC_LABEL[metric].short} ${abundance(metric, r.detections, stats.summary.cameraDays) ?? "—"}（${METRIC_LABEL[metric].unit}）`, `出現於 ${r.deployments} 個點位`)) +
+      badges(r, left - 7 - bw, y + 15);
+    y += rowH;
+  };
+  for (const section of sections) {
+    if (section.label) {
+      body += groupHeading(y, section.label);
+      y += HEAD;
+    }
+    section.rows.forEach(bar);
+  }
   body += xTitle(left + plotW / 2, plotBottom + 42, "獨立偵測次數（次）");
+  if (marked) body += legendText(h - 32);
   return frame("species", h, title, sub, body, rule(stats));
 }
 
@@ -199,6 +240,89 @@ export function monthlyChartSvg(stats: ProjectStats): string {
   return frame("monthly", h, title, sub, body, rule(stats));
 }
 
+/** The same monthly totals as a line. */
+export function monthlyLineSvg(stats: ProjectStats): string {
+  const title = "每月獨立偵測次數";
+  const sub = "各月份的獨立偵測合計，可看出季節變化";
+  const data = stats.monthly;
+  if (!data.length) return empty("monthly", title, sub, "尚無偵測資料");
+  const h = 360;
+  const l = 66;
+  const r = 24;
+  const t = 90;
+  const b = 78;
+  const ph = h - t - b;
+  const pw = W - l - r;
+  const { top, ticks } = scale(Math.max(...data.map((d) => d.detections)));
+  const x = (i: number) => l + (data.length === 1 ? pw / 2 : (i / (data.length - 1)) * pw);
+  const y = (v: number) => t + ph - (v / top) * ph;
+  let body = "";
+  for (const tk of ticks) {
+    body +=
+      `<line x1="${l}" x2="${W - r}" y1="${num(y(tk))}" y2="${num(y(tk))}" stroke="${tk === 0 ? AXIS : GRID}"/>` +
+      `<text x="${l - 8}" y="${num(y(tk) + 4)}" font-size="12" text-anchor="end" fill="${MUTED}">${tk}</text>`;
+  }
+  const every = Math.ceil(data.length / 12);
+  body += `<polyline points="${data.map((d, i) => `${num(x(i))},${num(y(d.detections))}`).join(" ")}" fill="none" stroke="${BAR_BOTTOM}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  data.forEach((d, i) => {
+    body += `<circle cx="${num(x(i))}" cy="${num(y(d.detections))}" r="3.5" fill="#ffffff" stroke="${BAR_BOTTOM}" stroke-width="2"/>`;
+    body += `<circle cx="${num(x(i))}" cy="${num(y(d.detections))}" r="12" fill="transparent"${tip(d.month.replace("-", "/"), `獨立偵測 ${d.detections} 次`)}/>`;
+    if (i % every === 0) body += `<text x="${num(x(i))}" y="${h - b + 18}" font-size="12" text-anchor="middle" fill="${MUTED}">${escapeXml(d.month.replace("-", "/"))}</text>`;
+  });
+  body += xTitle(l + pw / 2, h - b + 44, "月份（年/月）") + yTitle(20, t + ph / 2, "獨立偵測次數（次）");
+  return frame("monthly", h, title, sub, body, rule(stats));
+}
+
+/** Heatmap of species against months or camera sites; values[row][column] are independent detections. */
+export function gridHeatSvg(stats: ProjectStats, rows: ProjectStats["species"], columns: readonly string[], values: readonly number[][], axis: string): string {
+  const title = "各物種出現分布";
+  const sub = `各物種在不同${axis.replace(/（.*/, "")}的獨立偵測次數；顏色深淺以各物種自己的最大值為準`;
+  if (!rows.length || !columns.length) return empty("hourly", title, sub, "尚無偵測資料");
+  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5) + Math.max(0, ...rows.map(badgesWidth));
+  const right = 96;
+  const slant = columns.length > 6;
+  const sections = bySpeciesGroup(rows.map((r, i) => ({ ...r, i })));
+  const headed = !slant && !!sections[0]?.label; // slanted names do not fit in a heading row
+  const top = slant ? 150 : headed ? 70 : 100;
+  const rowH = 30;
+  const cw = (W - left - right) / columns.length;
+  const plotBottom = top + rows.length * rowH + sections.filter((g) => g.label).length * HEAD;
+  const marked = rows.some((r) => speciesBadges(r).length > 0);
+  const h = plotBottom + 30 + 28 + (marked ? 18 : 0);
+  let body = "";
+  const names = (baseline: number) => {
+    columns.forEach((c, i) => {
+      const cx = num(left + cw * (i + 0.5));
+      const at = slant ? `text-anchor="start" transform="rotate(-45 ${cx} ${baseline})"` : `text-anchor="middle"`;
+      body += `<text x="${cx}" y="${baseline}" font-size="11.5" ${at} fill="${MUTED}">${escapeXml(c.slice(0, 8))}</text>`;
+    });
+  };
+  if (!headed) names(top - 8);
+  let y = top;
+  for (const section of sections) {
+    if (section.label) {
+      body += groupHeading(y, section.label);
+      if (headed) names(y + 15);
+      y += HEAD;
+    }
+    for (const r of section.rows) {
+      const bw = badgesWidth(r);
+      const cells = values[r.i]!;
+      const max = Math.max(1, ...cells);
+      body += `<text x="${left - 10 - bw}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${INK}">${escapeXml(r.name.slice(0, 10))}</text>` + badges(r, left - 7 - bw, y + 15);
+      cells.forEach((v, i) => {
+        const t = v / max;
+        const fill = v === 0 ? "#f1f4f6" : `rgb(${Math.round(222 - t * 180)},${Math.round(240 - t * 128)},${Math.round(230 - t * 148)})`;
+        body += `<rect x="${num(left + cw * i + 1)}" y="${y + 2}" width="${num(Math.max(1, cw - 2))}" height="${rowH - 4}" rx="3" fill="${fill}"${tip(r.name, columns[i]!, `獨立偵測 ${v} 次`)}/>`;
+      });
+      body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${cells.reduce((a, c) => a + c, 0)}</tspan> 次</text>`;
+      y += rowH;
+    }
+  }
+  if (marked) body += legendText(h - 32);
+  return frame("hourly", h, title, sub, body, rule(stats));
+}
+
 /** Heatmap: when each species is active (rows = species, columns = local hour of day). */
 export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
   const title = "各物種出沒時段";
@@ -209,37 +333,42 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
   const aliens = seen.filter((s) => s.alien === true);
   const rows = [...natives, ...aliens];
   if (!rows.length) return empty("hourly", title, sub, "尚無偵測資料");
-  const grouped = natives.length > 0 && aliens.length > 0;
-  const HEAD = 22; // a group heading
-  const GAP = 10; // space before the alien group
-  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5);
+  // By class when the statistics know it; older ones keep the native / alien split.
+  const sections = rows.some((r) => r.group)
+    ? bySpeciesGroup(rows)
+    : [
+        { label: null, rows: natives },
+        { label: natives.length ? "外來種" : null, rows: aliens },
+      ].filter((g) => g.rows.length > 0);
+  const marked = rows.some((r) => speciesBadges(r).length > 0);
+  const left = labelMargin(rows.map((r) => r.name.slice(0, 10)), 13.5) + Math.max(0, ...rows.map(badgesWidth));
   const right = 96;
-  const top = 96;
+  // With group headings the clock scale shares each heading's row; without them it stands once above the grid.
+  const headed = !!sections[0]?.label;
+  const top = headed ? 70 : 96;
   const rowH = 30;
   const cw = (W - left - right) / 24;
-  const plotBottom = top + rows.length * rowH + (grouped ? HEAD + GAP : 0);
-  const h = plotBottom + 40 + 30 + 28;
+  const plotBottom = top + rows.length * rowH + sections.filter((g) => g.label).length * HEAD;
+  const h = plotBottom + 40 + 30 + 28 + (marked ? 18 : 0);
   let body = "";
   // Labels sit on the cell EDGES (the clock time the hour starts), with a tick: "03" is the line between 02:59 and 03:00,
   // so the cell right of it is 03:00-04:00. A label centred on the cell would read like the middle of the hour.
-  for (let i = 0; i <= 24; i += 3) {
-    const x = num(left + cw * i);
-    body +=
-      `<line x1="${x}" x2="${x}" y1="${top - 5}" y2="${top}" stroke="${AXIS}"/>` +
-      `<text x="${x}" y="${top - 9}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
-  }
-  const ALIEN_INK = "#a3306f";
-  const heading = (y: number, text: string, color: string) =>
-    `<text x="24" y="${y + 14}" font-size="12" font-weight="700" fill="${color}">${escapeXml(text)}</text>` +
-    `<line x1="24" x2="${W - 24}" y1="${y + 19}" y2="${y + 19}" stroke="${color}" stroke-opacity="0.35"/>`;
-  rows.forEach((r, ri) => {
+  const clock = (textY: number, tickY: number) => {
+    for (let i = 0; i <= 24; i += 3) {
+      const x = num(left + cw * i);
+      body +=
+        `<line x1="${x}" x2="${x}" y1="${tickY}" y2="${tickY + 4}" stroke="${AXIS}"/>` +
+        `<text x="${x}" y="${textY}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
+    }
+  };
+  if (!headed) clock(top - 9, top - 5);
+  let y = top;
+  const heat = (r: (typeof rows)[number]) => {
     const isAlien = r.alien === true;
-    // only the alien species get a heading: a gap and the label above the first alien row
-    const y = top + ri * rowH + (grouped && isAlien ? HEAD + GAP : 0);
-    if (grouped && ri === natives.length) body += heading(y - HEAD, "外來種", ALIEN_INK);
+    const bw = badgesWidth(r);
     const max = Math.max(...r.hourly);
     const total = r.hourly.reduce((a, b) => a + b, 0);
-    body += `<text x="${left - 10}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${isAlien ? ALIEN_INK : INK}">${escapeXml(r.name.slice(0, 10))}</text>`;
+    body += `<text x="${left - 10 - bw}" y="${y + 19}" font-size="13.5" text-anchor="end" fill="${isAlien ? ALIEN_INK : INK}">${escapeXml(r.name.slice(0, 10))}</text>` + badges(r, left - 7 - bw, y + 15);
     r.hourly.forEach((v, i) => {
       const x = left + cw * i;
       // Per-species scale: the pattern of a rare species stays readable next to a common one.
@@ -250,8 +379,19 @@ export function hourlyChartSvg(stats: ProjectStats, limit = 8): string {
     });
     // Shades show when; the total says how much data the pattern rests on.
     body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${total}</tspan> 次</text>`;
-  });
-  body += `<line x1="${left}" x2="${left}" y1="${top}" y2="${plotBottom}" stroke="${AXIS}"/>`;
+    y += rowH;
+  };
+  for (const section of sections) {
+    if (section.label) {
+      body += groupHeading(y, section.label, section.label === "外來種" ? ALIEN_INK : MUTED);
+      clock(y + 15, y + 20);
+      y += HEAD;
+    }
+    const from = y;
+    section.rows.forEach(heat);
+    body += `<line x1="${left}" x2="${left}" y1="${from}" y2="${y}" stroke="${AXIS}"/>`;
+  }
+  if (marked) body += legendText(h - 32);
   body += xTitle(left + (cw * 24) / 2, plotBottom + 24, "一天中的時刻（時，當地時間）");
   return frame("hourly", h, title, sub, body, `${rule(stats)}；右側為各物種的獨立偵測總次數，顏色深淺以各物種自己的最大值為準`);
 }
@@ -397,8 +537,10 @@ export function trendChartSvg(stats: ProjectStats, metric: AbundanceMetric = "RA
   const ph = h - t - b;
   const pw = W - l - r;
   const n = tr.months.length;
+  const marksOf = (s: { speciesId: string | null; name: string }) => stats.species.find((x) => x.speciesId === s.speciesId && x.name === s.name) ?? {};
   const series = tr.species.map((s) => ({
     name: s.name,
+    marks: marksOf(s),
     pts: s.detections.map((c, i) => ((tr.cameraDays[i] ?? 0) >= 1 ? abundance(metric, c, tr.cameraDays[i]!) : null)),
   }));
   const { top, ticks } = scale(Math.max(0, ...series.flatMap((s) => s.pts.map((v) => v ?? 0))));
@@ -440,8 +582,9 @@ export function trendChartSvg(stats: ProjectStats, metric: AbundanceMetric = "RA
     const color = SERIES[si % SERIES.length]!;
     const label = s.name.slice(0, 8);
     body += `<line x1="${lx}" x2="${lx + 22}" y1="${h - 34}" y2="${h - 34}" stroke="${color}" stroke-width="2.5"/><circle cx="${lx + 11}" cy="${h - 34}" r="3.5" fill="#ffffff" stroke="${color}" stroke-width="2"/>` +
-      `<text x="${lx + 30}" y="${h - 30}" font-size="12.5" fill="${INK}">${escapeXml(label)}</text>`;
-    lx += 30 + label.length * 13 + 22;
+      `<text x="${lx + 30}" y="${h - 30}" font-size="12.5" fill="${INK}">${escapeXml(label)}</text>` +
+      badges(s.marks, lx + 33 + label.length * 13, h - 34);
+    lx += 30 + label.length * 13 + badgesWidth(s.marks) + 22;
   });
   body += xTitle(l + pw / 2, h - b + 44, "月份（年/月）") + yTitle(20, t + ph / 2, metricTitle(metric));
   return frame("trend", h, title, sub, body, "當月調查努力量不足 1 台日時不畫點（線會中斷）");
@@ -466,6 +609,8 @@ export const CHART_CSS_VARS = [
   ["--chart-hot-bottom", ACCENT_BOTTOM],
   // Heat-map cells: nothing seen, and the ramp from a little (lo) to the most for that species (hi).
   ["--chart-cell-empty", "#f1f4f6"],
+  ["--chart-protected", PROTECTED_INK],
+  ["--chart-alien", ALIEN_INK],
 ] as const;
 
 /** Ends of the heat-map ramp as drawn in hourlyChartSvg (rgb(222,240,230) -> rgb(42,128,82)). */

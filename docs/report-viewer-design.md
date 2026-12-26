@@ -120,6 +120,9 @@ interface ReportPayload {
 - **安全**：markdown 內的原始 HTML 一律當純文字；連結只允許 `http(s):`、`mailto:`；SVG 只由 viewer 自己用字串產生（經 `escapeXml`），不接受報告內容提供的 SVG；不經 `innerHTML` 接收使用者文字。
 - **剖析器**：用 `markdown-it`（關閉 html）加自訂 block rule；viewer.js 預估 < 150 KB。
 - **遷移**：`Report.bodyText`（純文字、段落以空行分隔）本身就是合法 markdown，但**不沿用此欄位**（實作時改變決定）：當時 Notion 發佈還用 `bodyText` 組頁面。改為新欄位 `Report.bodyMd`：`null` 時由 `buildReportMarkdown(bodyText, chartKeys)` 現場產生草稿，第一次在「報告網站」分頁編輯後才存入。`bodyText` 仍是統計產生的草稿文字，供「文字」分頁與「整份預覽」使用。
+- **讀者的圖表互動**：物種、相機點位、圖型（長條／折線／表格）與熱圖橫軸（時段／月份／點位）可在頁面上選，不儲存。`stats.cube`（物種×點位×月×時的獨立偵測次數，以索引表示，無 id 與座標）讓瀏覽器重算；舊快照沒有 cube 時只提供物種篩選等項目。
+- **區塊排版**：`bodyMd` 為 null 時，頁面分成區塊：文字（摘要與重點發現）、每張圖表或統計表、精選影像。`Report.layout`（`{order, hidden}`）記錄「整份預覽」調整的順序與隱藏的文字／影像區塊；移除圖表等同在「圖表」分頁取消勾選。預設順序是「調查概況」在最上面（頁首不另放數字卡片），其後是文字、其他圖表、精選影像。payload 格式不變。
+- **物種分群與標籤**：統計快照記錄類群（哺乳類／鳥類／其他）與保育等級（取自 TaxonCatalog）；圖表與物種表依類群分段，以 I／II／III 與「外」標示。舊快照沒有這些欄位，需「更新統計」才會出現。
 
 ## 6. 發佈流程
 

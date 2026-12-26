@@ -15,7 +15,11 @@ import {
   REPORT_CHART_KEYS,
   type FeaturedCandidate,
   type ProjectStats,
+  buildReportSections,
   buildReportText,
+  REPORT_BLOCK_KEYS,
+  TEXT_BLOCK,
+  MEDIA_BLOCK,
   defaultReportTitle,
   pickFeatured,
   reportCharts,
@@ -61,6 +65,9 @@ const patchBody = z.object({
   charts: chartKeysSchema.optional(),
   metric: metricSchema.optional(),
   reviewed: z.literal(true).optional(),
+  layout: z
+    .object({ order: z.array(z.enum(REPORT_BLOCK_KEYS as [string, ...string[]])).max(REPORT_BLOCK_KEYS.length), hidden: z.array(z.enum([TEXT_BLOCK, MEDIA_BLOCK])).max(2) })
+    .optional(),
 });
 // Record which metric the text was generated or checked against in the same snapshot.
 // A stats-only refresh invalidates that check. Older snapshots lack this field.
@@ -265,6 +272,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       charts: reportCharts(stats, renderedKeys, report!.metric as AbundanceMetric),
       speciesTable: renderedKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
       chartCatalog: REPORT_CHART_CATALOG,
+      textSections: buildReportSections(stats, report!.metric as AbundanceMetric),
       items: await describeItems(report!),
       shareReady: !!deps.share,
     };

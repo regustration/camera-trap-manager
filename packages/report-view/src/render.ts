@@ -1,4 +1,4 @@
-// Draws a ReportPayload into an element: header, summary numbers, then the markdown with its charts, tables and media.
+// Draws a ReportPayload into an element: header, then the markdown with its charts, tables and media.
 // Used by the public viewer and by the editor preview, so what the editor sees is what a reader gets.
 //
 // Safety: markdown is rendered with raw HTML switched off, so report text can never put markup on the page; the only
@@ -7,7 +7,13 @@ import {
   type ReportBlock,
   type ReportPayload,
   type PublicReportItem,
+  BADGE_LEGEND,
   METRIC_LABEL,
+  bySpeciesGroup,
+  speciesBadges,
+  badgeSvg,
+  exploreChart,
+  exploreOptions,
   expandStats,
   parseReportMarkdown,
   reportCharts,
@@ -15,11 +21,14 @@ import {
   themedChartSvg,
 } from "@ctm/core/report";
 import MarkdownIt from "markdown-it";
+import { exploreBar } from "./explore.ts";
 import { formatDay, formatDayTime, formatSize, slashDay } from "./format.ts";
 
 export interface RenderOptions {
   /** Address of the n-th featured thumbnail (1-based), or null when there is none to show. */
   thumbUrl: (n: number) => string | null;
+  /** The payload's markdown split into the editor's blocks: each is wrapped in an element with data-block. */
+  sections?: ReadonlyArray<{ key: string; markdown: string }>;
 }
 
 const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false });
@@ -38,11 +47,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 export function renderReport(root: HTMLElement, payload: ReportPayload, opts: RenderOptions): void {
-  const { blocks } = parseReportMarkdown(payload.markdown);
   const doc = el("article", "rv-doc");
-  doc.append(header(payload), tiles(payload));
+  doc.append(header(payload));
   const body = el("div", "rv-body");
-  for (const b of blocks) body.append(...renderBlock(b, payload, opts));
+  const draw = (markdown: string) => parseReportMarkdown(markdown).blocks.flatMap((b) => renderBlock(b, payload, opts));
+  if (opts.sections?.length) {
+    for (const s of opts.sections) {
+      const block = el("section", "rv-block");
+      block.dataset.block = s.key;
+      block.append(...draw(s.markdown));
+      body.append(block);
+    }
+  } else body.append(...draw(payload.markdown));
   doc.append(body, footer(payload));
   root.replaceChildren(doc);
 }
@@ -56,26 +72,6 @@ function header(p: ReportPayload): HTMLElement {
   return head;
 }
 
-/** The four numbers a survey report is read for. */
-function tiles(p: ReportPayload): HTMLElement {
-  const s = p.stats.summary;
-  const items: Array<[string, string, string]> = [
-    ["相機點位", String(s.deployments), "個"],
-    ["調查努力量", s.cameraDays.toLocaleString("zh-TW"), "台日"],
-    ["獨立偵測", s.detections.toLocaleString("zh-TW"), "次"],
-    ["已辨識物種", String(s.speciesCount), "種"],
-  ];
-  const list = el("dl", "rv-tiles");
-  for (const [label, value, unit] of items) {
-    const tile = el("div", "rv-tile");
-    const dd = el("dd");
-    dd.append(el("span", "rv-tile-value", value), el("span", "rv-tile-unit", unit));
-    tile.append(el("dt", undefined, label), dd);
-    list.append(tile);
-  }
-  return list;
-}
-
 function footer(p: ReportPayload): HTMLElement {
   const m = METRIC_LABEL[p.metric];
   const f = el("footer", "rv-foot");
@@ -86,6 +82,7 @@ function footer(p: ReportPayload): HTMLElement {
       `獨立偵測：同一點位、同一物種相隔 ${p.stats.independenceMin} 分鐘內的紀錄合併計一次。${m.short}：${m.unit}。`,
     ),
   );
+  if (p.stats.species.some((s) => speciesBadges(s).length)) f.append(el("p", undefined, `${BADGE_LEGEND}。`));
   return f;
 }
 
@@ -99,7 +96,7 @@ function renderBlock(b: ReportBlock, p: ReportPayload, opts: RenderOptions): HTM
     case "chart":
       return [chartFigure(b.key, p)];
     case "table":
-      return [speciesTable(p, b.limit)];
+      return [tableBlock(p, b.limit)];
     case "media":
       return [mediaBlock(b, p, opts)];
     case "note": {
@@ -117,6 +114,10 @@ function renderBlock(b: ReportBlock, p: ReportPayload, opts: RenderOptions): HTM
 
 // ---------------------------------------------------------------- charts
 
+// a magnifier with a plus in it
+const ZOOM_ICON =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></svg>';
+
 function chartFigure(key: string, p: ReportPayload): HTMLElement {
   const chart = reportCharts(p.stats, [key], p.metric)[0];
   const fig = el("figure", "rv-figure");
@@ -125,22 +126,121 @@ function chartFigure(key: string, p: ReportPayload): HTMLElement {
     return fig;
   }
   const scroll = el("div", "rv-scroll");
-  const svgHtml = themedChartSvg(chart.svg);
-  scroll.innerHTML = svgHtml;
-  attachTips(scroll);
-  const svg = scroll.querySelector("svg");
-  if (svg) {
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", chart.caption);
-  }
-  const cap = el("figcaption", "rv-caption");
-  cap.append(el("span", undefined, chart.caption));
-  const zoom = el("button", "rv-link-button", "放大");
+  // One tooltip for the figure, outside the part that is redrawn.
+  attachTips(scroll, fig);
+  let current: string | null = null;
+  const drawSvg = (svg: string) => {
+    current = themedChartSvg(svg);
+    scroll.innerHTML = current;
+    const node = scroll.querySelector("svg");
+    node?.setAttribute("role", "img");
+    node?.setAttribute("aria-label", chart.caption);
+  };
+  // What the chart itself cannot say: a remark about the chosen view, or the title of a view that is not a drawing.
+  const note = el("p", "rv-chart-note");
+  note.hidden = true;
+  const say = (text = "") => {
+    note.textContent = text;
+    note.hidden = !text;
+  };
+  const zoom = el("button", "rv-zoom-button");
   zoom.type = "button";
-  zoom.addEventListener("click", () => openZoom(fig.closest<HTMLElement>(".rv") ?? document.body, chart.caption, svgHtml));
-  cap.append(zoom);
-  fig.append(scroll, cap);
+  zoom.title = "放大";
+  zoom.setAttribute("aria-label", `放大：${chart.caption}`);
+  zoom.innerHTML = ZOOM_ICON;
+  zoom.addEventListener("click", () => {
+    if (current) openZoom(fig.closest<HTMLElement>(".rv") ?? document.body, chart.caption, current);
+  });
+  // the button sits over the right end of the title band the chart draws, and stays put when the chart scrolls
+  const stage = el("div", "rv-stage");
+  stage.append(scroll, zoom);
+  drawSvg(chart.svg);
+  const options = exploreOptions(p.stats, key);
+  if (options) {
+    fig.append(
+      exploreBar(p.stats, key, options, (view) => {
+        say();
+        zoom.hidden = false;
+        if (!view) return drawSvg(chart.svg);
+        const out = exploreChart(p.stats, key, p.metric, view);
+        if (out.type === "svg") {
+          drawSvg(out.svg);
+          say(out.note);
+          return;
+        }
+        current = null;
+        zoom.hidden = true;
+        say(chart.caption);
+        if (out.type === "empty") scroll.replaceChildren(el("p", "rv-empty", out.message));
+        else if (out.type === "speciesTable") scroll.replaceChildren(speciesTable({ ...p, stats: out.stats }, Number.POSITIVE_INFINITY));
+        else scroll.replaceChildren(dataTable(chart.caption, out.head, out.rows));
+      }),
+    );
+  }
+  fig.append(note, stage);
   return fig;
+}
+
+/** The species table block, with the same species and site choice as the charts. */
+function tableBlock(p: ReportPayload, limit: number): HTMLElement {
+  const options = exploreOptions(p.stats, "speciesTable");
+  if (!options) return speciesTable(p, limit);
+  const box = el("div", "rv-figure");
+  const holder = el("div");
+  holder.append(speciesTable(p, limit));
+  box.append(
+    exploreBar(p.stats, "speciesTable", options, (view) => {
+      if (!view) return holder.replaceChildren(speciesTable(p, limit));
+      const out = exploreChart(p.stats, "speciesTable", p.metric, view);
+      holder.replaceChildren(out.type === "speciesTable" ? speciesTable({ ...p, stats: out.stats }, limit) : el("p", "rv-empty", out.type === "empty" ? out.message : ""));
+    }),
+    holder,
+  );
+  return box;
+}
+
+/** A plain sortable table: the first column is a name, the rest are numbers. */
+function dataTable(caption: string, head: readonly string[], rows: ReadonlyArray<ReadonlyArray<string | number | null>>): HTMLElement {
+  const table = el("table", "rv-table");
+  const thead = el("thead");
+  const tbody = el("tbody");
+  const headRow = el("tr");
+  let sort: { col: number; dir: number } | null = null;
+  const draw = () => {
+    const sorted = [...rows];
+    if (sort) {
+      const { col, dir } = sort;
+      sorted.sort((a, b) => {
+        const x = a[col] ?? -1;
+        const y = b[col] ?? -1;
+        return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "zh-TW")) * dir;
+      });
+    }
+    tbody.replaceChildren(
+      ...sorted.map((r) => {
+        const tr = el("tr");
+        r.forEach((v, i) => tr.append(el("td", i ? "rv-num" : undefined, v === null ? "—" : String(v))));
+        return tr;
+      }),
+    );
+    [...headRow.children].forEach((th, i) => th.setAttribute("aria-sort", sort?.col === i ? (sort.dir === 1 ? "ascending" : "descending") : "none"));
+  };
+  head.forEach((label, i) => {
+    const th = el("th", i ? "rv-num" : undefined);
+    th.scope = "col";
+    const btn = el("button", "rv-sort", label);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      sort = { col: i, dir: sort?.col === i ? -sort.dir : i ? -1 : 1 };
+      draw();
+    });
+    th.append(btn);
+    headRow.append(th);
+  });
+  thead.append(headRow);
+  table.append(el("caption", "rv-sr", caption), thead, tbody);
+  draw();
+  return table;
 }
 
 /**
@@ -232,16 +332,35 @@ function speciesTable(p: ReportPayload, limit: number): HTMLElement {
       const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "zh-TW") : (x ?? -1) - (y ?? -1);
       return c * sort.dir || a.name.localeCompare(b.name, "zh-TW");
     });
+    const line = (r: Row) => {
+      const tr = el("tr");
+      cols.forEach((c, i) => {
+        const td = el("td", c.num ? "rv-num" : undefined);
+        td.append(document.createTextNode(c.show(r)));
+        if (i === 0) {
+          for (const b of speciesBadges(r)) {
+            const tag = el("span", `rv-tag rv-tag-${b.kind}`);
+            tag.innerHTML = badgeSvg(b); // fixed text from speciesBadges, never user input
+            tag.title = b.title;
+            tag.setAttribute("role", "img");
+            tag.setAttribute("aria-label", b.title);
+            td.append(tag);
+          }
+        }
+        tr.append(td);
+      });
+      return tr;
+    };
+    // Sorting happens inside each class.
     tbody.replaceChildren(
-      ...sorted.map((r) => {
-        const tr = el("tr");
-        cols.forEach((c, i) => {
-          const td = el("td", c.num ? "rv-num" : undefined);
-          td.append(document.createTextNode(c.show(r)));
-          if (i === 0 && r.alien) td.append(el("span", "rv-tag rv-tag-alien", "外來種"));
-          tr.append(td);
-        });
-        return tr;
+      ...bySpeciesGroup(sorted).flatMap((g) => {
+        if (!g.label) return g.rows.map(line);
+        const head = el("tr", "rv-group");
+        const th = el("th", undefined, g.label);
+        th.colSpan = cols.length;
+        th.scope = "colgroup";
+        head.append(th);
+        return [head, ...g.rows.map(line)];
       }),
     );
     heads.forEach((th, i) => th.setAttribute("aria-sort", i === sort.col ? (sort.dir === 1 ? "ascending" : "descending") : "none"));

@@ -52,13 +52,14 @@ const filterSpecies = ref("");
 const chartKey = ref("");
 /** Changes whenever something the website is made from changes, so the preview and the publish bar reload. */
 const siteTick = ref(0);
-function onSiteChanged() {
+function onSiteChanged(chartKeys?: string[]) {
+  if (chartKeys && report.value) report.value.chartKeys = chartKeys;
   siteTick.value++;
   void loadList();
 }
 const version = computed(() => {
   const r = report.value;
-  return r ? [siteTick.value, r.id, r.title, r.bodyText, r.chartKeys.join(), r.metric, r.snapshotAt, r.items.map((i) => i.mediaId).join()].join("|") : "";
+  return r ? [siteTick.value, r.id, r.title, r.bodyText, r.items.length, r.chartKeys.join(), r.metric, r.snapshotAt, r.items.map((i) => i.mediaId).join()].join("|") : "";
 });
 
 function switchTab(key: TabKey) {
@@ -214,6 +215,24 @@ async function create() {
   }
 }
 
+const bodyBox = ref<HTMLTextAreaElement | null>(null);
+/** Puts a topic paragraph where the cursor is (at the end when the box was never clicked), on lines of its own. */
+function insertSection(text: string) {
+  const el = bodyBox.value;
+  const at = el && document.activeElement === el ? el.selectionStart : body.value.length;
+  const before = body.value.slice(0, at).replace(/\n+$/, "");
+  const after = body.value.slice(at).replace(/^\n+/, "");
+  const head = before ? `${before}\n\n` : "";
+  const next = `${head}${text}${after ? `\n\n${after}` : ""}`;
+  if (next.length > 20_000) return toast("內文最多 20000 字，放不下這個段落", "error");
+  body.value = next;
+  void nextTick(() => {
+    const end = head.length + text.length;
+    el?.focus();
+    el?.setSelectionRange(end, end);
+  });
+}
+
 async function saveText() {
   const r = report.value;
   if (!r || !title.value.trim() || busy.value) return;
@@ -261,6 +280,7 @@ async function changeMetric(metric: "RAI" | "OI") {
     report.value.metric = r.metric;
     report.value.charts = r.charts;
     report.value.speciesTable = r.speciesTable;
+    report.value.textSections = r.textSections;
     report.value.needsReview = r.needsReview;
     toast("已更新圖表指標，原有報告文字已保留。");
   } catch (e) {
@@ -295,6 +315,7 @@ async function refreshStats() {
     report.value.summary = r.summary;
     report.value.charts = r.charts;
     report.value.speciesTable = r.speciesTable;
+    report.value.textSections = r.textSections;
     if (withText) {
       report.value.bodyText = r.bodyText;
       body.value = r.bodyText;
@@ -546,12 +567,16 @@ onMounted(async () => {
         .panel(:id="'rpanel-' + tab" role="tabpanel" :aria-labelledby="'rtab-' + tab")
           template(v-if="tab === 'text'")
             .section-head
-              h2 報告文字
+              h2 摘要與重點發現
               span.small.muted 由統計產生，可自由編輯
+            .topics(role="group" aria-label="插入主題段落")
+              span.small.muted 插入主題段落
+              //- mousedown is stopped so the text keeps its cursor position
+              button(v-for="s in report.textSections" :key="s.key" type="button" :disabled="busy" @mousedown.prevent @click="insertSection(s.text)") ＋ {{ s.label }}
             label.report__field
               | 內文
-              textarea(v-model="body" rows="18" maxlength="20000" :readonly="busy")
-            p.small.muted 更新統計時，預設會保留你編輯的文字。
+              textarea(ref="bodyBox" v-model="body" rows="18" maxlength="20000" :readonly="busy")
+            p.small.muted 「### 」開頭的行在網頁上是小標，「・」開頭的行是清單。更新統計時，預設會保留你編輯的文字。
           template(v-else-if="tab === 'charts'")
             .section-head
               h2 圖表與統計
@@ -596,7 +621,7 @@ onMounted(async () => {
             p.muted.small 變更會立即儲存。移出報告不會刪除原始檔。
             p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入（不是動物的影片會列在「其他」），或到「標記事件」評星。
           template(v-else-if="tab === 'preview'")
-            ReportPreview(:report-id="report.id" :version="version")
+            ReportPreview(:report="report" :version="version" @changed="onSiteChanged")
             ReportPublish(:report="report" :is-admin="isAdmin" :dirty="dirty" :version="version" @changed="onSiteChanged")
           .report-content(v-if="tab === 'media'")
             template(v-if="tab === 'media'")
@@ -775,6 +800,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 1rem; min-wi
 input, select { min-width: 0; max-width: 100%; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .report__field { margin-bottom: 10px; }
+.topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; width: 100%; }
 .check { flex-direction: row; align-items: center; gap: 8px; }
 .check select { max-width: 100%; flex-shrink: 1; }

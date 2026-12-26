@@ -302,20 +302,55 @@ export function findUnknownStats(blocks: readonly ReportBlock[]): ReportIssue[] 
 
 // ---------------------------------------------------------------- draft
 
+/** The report's blocks: the text, one per chart or table, the featured media. The person reorders and removes them. */
+export const TEXT_BLOCK = "text";
+export const MEDIA_BLOCK = "media";
+export type ReportBlockKey = typeof TEXT_BLOCK | ReportChartKey | typeof MEDIA_BLOCK;
+/** The usual order: the overview numbers open the report, then the text, the other charts and the media. */
+export const REPORT_BLOCK_KEYS: readonly ReportBlockKey[] = ["overview", TEXT_BLOCK, ...REPORT_CHART_KEYS.filter((k) => k !== "overview"), MEDIA_BLOCK];
+
+export interface ReportLayout {
+  /** Block keys as the person arranged them; a block not listed keeps its usual place. */
+  order: string[];
+  /** Text or media taken off the page (a chart is taken off by not being among the report's charts). */
+  hidden: string[];
+}
+
+export interface ReportSectionBlock {
+  key: ReportBlockKey;
+  markdown: string;
+}
+
+/** The blocks on the page, in the person's order. */
+export function orderBlocks(present: readonly ReportBlockKey[], order: readonly string[] = []): ReportBlockKey[] {
+  const out = [...new Set(order)].filter((k): k is ReportBlockKey => (present as readonly string[]).includes(k));
+  // A block the order does not know goes after the one that usually comes before it.
+  present.forEach((k, i) => {
+    if (out.includes(k)) return;
+    const before = present.slice(0, i).reverse().find((p) => out.includes(p));
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, k);
+  });
+  return out;
+}
+
 /**
- * The first draft as markdown: the generated summary text, then the chosen charts and table, then the featured media.
- * `summary` is buildReportText's output (plain text; its "・" lines become a list).
+ * The report as markdown, block by block. `summary` is the report text (buildReportText's output, edited by the person;
+ * its "・" lines become a list).
  */
-export function buildReportMarkdown(summary: string, chartKeys: readonly string[]): string {
-  const known = (REPORT_CHART_KEYS as readonly string[]).filter((k) => chartKeys.includes(k)) as ReportChartKey[];
-  const charts = known.filter((k) => k !== SPECIES_TABLE_KEY);
-  const out: string[] = ["## 調查摘要", ""];
-  out.push(summary.replace(/^・/gm, "- "));
-  if (charts.length) {
-    out.push("", "## 統計圖表");
-    for (const k of charts) out.push("", `::chart{key=${k}}`);
-  }
-  if (known.includes(SPECIES_TABLE_KEY)) out.push("", "## 物種統計表", "", `::table{key=${SPECIES_TABLE_KEY}}`);
-  out.push("", "## 精選影像", "", "::media{}");
-  return out.join("\n") + "\n";
+export function reportSectionBlocks(summary: string, chartKeys: readonly string[], layout?: ReportLayout | null): ReportSectionBlock[] {
+  const hidden = new Set(layout?.hidden ?? []);
+  const present = REPORT_BLOCK_KEYS.filter((k) =>
+    k === TEXT_BLOCK || k === MEDIA_BLOCK ? !hidden.has(k) : chartKeys.includes(k),
+  );
+  const markdown = (k: ReportBlockKey): string => {
+    if (k === TEXT_BLOCK) return `## 摘要與重點發現\n\n${summary.replace(/^・/gm, "- ")}`;
+    if (k === MEDIA_BLOCK) return "## 精選影像\n\n::media{}";
+    if (k === SPECIES_TABLE_KEY) return `## 物種統計表\n\n::table{key=${SPECIES_TABLE_KEY}}`;
+    return `::chart{key=${k}}`;
+  };
+  return orderBlocks(present, layout?.order).map((key) => ({ key, markdown: markdown(key) }));
+}
+
+export function buildReportMarkdown(summary: string, chartKeys: readonly string[], layout?: ReportLayout | null): string {
+  return reportSectionBlocks(summary, chartKeys, layout).map((b) => b.markdown).join("\n\n") + "\n";
 }

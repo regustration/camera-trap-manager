@@ -1,6 +1,6 @@
 // Statistics and map data for a project (one endpoint: the map is the same per-deployment numbers with coordinates).
 // Needs VIEWER. The arithmetic lives in @ctm/core (stats.ts); this file only fetches and filters.
-import { DEFAULT_INDEPENDENCE_MIN, type ProjectStats, type StatsDeployment, computeStats } from "@ctm/core";
+import { DEFAULT_INDEPENDENCE_MIN, type ProjectStats, type StatsDeployment, computeStats, protectedLevel, speciesGroup } from "@ctm/core";
 import type { Prisma, PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -90,8 +90,24 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
   });
   const species = await prisma.species.findMany({
     where: { projectId },
-    select: { id: true, commonName: true, scientificName: true, alien: true },
+    select: { id: true, commonName: true, scientificName: true, alien: true, taicolId: true },
   });
+  // Class and conservation level come from the reference list: by its id, else (added by hand) by scientific name.
+  const listed = await prisma.taxonCatalog.findMany({
+    where: {
+      OR: [
+        { taicolId: { in: species.flatMap((s) => (s.taicolId ? [s.taicolId] : [])) } },
+        { scientificName: { in: species.flatMap((s) => (!s.taicolId && s.scientificName ? [s.scientificName] : [])) } },
+      ],
+    },
+    select: { taicolId: true, scientificName: true, className: true, protectedLevel: true },
+  });
+  const byId = new Map(listed.map((t) => [t.taicolId, t]));
+  const byName = new Map(listed.map((t) => [t.scientificName, t]));
+  const marksOf = (s: (typeof species)[number]) => {
+    const t = s.taicolId ? byId.get(s.taicolId) : s.scientificName ? byName.get(s.scientificName) : undefined;
+    return { group: speciesGroup(t?.className), protectedLevel: protectedLevel(t?.protectedLevel) };
+  };
 
   const statsDeployments: StatsDeployment[] = deps.map((d) => ({
     id: d.id,
@@ -115,7 +131,7 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
       endAt: e.endAt,
       observations: e.observations.map((o) => ({ type: o.observationType, speciesId: o.speciesId, count: o.count })),
     })),
-    species: new Map(species.map((s) => [s.id, { name: s.commonName, scientificName: s.scientificName, alien: s.alien }])),
+    species: new Map(species.map((s) => [s.id, { name: s.commonName, scientificName: s.scientificName, alien: s.alien, ...marksOf(s) }])),
     from: q.from,
     to: q.to,
     independenceMin: q.gap,

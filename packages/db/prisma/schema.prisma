@@ -715,6 +715,8 @@ model Report {
   publicRemoteAt      DateTime?
   // The report website (docs/report-viewer-design.md): custom markdown (null = made from bodyText), and what readers get.
   bodyMd            String?
+  // How the blocks of the report page are arranged: { order, hidden } (see ReportLayout in @ctm/core). Null = default.
+  layout            Json?
   // Public address token (128 bits, base64url). Not derived from id. Null = not published on the report website.
   publicToken       String?   @unique
   publicRev         Int       @default(0)

@@ -1,4 +1,4 @@
-/* 版面：單欄閱讀寬度，圖表與表格可比文字寬；摘要數字在前、細節在後。
+/* 版面：單欄閱讀寬度，圖表與表格可比文字寬；概況在前、細節在後。
    Tokens live on .rv (the <html> of the viewer page, or the preview's container); light is complete, dark redefines it. */
 .rv {
   --bg: #f6f9f7;
@@ -12,6 +12,9 @@
   --warn-ink: #7a4510;
   --info-bg: #eaf4ef;
   --alien: #a3306f;
+  --protected: #8a5a00;
+  --chart-protected: #8a5a00;
+  --chart-alien: #a3306f;
   --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", "Source Han Serif TC", serif;
   --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   /* chart palette (themedChartSvg) */
@@ -44,6 +47,9 @@
     --warn-ink: #f3c98b;
     --info-bg: #17302a;
     --alien: #e682b8;
+    --protected: #e0b25a;
+    --chart-protected: #e0b25a;
+    --chart-alien: #e682b8;
     --chart-ink: #e6ede9;
     --chart-muted: #a0aea7;
     --chart-grid: #2b3a33;
@@ -73,6 +79,9 @@
   --warn-ink: #f3c98b;
   --info-bg: #17302a;
   --alien: #e682b8;
+  --protected: #e0b25a;
+  --chart-protected: #e0b25a;
+  --chart-alien: #e682b8;
   --chart-ink: #e6ede9;
   --chart-muted: #a0aea7;
   --chart-grid: #2b3a33;
@@ -112,13 +121,6 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-title { font-family: var(--font-display); font-size: clamp(1.6rem, 4.5vw, 2.25rem); line-height: 1.3; font-weight: 700; text-wrap: balance; }
 .rv-meta { font-size: .875rem; color: var(--muted); }
 
-.rv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .75rem; margin: 0; }
-.rv-tile { background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; padding: .85rem 1rem; display: flex; flex-direction: column; gap: .15rem; }
-.rv-tile dt { font-size: .8125rem; color: var(--muted); line-height: 1.4; }
-.rv-tile dd { margin: 0; display: flex; align-items: baseline; gap: .3rem; }
-.rv-tile-value { font-family: var(--font-display); font-size: 1.75rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.rv-tile-unit { font-size: .8125rem; color: var(--muted); }
-
 .rv-body { display: flex; flex-direction: column; gap: 1.25rem; }
 .rv-prose, .rv-note { max-width: var(--text-width); }
 .rv-prose > :first-child { margin-top: 0; }
@@ -145,8 +147,13 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 
 .rv-figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; }
 .rv-scroll { overflow-x: auto; }
-.rv-figure svg { display: block; width: 100%; min-width: 34rem; height: auto; }
-.rv-caption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .45rem 1rem; font-size: .8125rem; color: var(--muted); border-top: 1px solid var(--line); }
+.rv-scroll > svg { display: block; width: 100%; min-width: 34rem; height: auto; }
+.rv-stage { position: relative; }
+.rv .rv-zoom-button { position: absolute; top: .4rem; right: .6rem; display: grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: .4rem; cursor: pointer; }
+.rv .rv-zoom-button[hidden] { display: none; }
+.rv .rv-zoom-button:hover { color: var(--accent); }
+.rv-chart-note { margin: 0; padding: .45rem 1rem; font-size: .8125rem; color: var(--muted); }
+.rv-chart-note[hidden] { display: none; }
 .rv-link-button, .rv-sort { font: inherit; color: var(--accent); background: none; border: 0; padding: .2rem .4rem; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; border-radius: .25rem; }
 .rv-sort { color: inherit; text-decoration: none; font-weight: 600; padding: 0; }
 .rv-sort::after { content: " ↕"; color: var(--muted); font-weight: 400; }
@@ -158,14 +165,33 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-zoom-body { overflow: auto; margin-top: .5rem; }
 .rv-zoom-body svg { width: 100%; min-width: 48rem; height: auto; display: block; }
 
+.rv-explore { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); font-size: .8125rem; line-height: 1.5; }
+.rv-explore select, .rv-explore summary, .rv-pick-quick button { font: inherit; color: var(--ink); background-color: var(--surface); border: 1px solid var(--line); border-radius: .4rem; padding: .15rem .55rem; cursor: pointer; }
+/* the species picker and the plain selects look alike: same height, same border, same arrow */
+.rv .rv-explore select, .rv .rv-explore summary { appearance: none; height: 2rem; min-height: 0; padding: 0 1.8rem 0 .65rem; line-height: 1.9rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23849189'/%3E%3C/svg%3E"); background-position: right .65rem center; background-size: .55rem .33rem; background-repeat: no-repeat; }
+.rv-explore > .rv-link-button { margin-left: auto; }
+.rv-pick { min-width: 0; }
+.rv-pick[open] { flex-basis: 100%; }
+.rv-pick summary { display: inline-block; list-style: none; }
+.rv-pick summary::-webkit-details-marker { display: none; }
+.rv-pick-panel { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; max-height: 14rem; overflow: auto; }
+.rv-pick-quick { display: flex; flex-wrap: wrap; gap: .3rem; }
+.rv-pick-items { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.rv-pick-items label { display: inline-flex; align-items: center; gap: .3rem; }
+.rv-pick-items .rv-tag { margin-left: 0; }
+.rv-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--muted); }
+.rv-figure .rv-tablewrap { border: 0; border-radius: 0; }
+
 .rv-tablewrap { background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; }
 .rv-table { width: 100%; border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums; }
 .rv-table th, .rv-table td { padding: .55rem 1rem; text-align: left; border-bottom: 1px solid var(--line); line-height: 1.5; }
 .rv-table thead th { background: var(--info-bg); font-size: .8125rem; white-space: nowrap; }
 .rv-table tbody tr:last-child td { border-bottom: 0; }
 .rv-num { text-align: right !important; }
-.rv-tag { margin-left: .5rem; font-size: .75rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.rv-tag { display: inline-block; margin-left: .5rem; line-height: 0; vertical-align: middle; }
 .rv-tag-alien { color: var(--alien); }
+.rv-tag-protected { color: var(--protected); }
+.rv-table tbody tr.rv-group th { background: none; font-size: .8125rem; padding-top: .8rem; }
 .rv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .rv-media { display: flex; flex-direction: column; gap: .75rem; }
@@ -190,8 +216,8 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 @media (prefers-reduced-motion: reduce) { .rv * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 @media print {
   html.rv, html.rv body { background: #fff; color: #000; }
-  .rv-link-button { display: none; }
-  .rv-figure, .rv-card, .rv-tile { break-inside: avoid; }
+  .rv-link-button, .rv-zoom-button, .rv-explore { display: none; }
+  .rv-figure, .rv-card { break-inside: avoid; }
   .rv-doc { padding: 0; max-width: none; }
 }
 

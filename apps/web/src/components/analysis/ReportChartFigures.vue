@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The charts of one report, drawn from the SVG the server made. Hovering a mark shows its numbers, like on the report website.
 import { onMounted, ref } from "vue";
-import { themedChartSvg } from "@ctm/core/report";
+import { BADGE_LEGEND, badgeSvg, bySpeciesGroup, speciesBadges, themedChartSvg } from "@ctm/core/report";
 import type { ReportDetail } from "@/api";
 import "@ctm/report-view/report.css";
 
@@ -43,16 +43,19 @@ onMounted(async () => {
               th.num(scope="col") 獨立偵測（次）
               th.num(scope="col") {{ metric === "OI" ? "OI（次/1000小時）" : "RAI（次/100台日）" }}
               th.num(scope="col") 出現點位（個）
-          tbody
-            tr(v-for="(row, n) in rows" :key="row.name")
-              td {{ n + 1 }}
+          tbody(v-for="g in bySpeciesGroup(rows)" :key="g.label ?? ''")
+            tr(v-if="g.label")
+              th.group(colspan="5" scope="colgroup") {{ g.label }}
+            tr(v-for="row in g.rows" :key="row.name")
+              td {{ rows.indexOf(row) + 1 }}
               td
                 | {{ row.name }}
-                span.alien-tag(v-if="row.alien") 外來種
+                span.mark(v-for="b in speciesBadges(row)" :key="b.text" :class="b.kind" :title="b.title" role="img" :aria-label="b.title" v-html="badgeSvg(b)")
               td.num {{ row.detections }}
               td.num {{ row.rai ?? "—" }}
               td.num {{ row.deployments }}
       p {{ metric === "OI" ? "OI（出現指數）＝ 獨立偵測次數 ÷ 相機工作小時 × 1000" : "RAI（相對豐度指數）＝ 獨立偵測次數 ÷ 調查努力量（台日）× 100" }}，用來比較不同物種或點位的相對活動量。
+      p(v-if="rows.some((r) => speciesBadges(r).length)") {{ BADGE_LEGEND }}
 
 </template>
 
@@ -87,7 +90,10 @@ figure :deep(svg) {
 .tablecard th { background: var(--chart-head); text-align: left; }
 .tablecard th, .tablecard td { padding: 6px 10px; border-bottom: 1px solid var(--chart-grid); }
 .tablecard th.num, .tablecard td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.alien-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--alien) 16%, transparent); color: var(--alien); font-size: 0.9rem; font-weight: 600; }
+.mark { display: inline-block; margin-left: 6px; line-height: 0; vertical-align: middle; }
+.mark.alien { color: var(--alien); }
+.mark.protected { color: var(--protected); }
+.tablecard th.group { background: none; font-size: 0.93rem; }
 p { margin: 0; font-size: 0.93rem; }
 .on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid var(--chart-grid); }
 </style>
