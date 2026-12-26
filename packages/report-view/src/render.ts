@@ -17,6 +17,7 @@ import {
   expandStats,
   parseReportMarkdown,
   reportCharts,
+  drawAt,
   speciesTableRows,
   themedChartSvg,
 } from "@ctm/core/report";
@@ -118,6 +119,32 @@ function renderBlock(b: ReportBlock, p: ReportPayload, opts: RenderOptions): HTM
 const ZOOM_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></svg>';
 
+/**
+ * Copies of the parts of a wide chart that should not scroll away, laid over it: the title, the row names beside the
+ * cells and the notes under them. The chart says where they are in data-stick: "names-width top bottom page-width".
+ */
+function stickyParts(chart: SVGSVGElement, stage: HTMLElement): HTMLElement[] {
+  const [names, top, bottom, page] = (chart.getAttribute("data-stick") ?? "").split(" ").map(Number);
+  if (!names) return [];
+  const height = Number(chart.getAttribute("height"));
+  const part = (y: number, w: number, h: number, cls: string) => {
+    const copy = chart.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute("viewBox", `0 ${y} ${w} ${h}`);
+    copy.setAttribute("aria-hidden", "true");
+    copy.removeAttribute("role");
+    copy.style.width = `${w}px`;
+    copy.style.height = `${h}px`;
+    // the clock belongs to the cells: half a "00" must not stay behind with the names
+    if (cls) for (const t of copy.querySelectorAll("[data-scale]")) t.remove();
+    const box = el("div", `rv-stick ${cls}`.trim());
+    box.style.top = `${y}px`;
+    box.append(copy);
+    stage.append(box);
+    return box;
+  };
+  return [part(0, page!, top!, ""), part(top!, names, bottom! - top!, "rv-stick-names"), part(bottom!, page!, height - bottom!, "")];
+}
+
 function chartFigure(key: string, p: ReportPayload): HTMLElement {
   const chart = reportCharts(p.stats, [key], p.metric)[0];
   const fig = el("figure", "rv-figure");
@@ -128,13 +155,33 @@ function chartFigure(key: string, p: ReportPayload): HTMLElement {
   const scroll = el("div", "rv-scroll");
   // One tooltip for the figure, outside the part that is redrawn.
   attachTips(scroll, fig);
-  let current: string | null = null;
-  const drawSvg = (svg: string) => {
-    current = themedChartSvg(svg);
-    scroll.innerHTML = current;
+  // How to draw what is shown now (null while a table or a message is shown), and for which page width.
+  let make: (() => string) | null = null;
+  let width: number | undefined;
+  let stuck: HTMLElement[] = [];
+  const unstick = () => {
+    for (const part of stuck) part.remove();
+    stuck = [];
+  };
+  const stage = el("div", "rv-stage");
+  const paint = () => {
+    unstick();
+    if (!make) return;
+    scroll.innerHTML = themedChartSvg(drawAt(width, make, { flat: true }));
     const node = scroll.querySelector("svg");
-    node?.setAttribute("role", "img");
-    node?.setAttribute("aria-label", chart.caption);
+    if (!node) return;
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", chart.caption);
+    if (width === undefined) return;
+    // drawn for this page: one unit is one pixel, and a drawing wider than the page scrolls
+    const drawn = Number(node.getAttribute("width"));
+    node.style.width = `${drawn}px`;
+    node.style.minWidth = "0"; // the style sheet's least width is for the full-width drawing
+    if (drawn > width) stuck = stickyParts(node, stage);
+  };
+  const drawSvg = (draw: () => string) => {
+    make = draw;
+    paint();
   };
   // What the chart itself cannot say: a remark about the chosen view, or the title of a view that is not a drawing.
   const note = el("p", "rv-chart-note");
@@ -149,26 +196,40 @@ function chartFigure(key: string, p: ReportPayload): HTMLElement {
   zoom.setAttribute("aria-label", `放大：${chart.caption}`);
   zoom.innerHTML = ZOOM_ICON;
   zoom.addEventListener("click", () => {
-    if (current) openZoom(fig.closest<HTMLElement>(".rv") ?? document.body, chart.caption, current);
+    if (make) openZoom(fig.closest<HTMLElement>(".rv") ?? document.body, chart.caption, themedChartSvg(drawAt(undefined, make, { flat: true }))); // the full-width drawing
   });
   // the button sits over the right end of the title band the chart draws, and stays put when the chart scrolls
-  const stage = el("div", "rv-stage");
-  stage.append(scroll, zoom);
-  drawSvg(chart.svg);
+  stage.append(scroll);
+  if (key !== "overview") stage.append(zoom); // a handful of big numbers has nothing to enlarge
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(([entry]) => {
+      const now = Math.round(entry!.contentRect.width);
+      const next = now > 0 && now < 760 ? now : undefined;
+      if (now === 0 || next === width) return;
+      width = next;
+      paint();
+    }).observe(stage);
+  }
+  const usual = () => reportCharts(p.stats, [key], p.metric)[0]!.svg;
+  drawSvg(usual);
   const options = exploreOptions(p.stats, key);
   if (options) {
     fig.append(
       exploreBar(p.stats, key, options, (view) => {
         say();
         zoom.hidden = false;
-        if (!view) return drawSvg(chart.svg);
+        if (!view) return drawSvg(usual);
         const out = exploreChart(p.stats, key, p.metric, view);
         if (out.type === "svg") {
-          drawSvg(out.svg);
+          drawSvg(() => {
+            const again = exploreChart(p.stats, key, p.metric, view);
+            return again.type === "svg" ? again.svg : "";
+          });
           say(out.note);
           return;
         }
-        current = null;
+        make = null;
+        unstick();
         zoom.hidden = true;
         say(chart.caption);
         if (out.type === "empty") scroll.replaceChildren(el("p", "rv-empty", out.message));
@@ -282,22 +343,37 @@ export function attachTips(container: HTMLElement, host: HTMLElement = container
   container.addEventListener("scroll", hide);
 }
 
+/** Stops everything behind a dialog from scrolling; returns the undo. */
+function lockScroll(from: HTMLElement): () => void {
+  const held = [document.documentElement];
+  for (let n: HTMLElement | null = from; n && n !== document.documentElement; n = n.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(n).overflowY)) held.push(n);
+  }
+  const before = held.map((n) => n.style.overflow);
+  for (const n of held) n.style.overflow = "hidden";
+  return () => held.forEach((n, i) => (n.style.overflow = before[i]!));
+}
+
+/** The chart alone, over the page. Esc (the dialog's own) or a press outside it closes it. */
 function openZoom(root: HTMLElement, title: string, svgHtml: string): void {
   const dlg = el("dialog", "rv-zoom");
   dlg.setAttribute("aria-label", title);
+  dlg.tabIndex = -1;
   const holder = el("div", "rv-zoom-body");
   holder.innerHTML = svgHtml;
   attachTips(holder);
-  const close = el("button", "rv-link-button", "關閉");
-  close.type = "button";
-  close.addEventListener("click", () => dlg.close());
-  dlg.addEventListener("close", () => dlg.remove());
-  dlg.addEventListener("click", (e) => {
-    if (e.target === dlg) dlg.close();
-  });
-  dlg.append(close, holder);
+  dlg.append(holder);
   root.append(dlg);
+  const unlock = lockScroll(root);
+  dlg.addEventListener("close", () => {
+    unlock();
+    dlg.remove();
+  });
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) dlg.close(); // the backdrop belongs to the dialog element
+  });
   dlg.showModal();
+  dlg.focus();
 }
 
 // ---------------------------------------------------------------- species table

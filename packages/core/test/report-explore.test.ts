@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeStats, defaultView, exploreChart, exploreOptions, filterStats, toPublicStats } from "../src/report-browser.ts";
+import { computeStats, defaultView, drawAt, reportCharts, exploreChart, exploreOptions, filterStats, toPublicStats } from "../src/report-browser.ts";
 
 const D = (iso: string) => new Date(iso);
 const dep = (id: string, location: string) => ({
@@ -53,5 +53,17 @@ describe("exploreChart", () => {
         }
     }
     expect(exploreChart(stats, "species", "RAI", { ...defaultView(), species: [] }).type).toBe("empty");
+  });
+});
+
+describe("drawing for a narrow page", () => {
+  const stats = computeStats({ deployments: [], events: [], species: new Map() });
+  const widths = () => reportCharts(stats).map((c) => Number(/ width="(\d+)"/.exec(c.svg)![1]));
+
+  it("draws at the page width and goes back to the full width afterwards", () => {
+    const full = widths();
+    expect(new Set(drawAt(360, widths))).toEqual(new Set([360]));
+    expect(widths()).toEqual(full);
+    expect(drawAt(900, widths)).toEqual(full);
   });
 });

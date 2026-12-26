@@ -149,7 +149,10 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-scroll { overflow-x: auto; }
 .rv-scroll > svg { display: block; width: 100%; min-width: 34rem; height: auto; }
 .rv-stage { position: relative; }
-.rv .rv-zoom-button { position: absolute; top: .4rem; right: .6rem; display: grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: .4rem; cursor: pointer; }
+.rv-stick { position: absolute; left: 0; overflow: hidden; pointer-events: none; }
+.rv-stick-names { border-right: 1px solid var(--line); }
+.rv-stick svg { display: block; }
+.rv .rv-zoom-button { z-index: 1; position: absolute; top: .4rem; right: .6rem; display: grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: .4rem; cursor: pointer; }
 .rv .rv-zoom-button[hidden] { display: none; }
 .rv .rv-zoom-button:hover { color: var(--accent); }
 .rv-chart-note { margin: 0; padding: .45rem 1rem; font-size: .8125rem; color: var(--muted); }
@@ -160,9 +163,10 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 [aria-sort="ascending"] .rv-sort::after { content: " ↑"; color: var(--accent); }
 [aria-sort="descending"] .rv-sort::after { content: " ↓"; color: var(--accent); }
 .rv :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rv-zoom { width: min(96vw, 80rem); max-height: 92vh; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); color: var(--ink); }
+.rv-zoom { width: min(96vw, 80rem); max-height: 92vh; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); color: var(--ink); }
+.rv .rv-zoom:focus-visible { outline: none; }
 .rv-zoom::backdrop { background: rgb(0 0 0 / .55); }
-.rv-zoom-body { overflow: auto; margin-top: .5rem; }
+.rv-zoom-body { max-height: calc(92vh - 2px); overflow: auto; overscroll-behavior: contain; }
 .rv-zoom-body svg { width: 100%; min-width: 48rem; height: auto; display: block; }
 
 .rv-explore { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem .5rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); font-size: .8125rem; line-height: 1.5; }
@@ -188,6 +192,12 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-table thead th { background: var(--info-bg); font-size: .8125rem; white-space: nowrap; }
 .rv-table tbody tr:last-child td { border-bottom: 0; }
 .rv-num { text-align: right !important; }
+/* a wide table scrolls under its name column; narrow pages get tighter cells */
+.rv-table tbody td:first-child { position: sticky; left: 0; background: var(--surface); }
+@media (max-width: 600px) {
+  .rv-doc { padding-inline: .6rem; }
+  .rv-table th, .rv-table td { padding: .45rem .6rem; white-space: nowrap; }
+}
 .rv-tag { display: inline-block; margin-left: .5rem; line-height: 0; vertical-align: middle; }
 .rv-tag-alien { color: var(--alien); }
 .rv-tag-protected { color: var(--protected); }
