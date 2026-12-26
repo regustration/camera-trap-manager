@@ -803,6 +803,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; width: 100%; }
 .check { flex-direction: row; align-items: center; gap: 8px; }
+.check:has(.ui-select-wrap) { white-space: nowrap; }
 .check select { max-width: 100%; flex-shrink: 1; }
 .pick { border-block: 1px solid var(--line); padding: 8px 0; }
 summary { cursor: pointer; font-weight: 600; }
