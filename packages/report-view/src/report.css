@@ -119,6 +119,7 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-head > * { margin: 0; }
 .rv-kicker { font-size: .875rem; color: var(--accent); font-weight: 600; letter-spacing: .02em; }
 .rv-title { font-family: var(--font-display); font-size: clamp(1.6rem, 4.5vw, 2.25rem); line-height: 1.3; font-weight: 700; text-wrap: balance; }
+.rv-facts { font-size: .95rem; color: var(--muted); }
 .rv-meta { font-size: .875rem; color: var(--muted); }
 
 .rv-body { display: flex; flex-direction: column; gap: 1.25rem; }
@@ -201,7 +202,10 @@ html.rv, html.rv body { height: 100%; margin: 0; background: var(--bg); color: v
 .rv-tag { display: inline-block; margin-left: .5rem; line-height: 0; vertical-align: middle; }
 .rv-tag-alien { color: var(--alien); }
 .rv-tag-protected { color: var(--protected); }
-.rv-table tbody tr.rv-group th { background: none; font-size: .8125rem; padding-top: .8rem; }
+/* a class is a tinted band in the accent colour; its species sit one step in */
+.rv-table tbody tr.rv-group th { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); font-size: 1rem; font-weight: 700; letter-spacing: .05em; box-shadow: inset 3px 0 var(--accent); }
+.rv-table.rv-grouped tbody td:first-child { padding-left: 2.25rem; }
+.rv-sci { display: block; font-size: .8125rem; font-style: italic; color: var(--muted); }
 .rv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .rv-media { display: flex; flex-direction: column; gap: .75rem; }

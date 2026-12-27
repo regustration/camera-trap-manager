@@ -89,6 +89,7 @@ export function buildReportText(stats: ProjectStats, projectName: string, metric
 
 export interface SpeciesTableRow extends SpeciesMarked {
   name: string;
+  scientificName: string | null;
   detections: number;
   /** The abundance index in the chosen metric (RAI or OI). */
   rai: number | null;
@@ -100,7 +101,7 @@ export function speciesTableRows(stats: ProjectStats, limit = 15, metric: Abunda
   return stats.species
     .filter((s) => s.speciesId !== null)
     .slice(0, limit)
-    .map((s) => ({ name: s.name, detections: s.detections, rai: abundance(metric, s.detections, stats.summary.cameraDays), deployments: s.deployments, alien: s.alien === true, group: s.group, protectedLevel: s.protectedLevel ?? null }));
+    .map((s) => ({ name: s.name, scientificName: s.scientificName ?? null, detections: s.detections, rai: abundance(metric, s.detections, stats.summary.cameraDays), deployments: s.deployments, alien: s.alien === true, group: s.group, protectedLevel: s.protectedLevel ?? null }));
 }
 
 // ---------------------------------------------------------------- topic blocks for the text editor

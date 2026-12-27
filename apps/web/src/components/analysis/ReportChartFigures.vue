@@ -35,7 +35,7 @@ onMounted(async () => {
     template(v-if="rows?.length")
       .tablecard(data-chart-scroll)
         h4 物種統計表
-        table
+        table(:class="{ grouped: !!bySpeciesGroup(rows)[0]?.label }")
           thead
             tr
               th(scope="col") 排名
@@ -51,6 +51,7 @@ onMounted(async () => {
               td
                 | {{ row.name }}
                 span.mark(v-for="b in speciesBadges(row)" :key="b.text" :class="b.kind" :title="b.title" role="img" :aria-label="b.title" v-html="badgeSvg(b)")
+                span.sci(v-if="row.scientificName") {{ row.scientificName }}
               td.num {{ row.detections }}
               td.num {{ row.rai ?? "—" }}
               td.num {{ row.deployments }}
@@ -93,7 +94,11 @@ figure :deep(svg) {
 .mark { display: inline-block; margin-left: 6px; line-height: 0; vertical-align: middle; }
 .mark.alien { color: var(--alien); }
 .mark.protected { color: var(--protected); }
-.tablecard th.group { background: none; font-size: 0.93rem; }
+/* the same as the report website: a class is a tinted band, its species sit one step in */
+.tablecard th.group { background: color-mix(in srgb, var(--accent) 16%, var(--chart-surface)); color: var(--accent); font-size: 1.05rem; letter-spacing: .05em; box-shadow: inset 3px 0 var(--accent); }
+.grouped tbody td:first-child { padding-left: 26px; }
+.tablecard th:first-child { white-space: nowrap; }
+.sci { display: block; font-size: 0.85rem; font-style: italic; color: var(--muted); }
 p { margin: 0; font-size: 0.93rem; }
 .on-paper figure, .on-paper .tablecard { box-shadow: none; border: 1px solid var(--chart-grid); }
 </style>

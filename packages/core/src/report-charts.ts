@@ -339,6 +339,11 @@ export function monthlyLineSvg(stats: ProjectStats): string {
   return frame("monthly", h, title, sub, body, rule(stats));
 }
 
+/** The column of totals beside a heat map: its heading and the numbers end at the same x. */
+const TOTAL_END = 56; // from the plot's right edge: clear of the "24" on the scale, plus three characters of 12px
+const totalHead = (plotRight: number, y: number) => `<text data-scale x="${num(plotRight + TOTAL_END)}" y="${y}" font-size="12" text-anchor="end" fill="${MUTED}">總次數</text>`;
+const totalCell = (plotRight: number, y: number, n: number) => `<text x="${num(plotRight + TOTAL_END)}" y="${y}" font-size="12" text-anchor="end" font-weight="700" fill="${ACCENT_BOTTOM}">${n}</text>`;
+
 /** Heatmap of species against months or camera sites; values[row][column] are independent detections. */
 export function gridHeatSvg(stats: ProjectStats, rows: ProjectStats["species"], columns: readonly string[], values: readonly number[][], axis: string): string {
   return atLeast(compact() && rows.length ? Math.max(520, 150 + columns.length * 34) : 0, () => gridHeat(stats, rows, columns, values, axis));
@@ -367,12 +372,18 @@ function gridHeat(stats: ProjectStats, rows: ProjectStats["species"], columns: r
       body += `<text x="${cx}" y="${baseline}" font-size="11.5" ${at} fill="${MUTED}">${escapeXml(c.slice(0, 8))}</text>`;
     });
   };
-  if (!headed) names(top - 8);
+  if (!headed) {
+    names(top - 8);
+    body += totalHead(W - right, top - 8);
+  }
   let y = top;
   for (const section of sections) {
     if (section.label) {
       body += groupHeading(y, section.label);
-      if (headed) names(y + 15);
+      if (headed) {
+        names(y + 15);
+        body += totalHead(W - right, y + 15);
+      }
       y += HEAD;
     }
     for (const r of section.rows) {
@@ -385,7 +396,7 @@ function gridHeat(stats: ProjectStats, rows: ProjectStats["species"], columns: r
         const fill = v === 0 ? "#f1f4f6" : `rgb(${Math.round(222 - t * 180)},${Math.round(240 - t * 128)},${Math.round(230 - t * 148)})`;
         body += `<rect x="${num(left + cw * i + 1)}" y="${y + 2}" width="${num(Math.max(1, cw - 2))}" height="${rowH - 4}" rx="3" fill="${fill}"${tip(r.name, columns[i]!, `獨立偵測 ${v} 次`)}/>`;
       });
-      body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${cells.reduce((a, c) => a + c, 0)}</tspan> 次</text>`;
+      body += totalCell(W - right, y + 19, cells.reduce((a, c) => a + c, 0));
       y += rowH;
     }
   }
@@ -437,7 +448,10 @@ function hourlyHeat(stats: ProjectStats, limit: number): string {
         `<text data-scale x="${x}" y="${textY}" font-size="12" text-anchor="middle" fill="${MUTED}">${String(i).padStart(2, "0")}</text>`;
     }
   };
-  if (!headed) clock(top - 9, top - 5);
+  if (!headed) {
+    clock(top - 9, top - 5);
+    body += totalHead(W - right, top - 9);
+  }
   let y = top;
   const heat = (r: (typeof rows)[number]) => {
     const isAlien = r.alien === true;
@@ -454,13 +468,14 @@ function hourlyHeat(stats: ProjectStats, limit: number): string {
       body += `<rect x="${num(x + 1)}" y="${y + 2}" width="${num(cw - 2)}" height="${rowH - 4}" rx="3" fill="${fill}"${tip(r.name, `${hh(i)}:00–${hh(i + 1)}:00`, `獨立偵測 ${v} 次`)}/>`;
     });
     // Shades show when; the total says how much data the pattern rests on.
-    body += `<text x="${W - right + 12}" y="${y + 19}" font-size="12" fill="${MUTED}">共 <tspan font-weight="700" fill="${ACCENT_BOTTOM}">${total}</tspan> 次</text>`;
+    body += totalCell(W - right, y + 19, total);
     y += rowH;
   };
   for (const section of sections) {
     if (section.label) {
       body += groupHeading(y, section.label, section.label === "外來種" ? ALIEN_INK : MUTED);
       clock(y + 15, y + 20);
+      body += totalHead(W - right, y + 15);
       y += HEAD;
     }
     const from = y;

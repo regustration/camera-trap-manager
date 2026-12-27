@@ -56,6 +56,7 @@ export interface ReportChartOption {
 }
 export interface ReportSpeciesRow {
   name: string;
+  scientificName?: string | null;
   detections: number;
   rai: number | null;
   deployments: number;

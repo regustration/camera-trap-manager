@@ -23,7 +23,7 @@ import {
 } from "@ctm/core/report";
 import MarkdownIt from "markdown-it";
 import { exploreBar } from "./explore.ts";
-import { formatDay, formatDayTime, formatSize, slashDay } from "./format.ts";
+import { formatDay, formatDayTime, formatSize, slashDay, formatMonth } from "./format.ts";
 
 export interface RenderOptions {
   /** Address of the n-th featured thumbnail (1-based), or null when there is none to show. */
@@ -74,8 +74,18 @@ function header(p: ReportPayload): HTMLElement {
   const period = p.period.from || p.period.to ? `${p.period.from ? slashDay(p.period.from) : "…"} – ${p.period.to ? slashDay(p.period.to) : "…"}` : null;
   head.append(el("p", "rv-kicker", [p.projectName, period].filter(Boolean).join(" · ")));
   head.append(el("h1", "rv-title", p.title));
+  head.append(el("p", "rv-facts", facts(p.stats)));
   head.append(el("p", "rv-meta", `更新於 ${formatDay(p.publishedAt)} · 第 ${p.rev} 版`));
   return head;
+}
+
+/** The line under the title: when the cameras were working, how many sites, how many files. */
+function facts({ summary, deployments }: ReportPayload["stats"]): string {
+  const times = deployments.flatMap((d) => [d.effortFrom, d.effortTo].flatMap((t) => (t ? [new Date(t).getTime()] : [])));
+  const from = times.length ? formatMonth(new Date(Math.min(...times))) : null;
+  const to = times.length ? formatMonth(new Date(Math.max(...times))) : null;
+  const n = (v: number) => v.toLocaleString("en-US");
+  return [from && `資料期間 ${from === to ? from : `${from} 至 ${to}`}`, `${n(summary.deployments)} 個相機點位`, `${n(summary.files)} 筆影像紀錄`].filter(Boolean).join("・");
 }
 
 function footer(p: ReportPayload): HTMLElement {
@@ -427,14 +437,17 @@ function speciesTable(p: ReportPayload, limit: number): HTMLElement {
             tag.setAttribute("aria-label", b.title);
             td.append(tag);
           }
+          if (r.scientificName) td.append(el("span", "rv-sci", r.scientificName));
         }
         tr.append(td);
       });
       return tr;
     };
     // Sorting happens inside each class.
+    const groups = bySpeciesGroup(sorted);
+    table.classList.toggle("rv-grouped", !!groups[0]?.label);
     tbody.replaceChildren(
-      ...bySpeciesGroup(sorted).flatMap((g) => {
+      ...groups.flatMap((g) => {
         if (!g.label) return g.rows.map(line);
         const head = el("tr", "rv-group");
         const th = el("th", undefined, g.label);

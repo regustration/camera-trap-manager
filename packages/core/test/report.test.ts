@@ -56,7 +56,8 @@ describe("report charts", () => {
     hourly[10] = 1;
     const sp = (name: string, h: number[]) => ({ speciesId: name, name, scientificName: null, events: 1, detections: 1, individuals: 1, deployments: 1, firstSeen: new Date(), lastSeen: new Date(), rai: 1, hourly: h });
     const svg = hourlyChartSvg({ ...empty, species: [sp("A", hourly)] } as never);
-    expect(svg).toContain(">14</tspan> 次"); // 9 + 4 + 1
+    expect(svg).toContain(">總次數</text>");
+    expect(svg).toMatch(/text-anchor="end"[^>]*>14<\/text>/); // 9 + 4 + 1, ending where the heading does
     expect(svg).not.toContain("高峰");
     // no count is written inside a cell: those texts used to be 10.5px
     expect(svg).not.toContain('font-size="10.5"');

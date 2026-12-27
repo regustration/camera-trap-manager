@@ -37,6 +37,7 @@ describe("renderReport", () => {
     const root = draw("## 摘要\n\n共 :stat{key=deployments} 個點位");
     expect(root.querySelector("h1")!.textContent).toBe("測試報告");
     expect(root.querySelector(".rv-kicker")!.textContent).toBe("測試專案 · 2026/07/01 – 2026/07/31");
+    expect(root.querySelector(".rv-facts")!.textContent).toBe("資料期間 2026 年 7 月・1 個相機點位・3 筆影像紀錄");
     expect(root.querySelector(".rv-meta")!.textContent).toContain("第 2 版");
     expect(root.querySelector("dl")).toBeNull(); // the numbers are the overview chart's
     expect(root.querySelector(".rv-prose h2")!.textContent).toBe("摘要");
