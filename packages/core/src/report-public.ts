@@ -16,6 +16,8 @@ export interface PublicReportItem {
   /** Short name inside this report ("m1"…): what ::media{id=…} points at. Not a database id. */
   id: string;
   species: string | null;
+  /** Every animal recorded in the file, with how many. Absent in reports published before it was sent. */
+  contents?: Array<{ name: string; count: number }>;
   type: "VIDEO" | "PHOTO";
   /** ISO time. */
   takenAt: string;
@@ -42,6 +44,7 @@ export interface ReportPayload {
 
 export interface ReportItemInput {
   speciesName: string | null;
+  contents?: ReadonlyArray<{ name: string; count: number }>;
   type: "VIDEO" | "PHOTO";
   takenAt: Date | string;
   hasThumb: boolean;
@@ -195,6 +198,7 @@ export function buildReportPayload(input: ReportPayloadInput): ReportPayload {
     items: input.items.map((it, i) => ({
       id: `m${i + 1}`,
       species: it.speciesName,
+      ...(it.contents?.length ? { contents: it.contents.map((c) => ({ name: c.name, count: c.count })) } : {}),
       type: it.type,
       takenAt: iso(it.takenAt),
       hasThumb: it.hasThumb,

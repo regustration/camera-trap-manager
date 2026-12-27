@@ -17,6 +17,8 @@ export interface ReportItemView {
   mediaId: string;
   speciesId: string | null;
   speciesName: string;
+  /** Every species (and 人, 車輛) recorded in the file, with how many. */
+  contents: Array<{ kind: "animal" | "human" | "vehicle"; name: string; count: number; alien: boolean; protectedLevel: "I" | "II" | "III" | null }>;
   filename: string;
   type: "VIDEO" | "PHOTO";
   takenAt: string | null;
@@ -86,6 +88,9 @@ export interface ReportCandidate {
   proxySizeBytes: number | null;
   height: number | null;
   status: PlayableMedia["status"];
+  /** Every species (and 人, 車輛) recorded in the file, with how many. */
+  contents: Array<{ kind: "animal" | "human" | "vehicle"; name: string; count: number; alien: boolean; protectedLevel: "I" | "II" | "III" | null }>;
+  note: string | null;
 }
 
 /** A problem in the report website's markdown. */

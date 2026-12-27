@@ -391,6 +391,18 @@ function openZoom(root: HTMLElement, title: string, svgHtml: string): void {
   dlg.focus();
 }
 
+/** A species' conservation level and alien mark, as elements to put after its name. */
+function badgeTags(s: Parameters<typeof speciesBadges>[0]): HTMLElement[] {
+  return speciesBadges(s).map((b) => {
+    const tag = el("span", `rv-tag rv-tag-${b.kind}`);
+    tag.innerHTML = badgeSvg(b); // fixed text from speciesBadges, never user input
+    tag.title = b.title;
+    tag.setAttribute("role", "img");
+    tag.setAttribute("aria-label", b.title);
+    return tag;
+  });
+}
+
 // ---------------------------------------------------------------- species table
 
 function speciesTable(p: ReportPayload, limit: number): HTMLElement {
@@ -429,14 +441,7 @@ function speciesTable(p: ReportPayload, limit: number): HTMLElement {
         const td = el("td", c.num ? "rv-num" : undefined);
         td.append(document.createTextNode(c.show(r)));
         if (i === 0) {
-          for (const b of speciesBadges(r)) {
-            const tag = el("span", `rv-tag rv-tag-${b.kind}`);
-            tag.innerHTML = badgeSvg(b); // fixed text from speciesBadges, never user input
-            tag.title = b.title;
-            tag.setAttribute("role", "img");
-            tag.setAttribute("aria-label", b.title);
-            td.append(tag);
-          }
+          td.append(...badgeTags(r));
           if (r.scientificName) td.append(el("span", "rv-sci", r.scientificName));
         }
         tr.append(td);
@@ -500,13 +505,13 @@ function mediaBlock(b: Extract<ReportBlock, { kind: "media" }>, p: ReportPayload
     const shown = b.max ? list.slice(0, b.max) : list;
     if (!b.id && !b.species) wrap.append(el("h3", "rv-media-species", species));
     const ul = el("ul", "rv-cards");
-    for (const it of shown) ul.append(mediaCard(it, indexOf.get(it.id)!, opts));
+    for (const it of shown) ul.append(mediaCard(it, indexOf.get(it.id)!, p.stats.species, opts));
     wrap.append(ul);
   }
   return wrap;
 }
 
-function mediaCard(it: PublicReportItem, n: number, opts: RenderOptions): HTMLElement {
+function mediaCard(it: PublicReportItem, n: number, species: ReportPayload["stats"]["species"], opts: RenderOptions): HTMLElement {
   const li = el("li", "rv-card");
   const url = it.hasThumb ? opts.thumbUrl(n) : null;
   const thumb = el("div", "rv-thumb");
@@ -528,6 +533,16 @@ function mediaCard(it: PublicReportItem, n: number, opts: RenderOptions): HTMLEl
   if (it.type === "VIDEO") thumb.append(el("span", "rv-badge", "影片"));
   const info = el("div", "rv-card-info");
   info.append(el("span", "rv-card-date", formatDayTime(it.takenAt)));
+  // one chip per species in the file, "×n" for more than one (older publications only know the card's own species)
+  const chips = el("span", "rv-chips");
+  for (const c of it.contents?.length ? it.contents : [{ name: it.species ?? "（未指定物種）", count: 1 }]) {
+    const chip = el("span", "rv-chip", c.name);
+    const marked = species.find((s) => s.name === c.name);
+    if (marked) chip.append(...badgeTags(marked));
+    if (c.count > 1) chip.append(` ×${c.count}`);
+    chips.append(chip);
+  }
+  info.append(chips);
   if (it.downloadUrl) {
     const a = el("a", "rv-link", `下載原始檔（${formatSize(it.sizeBytes)}）`);
     a.href = it.downloadUrl;

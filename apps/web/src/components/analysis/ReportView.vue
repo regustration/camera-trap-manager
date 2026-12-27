@@ -11,6 +11,7 @@ import ReportList from "./ReportList.vue";
 import ReportPreview from "./ReportPreview.vue";
 import ReportPublish from "./ReportPublish.vue";
 import ReportTextBlocks from "./ReportTextBlocks.vue";
+import SpeciesChips from "./SpeciesChips.vue";
 import { canDelete, day, period } from "./reportDisplay";
 import { formatBytes } from "@/lib/format";
 import DateField from "@/components/shared/DateField.vue";
@@ -616,13 +617,18 @@ onMounted(async () => {
                       .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
                       span.play(v-if="i.type === 'VIDEO'" aria-hidden="true") ▶
                     figcaption
-                      span.fn(:title="i.filename") {{ i.filename }}
+                      .fnrow
+                        span.fn(:title="i.filename") {{ i.filename }}
+                        span.badge.OK(v-if="i.shared") 已分享
+                        button.drop(type="button" :disabled="busy" :aria-label="'把 ' + i.filename + ' 移出報告'" title="移出報告" @click="remove(i.mediaId)")
+                          svg(width="16" height="16" viewBox="0 0 24 24" aria-hidden="true")
+                            path(d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7")
                       span.muted.small(v-if="i.takenAt") {{ day(i.takenAt) }}
                       span.badge.FAILED(v-if="i.deleted") 檔案已失效
                       StarRating(:model-value="i.rating" readonly)
                       span.muted.small {{ i.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(i.sizeBytes) }}
-                      button.link.danger(:disabled="busy" @click="remove(i.mediaId)") 移出報告
-                      span.badge.OK(v-if="i.shared") 已分享
+                      //- which species this file shows, with its conservation level or alien mark
+                      SpeciesChips(:contents="i.contents.length ? i.contents : [{ kind: 'animal', name: i.speciesName, count: 1, alien: false, protectedLevel: null }]")
         aside.report-summary(v-if="tab !== 'preview'" aria-label="報告摘要")
           h2 報告摘要
           dl
@@ -872,8 +878,13 @@ figcaption {
   align-items: center;
   padding: 6px 8px;
 }
+.fnrow { display: flex; flex: 1 0 100%; align-items: center; gap: 6px; min-width: 0; }
+.drop { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); }
+.drop svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.drop:hover { color: var(--danger); }
 .fn {
-  flex: 1 0 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

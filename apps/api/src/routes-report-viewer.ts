@@ -40,6 +40,7 @@ export interface ViewerHelpers {
   loadReport: (id: string) => Promise<LoadedReport | null>;
   speciesLabel: (speciesId: string | null, nameOf: Map<string, string>, other: boolean) => string;
   otherMediaIds: (ids: string[]) => Promise<Set<string>>;
+  contentsByMedia: (ids: string[], nameOf: Map<string, string>) => Promise<Map<string, Array<{ kind: string; name: string; count: number }>>>;
   /** Revokes the pCloud links and clears the publication (also used when a report is deleted). */
   teardown: (report: LoadedReport) => Promise<{ ok: true } | { ok: false; status: number; message: string }>;
 }
@@ -79,10 +80,13 @@ export function registerReportViewerRoutes(
     const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
     const others = await h.otherMediaIds(items.map((i) => i.mediaId));
     const project = await prisma.project.findUnique({ where: { id: report.projectId }, select: { name: true } });
+    const contents = await h.contentsByMedia(items.map((i) => i.mediaId), nameOf);
     const itemInputs = items.map((i) => {
       const m = byId.get(i.mediaId);
       return {
         speciesName: h.speciesLabel(i.speciesId, nameOf, others.has(i.mediaId)),
+        // animals only: the public page says nothing about people or vehicles in a file
+        contents: (contents.get(i.mediaId) ?? []).filter((c) => c.kind === "animal"),
         type: (m?.type ?? "PHOTO") as "VIDEO" | "PHOTO",
         takenAt: m?.takenAt ?? new Date(0),
         hasThumb: !!m?.thumbnail,
