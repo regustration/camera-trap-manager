@@ -15,7 +15,11 @@ import {
   REPORT_CHART_KEYS,
   type FeaturedCandidate,
   type ProjectStats,
+  buildReportSections,
   buildReportText,
+  REPORT_BLOCK_KEYS,
+  TEXT_BLOCK,
+  MEDIA_BLOCK,
   defaultReportTitle,
   pickFeatured,
   reportCharts,
@@ -30,6 +34,14 @@ import { loadProjectStats } from "./routes-stats.ts";
 import { clearedPublication, registerReportViewerRoutes } from "./routes-report-viewer.ts";
 import type { ShareProvider } from "./services/report-share.ts";
 import type { ReportStore } from "@ctm/services";
+
+/** One species (or 人, 車輛) recorded in a file, with how many. */
+export interface MediaContent {
+  kind: "animal" | "human" | "vehicle";
+  speciesId: string | null;
+  name: string;
+  count: number;
+}
 
 export interface ReportDeps {
   /** null = pCloud sharing is not configured (PCLOUD_ACCESS_TOKEN / PCLOUD_STORAGE_PATH). */
@@ -61,6 +73,9 @@ const patchBody = z.object({
   charts: chartKeysSchema.optional(),
   metric: metricSchema.optional(),
   reviewed: z.literal(true).optional(),
+  layout: z
+    .object({ order: z.array(z.enum(REPORT_BLOCK_KEYS as [string, ...string[]])).max(REPORT_BLOCK_KEYS.length), hidden: z.array(z.enum([TEXT_BLOCK, MEDIA_BLOCK])).max(2) })
+    .optional(),
 });
 // Record which metric the text was generated or checked against in the same snapshot.
 // A stats-only refresh invalidates that check. Older snapshots lack this field.
@@ -135,6 +150,38 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
 
   const speciesLabel = (speciesId: string | null, nameOf: Map<string, string>, other: boolean) =>
     speciesId ? (nameOf.get(speciesId) ?? "（已刪除的物種）") : other ? "其他" : "（未指定物種）";
+
+  /** Everything recorded in each file (its own records win over its event's): one entry per species, 人 and 車輛. */
+  async function contentsByMedia(ids: string[], nameOf: Map<string, string>): Promise<Map<string, MediaContent[]>> {
+    const select = { observationType: true, speciesId: true, count: true } as const;
+    const rows = ids.length
+      ? await prisma.media.findMany({ where: { id: { in: ids } }, select: { id: true, observations: { select }, event: { select: { observations: { select } } } } })
+      : [];
+    return new Map(
+      rows.map((m) => {
+        const found = new Map<string, MediaContent>();
+        for (const o of m.observations.length ? m.observations : (m.event?.observations ?? [])) {
+          const kind = o.observationType;
+          if (kind !== "animal" && kind !== "human" && kind !== "vehicle") continue;
+          const name = kind === "animal" ? speciesLabel(o.speciesId, nameOf, false) : kind === "human" ? "人" : "車輛";
+          const entry = found.get(name) ?? { kind, speciesId: o.speciesId, name, count: 0 };
+          entry.count += o.count && o.count > 0 ? o.count : 1;
+          found.set(name, entry);
+        }
+        return [m.id, [...found.values()]];
+      }),
+    );
+  }
+
+  /** The contents with the marks the badges need: alien from the project's list, the level from the report's statistics. */
+  async function markedContents(report: { projectId: string; snapshot: unknown }, ids: string[]) {
+    const species = await prisma.species.findMany({ where: { projectId: report.projectId }, select: { id: true, commonName: true, alien: true } });
+    const alien = new Set(species.filter((s) => s.alien).map((s) => s.id));
+    const level = new Map((report.snapshot as ProjectStats).species.map((s) => [s.speciesId, s.protectedLevel ?? null]));
+    const contents = await contentsByMedia(ids, new Map(species.map((s) => [s.id, s.commonName])));
+    return (mediaId: string) =>
+      (contents.get(mediaId) ?? []).map((c) => ({ ...c, alien: alien.has(c.speciesId ?? ""), protectedLevel: level.get(c.speciesId) ?? null }));
+  }
 
   async function loadReport(id: string) {
     return prisma.report.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: "asc" } } } });
@@ -265,7 +312,12 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       charts: reportCharts(stats, renderedKeys, report!.metric as AbundanceMetric),
       speciesTable: renderedKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
       chartCatalog: REPORT_CHART_CATALOG,
-      items: await describeItems(report!),
+      textSections: buildReportSections(stats, report!.metric as AbundanceMetric, (await prisma.project.findUnique({ where: { id: report!.projectId }, select: { name: true } }))?.name ?? "專案"),
+      // with what each file holds, for the chips on its card
+      items: await describeItems(report!).then(async (items) => {
+        const contentsOf = await markedContents(report!, items.map((i) => i.mediaId));
+        return items.map((item) => ({ ...item, contents: contentsOf(item.mediaId) }));
+      }),
       shareReady: !!deps.share,
     };
   });
@@ -303,12 +355,15 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
         proxyHeight: true,
         proxySizeBytes: true,
         thumbnail: { select: { mediaId: true } },
+        note: true,
       },
     });
     const byId = new Map(media.map((m) => [m.id, m]));
     const species = await prisma.species.findMany({ where: { projectId: report!.projectId }, select: { id: true, commonName: true } });
     const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
     const others = await otherMediaIds(top.map((c) => c.mediaId));
+    // what each file holds, so whoever picks it sees how many animals and what else came along
+    const contentsOf = await markedContents(report!, top.map((c) => c.mediaId));
     const counts = new Map<string, number>();
     for (const c of all) counts.set(keyOf(c), (counts.get(keyOf(c)) ?? 0) + 1);
     return {
@@ -333,6 +388,8 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
           proxySizeBytes: m.proxySizeBytes === null ? null : Number(m.proxySizeBytes),
           height: m.height,
           status: m.status,
+          contents: contentsOf(c.mediaId),
+          note: m.note,
         };
       }),
     };
@@ -482,5 +539,5 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
     return { count: items.length };
   });
 
-  registerReportViewerRoutes(app, prisma, { share: deps.share, viewerUrl: deps.viewerUrl, store: deps.store }, { local, loadReport, speciesLabel, otherMediaIds, teardown });
+  registerReportViewerRoutes(app, prisma, { share: deps.share, viewerUrl: deps.viewerUrl, store: deps.store }, { local, loadReport, speciesLabel, otherMediaIds, contentsByMedia, teardown });
 }

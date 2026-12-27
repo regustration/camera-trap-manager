@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自動相機報告版型試作</title>
+<meta name="claude:search" content="自動相機調查報告的版型試作頁，資料全為虛構。可套用文字範本、改寫段落、新增並設定長條圖、折線圖、熱圖和表格，切換編輯與讀者檢視。緊湊的單欄卡片版面。">
+<style>
+/* 版面：緊湊單欄卡片；摘要在前、圖表其次、資料說明固定在最下面 */
+:root{--bg:#f7f7f4;--surface:#fcfcfb;--ink:#14140f;--ink2:#52514e;--muted:#7a786f;--line:#e3e2dc;--bar:#2a78d6;--heat:#0d4f9e;--warn:#8a5a00;--ok:#2f9e6e;--hi:#e08a1e;--alien:#a1267d;--tip:#14140f;--tipink:#fff;--font:system-ui,-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#111110;--surface:#1a1a19;--ink:#f4f3ee;--ink2:#c3c2b7;--muted:#98968c;--line:#32322f;--bar:#3987e5;--heat:#6aaef5;--warn:#e0b25a;--ok:#5cc28f;--hi:#f0a23c;--alien:#ee92cd;--tip:#f4f3ee;--tipink:#14140f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111110;--surface:#1a1a19;--ink:#f4f3ee;--ink2:#c3c2b7;--muted:#98968c;--line:#32322f;--bar:#3987e5;--heat:#6aaef5;--warn:#e0b25a;--ok:#5cc28f;--hi:#f0a23c;--alien:#ee92cd;--tip:#f4f3ee;--tipink:#14140f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--font)}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;line-height:1.3;margin:0}
+h2{font-size:18px;margin:0;text-wrap:balance}
+h3{font-size:15px;margin:10px 0 2px}
+p{margin:6px 0;max-width:52em}
+ul{margin:4px 0;padding-left:20px}
+li{margin:2px 0;max-width:52em}
+.sub,.note{color:var(--ink2);font-size:13px;margin:2px 0}
+.bar-top{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0;margin-top:10px}
+.row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.grow{flex:1}
+button,select,input,textarea{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 10px}
+button{border-radius:999px;color:var(--ink2);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:2px solid var(--bar);outline-offset:1px}
+textarea{width:100%;min-height:150px;line-height:1.6;font-size:14px}
+label{font-size:13px;color:var(--ink2);display:inline-flex;gap:6px;align-items:center}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-top:14px;min-width:0}
+.head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px}
+.tools{display:flex;gap:4px;margin-left:auto}
+.tools button{padding:0 9px}
+.panel{border:1px dashed var(--line);border-radius:8px;padding:10px;margin:6px 0 10px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chips button{font-size:12px;padding:0 9px}
+.tag{font-size:11px;color:var(--warn);border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-right:6px}
+.tag.alien{color:var(--alien)}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 10px}
+.card{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.card.hi{border-left-color:var(--hi)}
+.card .v{font-size:26px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
+.card small{font-size:12px;color:var(--ink2);margin-left:4px;font-weight:400}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.tbl{width:100%}
+.tbl th,.tbl td{padding:4px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th button{border:0;background:none;padding:0;font-weight:600}
+.bars{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;align-items:center}
+.name{font-size:13px;text-align:right;white-space:nowrap}
+.track{display:flex;align-items:center;gap:8px;min-width:0}
+.fill{height:13px;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
+.val{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.heat{border-collapse:separate;border-spacing:2px;width:100%}
+.heat th{font-weight:400;font-size:11px;color:var(--muted);padding:0;white-space:nowrap}
+.heat th.r{font-size:13px;color:var(--ink);text-align:right;padding-right:8px;position:sticky;left:0;background:var(--surface)}
+.heat td{height:20px;min-width:20px;border-radius:3px;background:color-mix(in srgb,var(--line) 45%,transparent)}
+.heat td.on{background:color-mix(in srgb,var(--heat) var(--v),var(--surface))}
+.heat td.on:hover{outline:2px solid var(--ink)}
+svg{display:block;width:100%;min-width:520px;height:auto}
+svg text{fill:var(--muted);font-size:11px}
+.add{border-style:dashed}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;list-style:none;margin:6px 0;padding:0}
+.shots.big{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.shots li{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);font-size:12px;color:var(--ink2)}
+.shots li>div{padding:4px 8px}
+.shots b{color:var(--ink);font-size:13px}
+.thumb{display:flex;align-items:center;justify-content:center;position:relative;width:100%;aspect-ratio:4/3;border:0;border-radius:0;padding:0;background:linear-gradient(160deg,hsl(var(--hue) 22% 42%),hsl(var(--hue) 30% 16%));color:#fff;font-size:15px}
+.thumb span{position:absolute;left:6px;bottom:4px;font-size:11px;background:#0009;border-radius:4px;padding:0 6px}
+.shots input{width:100%;font-size:12px;padding:1px 6px}
+dialog{width:min(820px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+dialog::backdrop{background:#000a}
+dialog .thumb{font-size:26px;border-radius:8px;margin:8px 0}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.gallery button{border-radius:8px;text-align:left;padding:8px 10px;color:var(--ink);white-space:normal}
+.gallery span{display:block;font-size:12px;color:var(--ink2)}
+.foot ul{font-size:13px;color:var(--ink2)}
+details.pick{position:relative}
+details.pick summary{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:3px 10px;cursor:pointer;background:var(--surface);list-style:none}
+details.pick summary::after{content:" ▾";color:var(--muted)}
+.menu{position:absolute;left:0;top:calc(100% + 4px);z-index:6;width:min(420px,calc(100vw - 64px));max-height:50vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;box-shadow:0 8px 28px #0003}
+.menu .items{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px}
+.menu label{color:var(--ink)}
+.demo{color:var(--warn);font-size:12px;border:1px solid currentColor;border-radius:999px;padding:0 8px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--tip);color:var(--tipink);padding:5px 9px;border-radius:6px;font-size:12px;white-space:pre;display:none}
+body.read .edit{display:none}
+@media (max-width:640px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.bar-top{position:static}}
+@media print{.bar-top,.edit,.tools{display:none}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="row"><h1>山城果園自動相機調查簡報</h1><span class="demo">示範資料（虛構）</span></div>
+<p class="sub">調查期間 2025/07/01 – 2026/06/30 · 6 個相機點位</p>
+<div class="bar-top row">
+  <button id="mEdit">編輯</button><button id="mRead">讀者檢視</button>
+  <span class="grow"></span>
+  <label>套用整份範本 <select id="preset"></select></label>
+  <button id="reset" class="edit">重設</button>
+</div>
+<div id="blocks"></div>
+<section class="edit add" id="adder"></section>
+<section class="foot" id="foot"></section>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+// ---------- 虛構資料（固定亂數種子，每次相同） ----------
+let seed=7;const rnd=()=>(seed=(seed*48271)%2147483647)/2147483647;
+const SITES=["溪谷步道","稜線茶園","水池邊","竹林","果園上段","果園下段"];
+// 名稱, 權重, 活動高峰時, 時段寬度, 標籤
+const SP=[["山羌",34,6,7,""],["鼬獾",14,23,4,""],["白鼻心",9,21,3,""],["台灣獼猴",8,10,4,""],["食蟹獴",6,11,4,"保育III"],["藍腹鷳",5,7,3,"保育II"],["赤腹松鼠",7,9,4,""],["台灣野山羊",2,13,5,"保育III"],["穿山甲",2,1,3,"保育II"],["山豬",3,20,6,""],["黑冠麻鷺",4,6,5,""],["大冠鷲",1,11,3,"保育II"],["石虎",1,22,3,"保育I"],["家犬",3,15,6,"外來"],["家貓",3,2,7,"外來"]];
+const DOMESTIC=["家犬","家貓"];
+const DAY=864e5,T0=Date.UTC(2025,6,1),WSUM=SP.reduce((a,s)=>a+s[1],0);
+const REC=[];
+for(let i=0;i<2600;i++){
+  let r=rnd()*WSUM,k=0;while((r-=SP[k][1])>0)k++;
+  const s=SP[k];let site=Math.floor(rnd()**(1+(k%3)*.35)*6);
+  const only={"石虎":[0,1],"台灣野山羊":[1,0],"穿山甲":[0,1,3],"大冠鷲":[1,2],"黑冠麻鷺":[2,4,5],"藍腹鷳":[0,1,3],"山豬":[0,1,3,4]}[s[0]];
+  if(only)site=only[site%only.length];
+  const h=rnd()<.08?Math.floor(rnd()*24):((Math.round(s[2]+(rnd()+rnd()-1)*s[3]))%24+24)%24;
+  const t=T0+Math.floor(rnd()*365)*DAY+h*36e5+Math.floor(rnd()*60)*6e4;
+  REC.push({sp:s[0],site:SITES[site],t,h,m:new Date(t).getUTCMonth()});
+  if(rnd()<.25)REC.push({sp:s[0],site:SITES[site],t:t+3e5,h:new Date(t+3e5).getUTCHours(),m:new Date(t+3e5).getUTCMonth()});
+}
+REC.sort((a,b)=>a.t-b.t);
+{const last={};for(const r of REC){const k=r.site+r.sp;r.ind=!(k in last)||r.t-last[k]>=18e5;if(r.ind)last[k]=r.t;}}
+const DAYS={"溪谷步道":342,"稜線茶園":358,"水池邊":301,"竹林":365,"果園上段":287,"果園下段":330};
+const MONTHS=[6,7,8,9,10,11,0,1,2,3,4,5];
+const tagOf=n=>SP.find(s=>s[0]===n)[4];
+
+// ---------- 彙總 ----------
+const METRIC={ind:"獨立偵測（次）",rec:"影像紀錄（筆）",oi:"OI 值",spp:"物種數"};
+const DIM={species:"物種",site:"點位",month:"月份",hour:"時段"};
+function pick(o){return REC.filter(r=>(o.site==="all"||!o.site||r.site===o.site)&&(o.domestic||!DOMESTIC.includes(r.sp))&&!(o.hide||[]).includes(r.sp));}
+function measure(rows,metric,sites){
+  if(metric==="rec")return rows.length;
+  if(metric==="spp")return new Set(rows.map(r=>r.sp)).size;
+  const n=rows.filter(r=>r.ind).length;
+  if(metric==="ind")return n;
+  const hours=sites.reduce((a,s)=>a+DAYS[s]*24,0);return Math.round(n/hours*1e5)/100;
+}
+const keysOf=(dim,rows)=>dim==="species"?[...new Set(rows.map(r=>r.sp))]:dim==="site"?SITES:dim==="month"?MONTHS:[...Array(24).keys()];
+const field={species:"sp",site:"site",month:"m",hour:"h"};
+const label=(dim,k)=>dim==="month"?(k+1)+"月":dim==="hour"?k+"時":k;
+function series(o){
+  const rows=pick(o),all=o.site&&o.site!=="all"?[o.site]:SITES;
+  let out=keysOf(o.x,rows).map(k=>{const g=rows.filter(r=>r[field[o.x]]===k);return{k,label:label(o.x,k),v:measure(g,o.metric,o.x==="site"?[k]:all),rows:g};});
+  if(o.x==="species"){out.sort((a,b)=>b.v-a.v);if(o.top)out=out.slice(0,o.top);}
+  if(o.x==="site"&&o.site&&o.site!=="all")out=out.filter(d=>d.k===o.site);
+  return out;
+}
+
+// ---------- 文字範本 ----------
+function facts(){
+  const wild=pick({site:"all"}),sp=series({x:"species",metric:"ind"}),total=sp.reduce((a,d)=>a+d.v,0);
+  const sites=series({x:"site",metric:"oi"}).sort((a,b)=>b.v-a.v);
+  const rich=series({x:"site",metric:"spp"}).sort((a,b)=>b.v-a.v)[0];
+  const months=series({x:"month",metric:"ind"}).sort((a,b)=>b.v-a.v);
+  const night=sp.map(d=>{const g=d.rows.filter(r=>r.ind);return{n:d.k,p:Math.round(g.filter(r=>r.h>=18||r.h<6).length/g.length*100)};}).sort((a,b)=>b.p-a.p);
+  const days=Object.values(DAYS).reduce((a,b)=>a+b,0);
+  return{wild,sp,total,sites,rich,months,night,days,oi:measure(wild,"oi",SITES),
+    prot:sp.filter(d=>tagOf(d.k).startsWith("保育")),dom:series({x:"species",metric:"ind",domestic:true}).filter(d=>DOMESTIC.includes(d.k))};
+}
+const F=facts(),num=n=>n.toLocaleString("zh-TW"),pct=v=>Math.round(v/F.total*100)+"%";
+const T={
+ summary:{name:"摘要",variants:{
+  "簡短":()=>`本期調查 ${F.days.toLocaleString()} 個相機日，記錄到 **${F.sp.length} 種**野生動物、獨立偵測 ${num(F.total)} 次，其中保育類 ${F.prot.length} 種。`,
+  "正式報告":()=>`本調查於 2025 年 7 月至 2026 年 6 月，在山城果園周邊 6 個相機點位累積 ${num(F.days)} 個相機日，取得野生動物影像紀錄 ${num(F.wild.length)} 筆、獨立偵測 ${num(F.total)} 次，辨識出 **${F.sp.length} 種**，整體 OI 值 ${F.oi}。其中保育類 ${F.prot.length} 種（${F.prot.map(d=>d.k).join("、")}）。`,
+  "給社區居民":()=>`過去一年，6 台相機幫我們看見果園旁的鄰居們：一共有 **${F.sp.length} 種**野生動物出現。最常露面的是${F.sp[0].k}，其次是${F.sp[1].k}和${F.sp[2].k}。`}},
+ protected:{name:"重點紀錄（保育類）",variants:{
+  "條列":()=>"### 保育類紀錄\n"+F.prot.map(d=>`- **${d.k}**（${tagOf(d.k).replace("保育","")} 級）：獨立偵測 ${d.v} 次，${new Set(d.rows.map(r=>r.site)).size} 個點位。`).join("\n")+"\n- 對外引用前請比對原始影像。",
+  "敘述":()=>`本期記錄到 ${F.prot.length} 種保育類。以**${F.prot[0].k}**最常見（獨立偵測 ${F.prot[0].v} 次）；${F.prot.at(-1).k}僅 ${F.prot.at(-1).v} 次，建議持續監測並優先複核影像。`}},
+ composition:{name:"物種組成",variants:{
+  "優勢種":()=>`**${F.sp[0].k}是最主要的物種**：獨立偵測 ${num(F.sp[0].v)} 次，占 ${pct(F.sp[0].v)}。其次為${F.sp.slice(1,4).map(d=>`${d.k}（${d.v} 次，${pct(d.v)}）`).join("、")}。`,
+  "前五名條列":()=>"### 最常記錄的五種\n"+F.sp.slice(0,5).map(d=>`- ${d.k}：${d.v} 次（${pct(d.v)}）`).join("\n")}},
+ sites:{name:"點位差異",variants:{
+  "比較":()=>`- **${F.sites[0].label}的 OI 值最高**（${F.sites[0].v}），最低為${F.sites.at(-1).label}（${F.sites.at(-1).v}）。\n- **${F.rich.label}的物種最多樣**：記錄到 ${F.rich.v} 種。`,
+  "提醒比較限制":()=>`各點位 OI 值介於 ${F.sites.at(-1).v} 至 ${F.sites[0].v}。點位的架設角度、植被與工作天數不同，數值適合看趨勢，不宜直接當成族群密度比較。`}},
+ activity:{name:"活動時段",variants:{
+  "夜行與日行":()=>`- **夜行性明顯**（18:00–06:00 比例）：${F.night.slice(0,3).map(d=>`${d.n} ${d.p}%`).join("、")}。\n- **主要在白天活動**：${F.night.slice(-3).map(d=>d.n).join("、")}。`}},
+ season:{name:"季節變化",variants:{
+  "高低月份":()=>`獨立偵測最多的月份是 **${F.months[0].label}**（${F.months[0].v} 次），最少是 ${F.months.at(-1).label}（${F.months.at(-1).v} 次）。僅一年資料，尚不能判定為季節性。`}},
+ disturb:{name:"犬貓干擾",variants:{
+  "現況與建議":()=>`**家犬與家貓進入調查樣點**：${F.dom.map(d=>`${d.k}獨立偵測 ${d.v} 次`).join("、")}。建議與鄰近住戶討論夜間繫留與廚餘管理。`}},
+ advice:{name:"經營建議",variants:{
+  "友善農業":()=>"### 建議事項\n- 保留水池與溪谷周邊植被，作為動物移動廊道。\n- 避免使用毒餌與獸鋏。\n- 果園圍網留離地通道。",
+  "監測改善":()=>"### 下一期監測改善\n- 每次收卡核對相機時間。\n- 記錄相機佈設與回收日期。\n- 低紀錄點位檢查角度與靈敏度。"}},
+ blank:{name:"空白段落",variants:{"自己寫":()=>"在這裡輸入文字。支援 **粗體**、「- 」清單、「### 」小標。"}}
+};
+const NOTES={"獨立偵測":"同一相機、同一物種，距上一次計入的紀錄滿 30 分鐘才再計一次。","OI 值":"獨立偵測次數 ÷ 相機工作時數 × 1000。","努力量":"依佈設紀錄推估，相機故障期間可能未完全扣除。","保育類":"等級依現行公告，引用前請再確認。","犬貓與人":"除另有註明外，物種數與偵測次數只計野生動物。","族群數量":"偵測次數不代表個體數，同一隻重複入鏡會重複計算。"};
+
+// ---------- 狀態 ----------
+let uid=1;
+const text=(tpl,v)=>({id:uid++,type:"text",tpl,v:v||Object.keys(T[tpl].variants)[0],body:null,title:T[tpl].name});
+const chart=(o)=>({id:uid++,type:"chart",title:"新圖表",kind:"bar",x:"species",y:"hour",metric:"ind",site:"all",top:10,hide:[],domestic:false,readerControls:true,...o});
+const overview=()=>({id:uid++,type:"overview",title:"調查概況"});
+const PRESETS={
+ "完整調查報告":()=>[overview(),text("summary","正式報告"),text("protected"),media(),chart({title:"各物種獨立偵測次數"}),text("composition"),chart({title:"各物種出沒時段",kind:"heat",y:"hour",top:12}),text("activity"),chart({title:"每月獨立偵測",kind:"line",x:"month"}),text("sites"),text("advice")],
+ "社區分享版":()=>[text("summary","給社區居民"),media({title:"鄰居們的身影",size:"big"}),chart({title:"誰最常出現",top:6,readerControls:false}),text("disturb"),text("advice","友善農業")],
+ "一頁簡報":()=>[overview(),text("summary","簡短"),media({ids:["m12","m9","m7","m1"],readerControls:false}),chart({title:"前 8 名物種",top:8})]
+};
+const KEY="spike-report-v2";
+let S={preset:"完整調查報告",mode:"edit",blocks:null,notes:Object.keys(NOTES),open:null};
+const fresh=()=>{VIEW.clear();uid=1;S.blocks=PRESETS[S.preset]();S.open=null;};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch{}}
+
+// ---------- DOM ----------
+function h(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs||{})){if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)e.setAttribute(k,v===true?"":v);}
+  e.append(...kids.flat(Infinity).filter(x=>x!=null&&x!==false));return e;
+}
+const btn=(t,fn,a={})=>h("button",{type:"button",onclick:fn,...a},t);
+function select(id,opts,val,fn){const s=h("select",{id,onchange:e=>fn(e.target.value)},Object.entries(opts).map(([v,t])=>h("option",{value:v},t)));s.value=String(val);return s;}
+function inline(el,str){str.split(/\*\*(.+?)\*\*/).forEach((p,i)=>el.append(i%2?h("b",{},p):p));return el;}
+function markdown(src){
+  const out=h("div");let ul=null;
+  for(const line of src.split("\n")){
+    if(line.startsWith("- ")){ul||out.append(ul=h("ul"));ul.append(inline(h("li"),line.slice(2)));continue;}
+    ul=null;if(!line.trim())continue;
+    out.append(line.startsWith("### ")?h("h3",{},line.slice(4)):inline(h("p"),line));
+  }
+  return out;
+}
+
+// ---------- 圖表 ----------
+function drawChart(o){
+  const unit=METRIC[o.metric];
+  if(o.kind==="heat"){
+    const rows=series({...o,x:"species",metric:"ind"}),cols=keysOf(o.y,[]);
+    if(!rows.length)return h("p",{class:"note"},"目前的篩選條件沒有資料，請放寬點位或物種。");
+    return h("div",{class:"scroll"},h("table",{class:"heat"},
+      h("tr",{},h("th"),cols.map(c=>h("th",{},o.y==="hour"?String(c):label(o.y,c)))),
+      rows.map(r=>{const vals=cols.map(c=>r.rows.filter(x=>x.ind&&x[field[o.y]]===c).length),max=Math.max(...vals,1);
+        return h("tr",{},h("th",{class:"r"},r.label),vals.map((v,i)=>v?h("td",{class:"on",style:`--v:${Math.round(12+v/max*88)}%`,"data-tip":`${r.label}\n${label(o.y,cols[i])}：${v} 次`}):h("td")));})),
+      h("p",{class:"note"},"顏色深淺以各物種自己的最大值為準，數值為獨立偵測次數。"));
+  }
+  const data=series(o),max=Math.max(...data.map(d=>d.v),1e-9);
+  const tip=d=>`${d.label}\n${unit}：${num(d.v)}`;
+  if(!data.length)return h("p",{class:"note"},"目前的篩選條件沒有資料，請放寬點位或物種。");
+  if(o.kind==="table"){
+    const t=h("table",{class:"tbl"});let asc=false,col=1;
+    const draw=()=>{const rows=[...data].sort((a,b)=>(col?a.v-b.v:a.label.localeCompare(b.label,"zh-TW"))*(asc?1:-1));
+      t.replaceChildren(h("tr",{},[DIM[o.x],unit].map((n,i)=>h("th",{},btn(n+(col===i?(asc?" ↑":" ↓"):""),()=>{asc=col===i?!asc:false;col=i;draw();})))),
+        ...rows.map(d=>h("tr",{},h("td",{},d.label,o.x==="species"&&tagOf(d.k)?h("span",{class:"tag"+(tagOf(d.k)==="外來"?" alien":""),style:"margin-left:6px"},tagOf(d.k)):null),h("td",{},num(d.v)))));};
+    draw();return h("div",{class:"scroll"},t);
+  }
+  if(o.kind==="line"){
+    const NS="http://www.w3.org/2000/svg",svg=document.createElementNS(NS,"svg");
+    const s=(tag,a,t)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;svg.append(e);return e;};
+    svg.setAttribute("viewBox","0 0 720 200");svg.setAttribute("role","img");svg.setAttribute("aria-label",o.title);
+    const px=i=>44+i*(660/Math.max(data.length-1,1)),py=v=>170-v/max*150;
+    for(const g of[0,.5,1]){s("line",{x1:40,x2:708,y1:py(max*g),y2:py(max*g),stroke:"var(--line)"});s("text",{x:36,y:py(max*g)+4,"text-anchor":"end"},Math.round(max*g*100)/100);}
+    const pts=data.map((d,i)=>px(i)+","+py(d.v)).join(" ");
+    s("polygon",{points:`44,170 ${pts} ${px(data.length-1)},170`,fill:"var(--bar)",opacity:.12});
+    s("polyline",{points:pts,fill:"none",stroke:"var(--bar)","stroke-width":2});
+    data.forEach((d,i)=>{s("circle",{cx:px(i),cy:py(d.v),r:4,fill:"var(--bar)"});s("circle",{cx:px(i),cy:py(d.v),r:12,fill:"transparent","data-tip":tip(d)});if(data.length<16||i%2===0)s("text",{x:px(i),y:188,"text-anchor":"middle"},d.label);});
+    return h("div",{class:"scroll"},svg);
+  }
+  return h("div",{class:"bars"},data.map(d=>[h("div",{class:"name"},d.label),h("div",{class:"track","data-tip":tip(d)},h("div",{class:"fill",style:`width:${d.v/max*85}%`}),h("span",{class:"val"},num(d.v)))]));
+}
+const KINDS={bar:"長條圖",line:"折線圖",heat:"熱圖",table:"表格"};
+const siteOpts={all:"全部點位",...Object.fromEntries(SITES.map(s=>[s,s]))};
+// 讀者的選擇只留在畫面上，不改作者的設定
+const VIEW=new Map();
+const allSp=SP.map(s=>s[0]);
+// 圖上目前實際顯示的物種
+function shownSpecies(o){
+  if(o.x==="species"||o.kind==="heat")return series({...o,x:"species",metric:"ind"}).map(d=>d.k);
+  return allSp.filter(n=>!o.hide.includes(n)&&(o.domestic||!DOMESTIC.includes(n)));
+}
+function speciesPicker(view,id,redraw){
+  const sum=h("summary"),boxes={};
+  let chosen=new Set(shownSpecies(view));
+  const sync=()=>{sum.textContent=`物種（${chosen.size}/${allSp.length}）`;for(const n of allSp)boxes[n].checked=chosen.has(n);};
+  const apply=list=>{chosen=new Set(list);Object.assign(view,{hide:allSp.filter(n=>!chosen.has(n)),domestic:true,top:0});sync();redraw();};
+  const items=allSp.map(n=>h("label",{},boxes[n]=h("input",{type:"checkbox",id:`p${id}-${n}`,onchange:e=>apply(e.target.checked?[...chosen,n]:[...chosen].filter(x=>x!==n))}),n));
+  const quick=(t,list)=>btn(t,()=>apply(list));
+  sync();
+  return h("details",{class:"pick"},sum,h("div",{class:"menu"},
+    h("div",{class:"row"},quick("全部野生動物",allSp.filter(n=>!DOMESTIC.includes(n))),quick("保育類",allSp.filter(n=>tagOf(n).startsWith("保育"))),quick("犬貓",DOMESTIC),quick("清除",[])),
+    h("div",{class:"items"},items)));
+}
+function chartBody(b){
+  const holder=h("div"),bar=h("div",{class:"row",style:"margin-bottom:8px"});
+  const build=()=>{
+    const view=VIEW.get(b.id)||{...b};
+    const redraw=()=>{VIEW.set(b.id,view);holder.replaceChildren(drawChart(view));};
+    holder.replaceChildren(drawChart(view));
+    if(!b.readerControls)return;
+    const metrics=view.x==="species"?{ind:METRIC.ind,rec:METRIC.rec,oi:METRIC.oi}:METRIC;
+    const kinds=view.x==="month"||view.x==="hour"?{line:KINDS.line,bar:KINDS.bar,table:KINDS.table}:{bar:KINDS.bar,table:KINDS.table};
+    bar.replaceChildren(
+      speciesPicker(view,b.id,redraw),
+      select("rs"+b.id,siteOpts,view.site,v=>{view.site=v;redraw();}),
+      ...(b.kind==="heat"
+        ?[select("ry"+b.id,{hour:"依時段",month:"依月份",site:"依點位"},view.y,v=>{view.y=v;redraw();})]
+        :[select("rm"+b.id,metrics,view.metric,v=>{view.metric=v;redraw();}),
+          select("rk"+b.id,kinds,view.kind,v=>{view.kind=v;redraw();})]),
+      btn("還原",()=>{VIEW.delete(b.id);build();}));
+  };
+  build();return[b.readerControls&&bar,holder];
+}
+function chartSettings(b){
+  const set=(k,v)=>{VIEW.delete(b.id);b[k]=v;if(b.x==="species"&&b.metric==="spp")b.metric="ind";if(b.kind==="line"&&b.x==="species")b.x="month";render();};
+  const f=(name,el)=>h("label",{},name,el);
+  return h("div",{class:"panel edit"},
+    h("div",{class:"row"},f("標題",h("input",{id:"t"+b.id,value:b.title,onchange:e=>set("title",e.target.value)})),
+      f("圖型",select("k"+b.id,KINDS,b.kind,v=>set("kind",v))),
+      b.kind==="heat"?f("橫軸",select("y"+b.id,{hour:"時段",month:"月份",site:"點位"},b.y,v=>set("y",v))):
+        [f("橫軸",select("x"+b.id,DIM,b.x,v=>set("x",v))),f("數值",select("m"+b.id,METRIC,b.metric,v=>set("metric",v)))],
+      f("點位",select("s"+b.id,siteOpts,b.site,v=>set("site",v))),
+      (b.kind==="heat"||b.x==="species")&&f("物種數",select("n"+b.id,{6:"前 6",8:"前 8",10:"前 10",12:"前 12",0:"全部"},b.top,v=>set("top",+v)))),
+    h("div",{class:"chips","aria-label":"納入的物種"},SP.map(s=>s[0]).map(n=>{const dom=DOMESTIC.includes(n),on=!b.hide.includes(n)&&(!dom||b.domestic);
+      return btn(n,()=>{VIEW.delete(b.id);if(dom&&!b.domestic){b.domestic=true;b.hide=[...new Set([...b.hide,...DOMESTIC])].filter(x=>x!==n);}else b.hide=on?[...b.hide,n]:b.hide.filter(x=>x!==n);render();},{"aria-pressed":String(on)});})),
+    h("label",{},h("input",{type:"checkbox",id:"rc"+b.id,checked:b.readerControls,onchange:e=>set("readerControls",e.target.checked)}),"讓讀者自己選物種、點位、數值和圖型"));
+}
+
+// ---------- 精選影像（示意圖；正式版用相片與影片縮圖） ----------
+const SHOTS=["山羌","山羌","鼬獾","白鼻心","台灣獼猴","食蟹獴","藍腹鷳","藍腹鷳","穿山甲","台灣野山羊","大冠鷲","石虎"].map((sp,i)=>{
+  const own=REC.filter(r=>r.sp===sp&&r.ind),r=own[(i*17+5)%own.length];
+  return{id:"m"+(i+1),sp,site:r.site,t:r.t,video:i%3!==1,mb:i%3!==1?18+i*7%40:3+i%4,hue:(i*47+80)%360};
+});
+const when=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0");return`${d.getUTCFullYear()}/${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
+const media=(o)=>({id:uid++,type:"media",title:"精選影像",ids:SHOTS.map(x=>x.id),captions:{},size:"small",readerControls:true,...o});
+const picture=(m,fn)=>h(fn?"button":"div",{class:"thumb",style:`--hue:${m.hue}`,...(fn?{type:"button",onclick:fn,"aria-label":`放大 ${m.sp} ${when(m.t)}`}:{})},m.sp,h("span",{},m.video?"▶ 影片":"照片"));
+function zoom(list,i,b){
+  const d=h("dialog",{"aria-label":"影像檢視"});
+  const show=()=>{const m=list[i],step=n=>{i=(i+n+list.length)%list.length;show();};
+    d.replaceChildren(h("div",{class:"row"},h("b",{},m.sp),h("span",{class:"note"},`${m.site} · ${when(m.t)}`),h("span",{class:"grow"}),btn("關閉",()=>d.close())),
+      picture(m),b.captions[m.id]?h("p",{},b.captions[m.id]):"",
+      h("div",{class:"row"},btn("上一個",()=>step(-1)),btn("下一個",()=>step(1)),h("span",{class:"note"},`${i+1} / ${list.length}`),h("span",{class:"grow"}),h("span",{class:"note"},`正式版在此下載原始檔（${m.mb} MB）`)));};
+  d.addEventListener("keydown",e=>{const n={ArrowLeft:-1,ArrowRight:1}[e.key];if(n){i=(i+n+list.length)%list.length;show();}});
+  d.addEventListener("close",()=>d.remove());
+  show();document.body.append(d);d.showModal();
+}
+function mediaBody(b,editing){
+  const chosen=b.ids.map(id=>SHOTS.find(x=>x.id===id)),holder=h("div");
+  let only="all";
+  const draw=()=>{const list=chosen.filter(m=>only==="all"||m.sp===only);
+    holder.replaceChildren(list.length?h("ul",{class:"shots"+(b.size==="big"?" big":"")},list.map((m,i)=>h("li",{},picture(m,()=>zoom(list,i,b)),
+      h("div",{},h("b",{},m.sp),tagOf(m.sp)?h("span",{class:"tag",style:"margin-left:6px"},tagOf(m.sp)):null,h("div",{},`${m.site} · ${when(m.t)}`),
+        editing?h("input",{id:`c${b.id}-${m.id}`,value:b.captions[m.id]||"",placeholder:"加上說明","aria-label":m.sp+"的說明",onchange:e=>{b.captions[m.id]=e.target.value;save();}}):b.captions[m.id]?h("div",{},b.captions[m.id]):null))))
+      :h("p",{class:"note"},"還沒有選影像，按「編輯」挑選。"));};
+  draw();
+  const species=[...new Set(chosen.map(m=>m.sp))];
+  return[editing&&h("div",{class:"panel edit"},
+      h("div",{class:"row"},h("label",{},"縮圖大小",select("z"+b.id,{small:"小",big:"大"},b.size,v=>{b.size=v;render();})),
+        h("label",{},h("input",{type:"checkbox",id:"rc"+b.id,checked:b.readerControls,onchange:e=>{b.readerControls=e.target.checked;render();}}),"讓讀者依物種篩選")),
+      h("span",{class:"note"},"挑選要放進報告的影像（依點選順序排列）"),
+      h("div",{class:"chips"},SHOTS.map(m=>btn(`${m.sp} ${when(m.t).slice(5,10)}`,()=>{b.ids=b.ids.includes(m.id)?b.ids.filter(x=>x!==m.id):[...b.ids,m.id];render();},{"aria-pressed":String(b.ids.includes(m.id))})))),
+    b.readerControls&&species.length>1&&h("div",{class:"row"},select("f"+b.id,{all:"全部物種",...Object.fromEntries(species.map(x=>[x,x]))},"all",v=>{only=v;draw();})),
+    holder];
+}
+
+// ---------- 區塊 ----------
+function overviewBody(){
+  const card=(k,v,u,c)=>h("div",{class:"card"+(c?" hi":"")},h("div",{class:"note"},k),h("div",{class:"v"},v,h("small",{},u)));
+  return[h("div",{class:"cards"},card("調查努力量",num(F.days),"相機日"),card("獨立偵測",num(F.total),"次"),card("野生動物",F.sp.length,"種"),card("保育類",F.prot.length,"種",true)),
+    h("div",{class:"scroll"},h("table",{class:"tbl"},h("tr",{},["點位","相機日","獨立偵測","物種數","OI 值"].map(t=>h("th",{},t))),
+      SITES.map(s=>{const r=pick({site:s});return h("tr",{},h("td",{},s),[DAYS[s],measure(r,"ind",[s]),measure(r,"spp",[s]),measure(r,"oi",[s])].map(v=>h("td",{},num(v))));})))];
+}
+function block(b,i){
+  const move=d=>{const a=S.blocks;[a[i],a[i+d]]=[a[i+d],a[i]];render();};
+  const editing=S.mode==="edit"&&S.open===b.id;
+  const tools=h("div",{class:"tools edit"},
+    btn("↑",()=>move(-1),{disabled:i===0,"aria-label":"上移"}),btn("↓",()=>move(1),{disabled:i===S.blocks.length-1,"aria-label":"下移"}),
+    b.type!=="overview"&&btn(editing?"完成":"編輯",()=>{S.open=editing?null:b.id;render();}),
+    btn("移除",()=>{S.blocks.splice(i,1);render();}));
+  let body;
+  if(b.type==="overview")body=overviewBody();
+  else if(b.type==="media")body=mediaBody(b,editing);
+  else if(b.type==="chart")body=[editing&&chartSettings(b),chartBody(b)];
+  else{
+    const gen=T[b.tpl].variants[b.v]();
+    const out=h("div",{},markdown(b.body??gen));
+    body=[editing&&h("div",{class:"panel edit"},
+      h("div",{class:"row"},h("label",{},"寫法",select("v"+b.id,Object.fromEntries(Object.keys(T[b.tpl].variants).map(k=>[k,k])),b.v,v=>{b.v=v;b.body=null;render();})),
+        b.body!=null&&btn("還原成自動文字",()=>{b.body=null;render();}),
+        h("span",{class:"note"},b.body!=null?"已手動改寫，資料更新時不會變動。":"自動帶入統計數字，資料更新時會跟著變。")),
+      h("textarea",{id:"a"+b.id,"aria-label":"段落文字",oninput:e=>{b.body=e.target.value;out.replaceChildren(markdown(b.body));save();},onchange:()=>render()},b.body??gen)),out];
+  }
+  return h("section",{},h("div",{class:"head"},h("h2",{},b.title),tools),body);
+}
+function renderAdder(){
+  const add=b=>{S.blocks.push(b);S.open=b.type==="overview"?null:b.id;render();document.querySelector("#blocks>section:last-child").scrollIntoView({block:"center"});};
+  const item=(t,d,fn)=>btn([h("b",{},t),h("span",{},d)],fn);
+  document.getElementById("adder").replaceChildren(
+    h("h3",{},"加入文字範本"),h("div",{class:"gallery"},Object.entries(T).map(([k,t])=>item(t.name,Object.keys(t.variants).join("／"),()=>add(text(k))))),
+    h("h3",{},"加入影像"),h("div",{class:"gallery"},item("精選影像","挑選照片與影片、加說明",()=>add(media()))),
+    h("h3",{},"加入圖表或表格"),h("div",{class:"gallery"},
+      item("物種長條圖","排名、可篩選物種",()=>add(chart({title:"物種排名"}))),
+      item("點位比較","各點位 OI 值",()=>add(chart({title:"點位比較",x:"site",metric:"oi"}))),
+      item("月份趨勢","折線圖",()=>add(chart({title:"月份趨勢",kind:"line",x:"month"}))),
+      item("熱圖","物種 × 時段、月份或點位",()=>add(chart({title:"物種與點位",kind:"heat",y:"site"}))),
+      item("數據表","點欄位名稱可排序",()=>add(chart({title:"物種統計表",kind:"table",top:0}))),
+      item("調查概況","數字卡與點位表",()=>add(overview()))));
+}
+function renderFoot(){
+  document.getElementById("foot").replaceChildren(h("h2",{},"資料說明與限制"),
+    h("div",{class:"chips edit",style:"margin:6px 0"},Object.keys(NOTES).map(k=>btn(k,()=>{S.notes=S.notes.includes(k)?S.notes.filter(x=>x!==k):[...S.notes,k];render();},{"aria-pressed":String(S.notes.includes(k))}))),
+    h("ul",{},Object.entries(NOTES).filter(([k])=>S.notes.includes(k)).map(([k,v])=>h("li",{},k+"："+v))));
+}
+function render(){
+  const y=scrollY;
+  document.body.classList.toggle("read",S.mode==="read");
+  document.getElementById("mEdit").setAttribute("aria-pressed",S.mode==="edit");
+  document.getElementById("mRead").setAttribute("aria-pressed",S.mode==="read");
+  document.getElementById("preset").value=S.preset;
+  document.getElementById("blocks").replaceChildren(...S.blocks.map(block));
+  renderAdder();renderFoot();save();scrollTo(0,y);
+}
+const tipEl=document.getElementById("tip");
+const tipAt=e=>{const t=e.target.closest?.("[data-tip]");if(!t){tipEl.style.display="none";return;}
+  tipEl.textContent=t.getAttribute("data-tip");tipEl.style.display="block";
+  tipEl.style.left=Math.min(e.clientX+12,innerWidth-tipEl.offsetWidth-8)+"px";tipEl.style.top=Math.min(e.clientY+16,innerHeight-tipEl.offsetHeight-8)+"px";};
+addEventListener("pointermove",tipAt);addEventListener("pointerdown",tipAt);addEventListener("scroll",()=>tipEl.style.display="none",true);
+addEventListener("click",e=>document.querySelectorAll("details.pick[open]").forEach(d=>{if(!d.contains(e.target))d.open=false;}));
+function start(data){
+  let saved=data&&data.blocks&&data.blocks.some(b=>b.type==="media")?data:null;
+  if(!saved)try{saved=JSON.parse(localStorage.getItem(KEY));}catch{}
+  const preset=document.getElementById("preset");
+  preset.append(...Object.keys(PRESETS).map(k=>h("option",{value:k},k)));
+  if(saved&&saved.blocks&&PRESETS[saved.preset]){S=saved;uid=Math.max(0,...S.blocks.map(b=>b.id))+1;}else fresh();
+  preset.addEventListener("change",()=>{S.preset=preset.value;fresh();render();});
+  document.getElementById("mEdit").onclick=()=>{S.mode="edit";VIEW.clear();render();};
+  document.getElementById("mRead").onclick=()=>{S.mode="read";VIEW.clear();render();};
+  document.getElementById("reset").onclick=()=>{S.notes=Object.keys(NOTES);fresh();render();};
+  render();
+}
+window.claude?.hot?.snapshot(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+</script>
+</body>
+</html>

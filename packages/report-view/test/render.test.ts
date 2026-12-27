@@ -33,12 +33,13 @@ const draw = (markdown: string) => {
 };
 
 describe("renderReport", () => {
-  it("shows the header and the four summary numbers", () => {
+  it("shows the header, with no number cards of its own", () => {
     const root = draw("## 摘要\n\n共 :stat{key=deployments} 個點位");
     expect(root.querySelector("h1")!.textContent).toBe("測試報告");
     expect(root.querySelector(".rv-kicker")!.textContent).toBe("測試專案 · 2026/07/01 – 2026/07/31");
+    expect(root.querySelector(".rv-facts")!.textContent).toBe("資料期間 2026 年 7 月・1 個相機點位・3 筆影像紀錄");
     expect(root.querySelector(".rv-meta")!.textContent).toContain("第 2 版");
-    expect([...root.querySelectorAll(".rv-tile dt")].map((e) => e.textContent)).toEqual(["相機點位", "調查努力量", "獨立偵測", "已辨識物種"]);
+    expect(root.querySelector("dl")).toBeNull(); // the numbers are the overview chart's
     expect(root.querySelector(".rv-prose h2")!.textContent).toBe("摘要");
     expect(root.querySelector(".rv-prose p")!.textContent).toBe("共 1 個點位");
   });
@@ -47,9 +48,9 @@ describe("renderReport", () => {
     const root = draw("::chart{key=species}\n\n::chart{key=monthly}");
     const figs = root.querySelectorAll("figure.rv-figure");
     expect(figs).toHaveLength(2);
-    expect(figs[0]!.querySelector("svg")!.outerHTML).toContain("var(--chart-ink,");
-    expect(figs[0]!.querySelector("svg")!.getAttribute("role")).toBe("img");
-    expect(figs[0]!.querySelector("button")!.textContent).toBe("放大");
+    expect(figs[0]!.querySelector(".rv-scroll > svg")!.outerHTML).toContain("var(--chart-ink,");
+    expect(figs[0]!.querySelector(".rv-scroll > svg")!.getAttribute("role")).toBe("img");
+    expect(figs[0]!.querySelector(".rv-zoom-button")!.getAttribute("title")).toBe("放大");
   });
 
   it("never turns report text into markup", () => {
@@ -63,11 +64,11 @@ describe("renderReport", () => {
     expect(ok.getAttribute("target")).toBe("_blank");
   });
 
-  it("makes a sortable species table with an alien tag", () => {
+  it("makes a sortable species table with an alien badge", () => {
     const root = draw("::table{key=speciesTable}");
     const names = () => [...root.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent);
     expect(names()[0]).toContain("山羌"); // most detections first
-    expect(root.querySelector(".rv-tag-alien")!.textContent).toBe("外來種");
+    expect(root.querySelector(".rv-tag-alien")!.textContent).toBe("外");
     (root.querySelectorAll("thead button")[0] as HTMLButtonElement).click(); // by name
     expect(root.querySelector("th[aria-sort='ascending']")).not.toBeNull();
     expect(names()).toHaveLength(2);
@@ -106,12 +107,45 @@ describe("renderReport", () => {
     expect(marks.length).toBeGreaterThan(10);
     const row = scroll.querySelector("[data-tip]")!;
     row.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 40, clientY: 40 }));
-    const tip = scroll.querySelector<HTMLElement>(".rv-tip")!;
+    const tip = root.querySelector<HTMLElement>(".rv-tip")!;
     expect(tip.hidden).toBe(false);
     expect(tip.querySelector("strong")!.textContent).toBe("山羌");
     expect(tip.textContent).toContain("獨立偵測 2 次");
     scroll.dispatchEvent(new MouseEvent("pointerleave"));
     expect(tip.hidden).toBe(true);
+    root.remove();
+  });
+});
+
+describe("editor blocks", () => {
+  it("wraps each section so the editor can move or remove it", () => {
+    const stats = computeStats({ deployments: [], events: [], species: new Map() });
+    const sections = [{ key: "text", markdown: "## 摘要與重點發現" }, { key: "media", markdown: "::media{}" }];
+    const p = buildReportPayload({ title: "t", projectName: "p", periodFrom: null, periodTo: null, metric: "RAI", markdown: "## 摘要與重點發現\n\n::media{}", snapshot: stats, items: [], rev: 1, publishedAt: new Date() });
+    const root = document.createElement("div");
+    renderReport(root, p, { thumbUrl: () => null, sections });
+    expect([...root.querySelectorAll<HTMLElement>("[data-block]")].map((b) => b.dataset.block)).toEqual(["text", "media"]);
+  });
+});
+
+describe("chart controls", () => {
+  it("redraws a chart for the reader's choice and puts it back", () => {
+    const root = draw("::chart{key=species}");
+    document.body.append(root); // a checkbox only reports changes while it is on the page
+    const chart = () => root.querySelector(".rv-figure .rv-scroll")!;
+    const names = () => chart().textContent!;
+    expect(names()).toContain("野豬");
+    const boxes = root.querySelectorAll<HTMLInputElement>(".rv-pick input");
+    boxes[1]!.click(); // the second species is the boar
+    expect(names()).toContain("山羌");
+    expect(names()).not.toContain("野豬");
+    const kind = root.querySelector<HTMLSelectElement>('select[aria-label="圖型"]')!;
+    kind.value = "table";
+    kind.dispatchEvent(new Event("change"));
+    expect([...chart().querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent)).toEqual(["山羌"]);
+    root.querySelector<HTMLButtonElement>(".rv-explore > .rv-link-button")!.click();
+    expect(chart().querySelector("svg")).not.toBeNull();
+    expect(names()).toContain("野豬");
     root.remove();
   });
 });

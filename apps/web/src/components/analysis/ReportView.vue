@@ -10,6 +10,8 @@ import ReportChartFigures from "./ReportChartFigures.vue";
 import ReportList from "./ReportList.vue";
 import ReportPreview from "./ReportPreview.vue";
 import ReportPublish from "./ReportPublish.vue";
+import ReportTextBlocks from "./ReportTextBlocks.vue";
+import SpeciesChips from "./SpeciesChips.vue";
 import { canDelete, day, period } from "./reportDisplay";
 import { formatBytes } from "@/lib/format";
 import DateField from "@/components/shared/DateField.vue";
@@ -52,13 +54,14 @@ const filterSpecies = ref("");
 const chartKey = ref("");
 /** Changes whenever something the website is made from changes, so the preview and the publish bar reload. */
 const siteTick = ref(0);
-function onSiteChanged() {
+function onSiteChanged(chartKeys?: string[]) {
+  if (chartKeys && report.value) report.value.chartKeys = chartKeys;
   siteTick.value++;
   void loadList();
 }
 const version = computed(() => {
   const r = report.value;
-  return r ? [siteTick.value, r.id, r.title, r.bodyText, r.chartKeys.join(), r.metric, r.snapshotAt, r.items.map((i) => i.mediaId).join()].join("|") : "";
+  return r ? [siteTick.value, r.id, r.title, r.bodyText, r.items.length, r.chartKeys.join(), r.metric, r.snapshotAt, r.items.map((i) => i.mediaId).join()].join("|") : "";
 });
 
 function switchTab(key: TabKey) {
@@ -261,6 +264,7 @@ async function changeMetric(metric: "RAI" | "OI") {
     report.value.metric = r.metric;
     report.value.charts = r.charts;
     report.value.speciesTable = r.speciesTable;
+    report.value.textSections = r.textSections;
     report.value.needsReview = r.needsReview;
     toast("已更新圖表指標，原有報告文字已保留。");
   } catch (e) {
@@ -295,6 +299,7 @@ async function refreshStats() {
     report.value.summary = r.summary;
     report.value.charts = r.charts;
     report.value.speciesTable = r.speciesTable;
+    report.value.textSections = r.textSections;
     if (withText) {
       report.value.bodyText = r.bodyText;
       body.value = r.bodyText;
@@ -546,12 +551,9 @@ onMounted(async () => {
         .panel(:id="'rpanel-' + tab" role="tabpanel" :aria-labelledby="'rtab-' + tab")
           template(v-if="tab === 'text'")
             .section-head
-              h2 報告文字
+              h2 摘要與重點發現
               span.small.muted 由統計產生，可自由編輯
-            label.report__field
-              | 內文
-              textarea(v-model="body" rows="18" maxlength="20000" :readonly="busy")
-            p.small.muted 更新統計時，預設會保留你編輯的文字。
+            ReportTextBlocks(v-model="body" :sections="report.textSections" :busy="busy")
           template(v-else-if="tab === 'charts'")
             .section-head
               h2 圖表與統計
@@ -596,7 +598,7 @@ onMounted(async () => {
             p.muted.small 變更會立即儲存。移出報告不會刪除原始檔。
             p.muted(v-if="!report.items.length") 目前沒有精選影像。請從已評星的檔案加入（不是動物的影片會列在「其他」），或到「標記事件」評星。
           template(v-else-if="tab === 'preview'")
-            ReportPreview(:report-id="report.id" :version="version")
+            ReportPreview(:report="report" :version="version" @changed="onSiteChanged")
             ReportPublish(:report="report" :is-admin="isAdmin" :dirty="dirty" :version="version" @changed="onSiteChanged")
           .report-content(v-if="tab === 'media'")
             template(v-if="tab === 'media'")
@@ -615,13 +617,18 @@ onMounted(async () => {
                       .nothumb(v-else) {{ i.type === "VIDEO" ? "影片" : "照片" }}
                       span.play(v-if="i.type === 'VIDEO'" aria-hidden="true") ▶
                     figcaption
-                      span.fn(:title="i.filename") {{ i.filename }}
+                      .fnrow
+                        span.fn(:title="i.filename") {{ i.filename }}
+                        span.badge.OK(v-if="i.shared") 已分享
+                        button.drop(type="button" :disabled="busy" :aria-label="'把 ' + i.filename + ' 移出報告'" title="移出報告" @click="remove(i.mediaId)")
+                          svg(width="16" height="16" viewBox="0 0 24 24" aria-hidden="true")
+                            path(d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7")
                       span.muted.small(v-if="i.takenAt") {{ day(i.takenAt) }}
                       span.badge.FAILED(v-if="i.deleted") 檔案已失效
                       StarRating(:model-value="i.rating" readonly)
                       span.muted.small {{ i.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(i.sizeBytes) }}
-                      button.link.danger(:disabled="busy" @click="remove(i.mediaId)") 移出報告
-                      span.badge.OK(v-if="i.shared") 已分享
+                      //- which species this file shows, with its conservation level or alien mark
+                      SpeciesChips(:contents="i.contents.length ? i.contents : [{ kind: 'animal', name: i.speciesName, count: 1, alien: false, protectedLevel: null }]")
         aside.report-summary(v-if="tab !== 'preview'" aria-label="報告摘要")
           h2 報告摘要
           dl
@@ -774,9 +781,8 @@ dd small { margin-left: 4px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 1rem; min-width: 0; }
 input, select { min-width: 0; max-width: 100%; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
-.report__field { margin-bottom: 10px; }
-textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; width: 100%; }
 .check { flex-direction: row; align-items: center; gap: 8px; }
+.check:has(.ui-select-wrap) { white-space: nowrap; }
 .check select { max-width: 100%; flex-shrink: 1; }
 .pick { border-block: 1px solid var(--line); padding: 8px 0; }
 summary { cursor: pointer; font-weight: 600; }
@@ -872,8 +878,13 @@ figcaption {
   align-items: center;
   padding: 6px 8px;
 }
+.fnrow { display: flex; flex: 1 0 100%; align-items: center; gap: 6px; min-width: 0; }
+.drop { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); }
+.drop svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.drop:hover { color: var(--danger); }
 .fn {
-  flex: 1 0 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

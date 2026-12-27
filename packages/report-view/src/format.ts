@@ -11,5 +11,13 @@ export function formatSize(n: number): string {
   return `${Math.max(1, Math.round(n / 1024))} KB`;
 }
 
+/** "2026 年 7 月", in Taiwan time. */
+const MONTH = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "numeric" });
+export const formatMonth = (at: Date | string): string => {
+  const parts = MONTH.formatToParts(new Date(at));
+  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
+  return `${get("year")} 年 ${get("month")} 月`;
+};
+
 /** "2026-07-01" → "2026/07/01". */
 export const slashDay = (d: string): string => d.replace(/-/g, "/");

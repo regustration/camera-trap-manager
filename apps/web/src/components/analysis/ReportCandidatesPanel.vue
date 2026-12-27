@@ -2,6 +2,7 @@
 // 加入影像: the rated files that are not in the report yet, as a dialog with the same cards as the featured list.
 // It stays open while several are added; the parent reloads the list after each one.
 import { computed, onBeforeUnmount, onMounted, ref, defineAsyncComponent } from "vue";
+import SpeciesChips from "./SpeciesChips.vue";
 import { api, type ReportCandidate, type ReportCandidateFilter } from "@/api";
 import StarRating from "@/components/shared/StarRating.vue";
 import { formatBytes } from "@/lib/format";
@@ -77,6 +78,8 @@ function onBackdrop(e: MouseEvent) {
               span.muted.small {{ c.type === "VIDEO" ? "影片" : "照片" }} · {{ formatBytes(c.sizeBytes) }}
               button.link.act.danger(v-if="c.featured" type="button" :disabled="busy" @click="emit('remove', c.mediaId)") 移出報告
               button.link.act(v-else type="button" :disabled="busy" @click="emit('add', c)") 加入
+              SpeciesChips(v-if="c.contents.length" :contents="c.contents")
+              p.note(v-if="c.note" :title="c.note") 備註：{{ c.note }}
 </template>
 
 <style scoped>
@@ -202,6 +205,7 @@ figcaption {
 .link.danger {
   color: var(--danger);
 }
+.note { flex: 1 0 100%; margin: 0; font-size: 0.93rem; color: var(--muted); white-space: pre-line; }
 .fn {
   flex: 1 0 100%;
   overflow: hidden;

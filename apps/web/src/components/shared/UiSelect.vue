@@ -19,11 +19,18 @@ function onEsc(e: KeyboardEvent) {
   e.preventDefault();
   e.stopPropagation();
 }
+// A native modal <dialog> covers the whole page, so a menu placed in <body> (the default) opens unseen behind it.
+const wrap = ref<HTMLElement | null>(null);
+const host = ref<HTMLElement>();
+function onShow(v: boolean) {
+  if (v) host.value = wrap.value?.closest("dialog") ?? undefined;
+  show.value = v;
+}
 const shown = computed(() => (props.options.some((o) => o.value === value.value) ? value.value : null));
 </script>
 
 <template>
-  <div class="ui-select-wrap" @keydown.esc="onEsc">
+  <div ref="wrap" class="ui-select-wrap" @keydown.esc="onEsc">
   <NSelect
     class="ui-select"
     :value="shown"
@@ -34,7 +41,8 @@ const shown = computed(() => (props.options.some((o) => o.value === value.value)
     :disabled="disabled"
     :status="invalid ? 'error' : undefined"
     :consistent-menu-width="false"
-    @update:show="(v: boolean) => (show = v)"
+    :to="host"
+    @update:show="onShow"
     @update:value="(v: string | null) => v !== null && (value = v)"
   />
   </div>

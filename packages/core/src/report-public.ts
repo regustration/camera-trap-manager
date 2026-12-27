@@ -4,6 +4,7 @@
 // named here (coordinates, time zones, database ids, file names, paths, users) cannot reach the public endpoint, however
 // the snapshot grows later. The tests serialize a payload made from a snapshot full of such values and look for them.
 import { type ReportBlock, type ReportIssue, checkReportRefs, findUnknownStats, hasBlockingIssues, parseReportMarkdown } from "./report-markdown.ts";
+import { SPECIES_GROUPS, protectedLevel } from "./species-marks.ts";
 import type { AbundanceMetric, DeploymentStat, ProjectStats, SpeciesStat } from "./stats.ts";
 
 export const REPORT_PAYLOAD_VERSION = 1;
@@ -15,6 +16,8 @@ export interface PublicReportItem {
   /** Short name inside this report ("m1"…): what ::media{id=…} points at. Not a database id. */
   id: string;
   species: string | null;
+  /** Every animal recorded in the file, with how many. Absent in reports published before it was sent. */
+  contents?: Array<{ name: string; count: number }>;
   type: "VIDEO" | "PHOTO";
   /** ISO time. */
   takenAt: string;
@@ -41,6 +44,7 @@ export interface ReportPayload {
 
 export interface ReportItemInput {
   speciesName: string | null;
+  contents?: ReadonlyArray<{ name: string; count: number }>;
   type: "VIDEO" | "PHOTO";
   takenAt: Date | string;
   hasThumb: boolean;
@@ -82,6 +86,8 @@ function publicSpecies(s: SpeciesStat, id: string | null): SpeciesStat {
     name: s.name,
     scientificName: s.scientificName ?? null,
     ...(s.alien === undefined ? {} : { alien: s.alien === true }),
+    ...(SPECIES_GROUPS.some((g) => g.key === s.group) ? { group: s.group } : {}),
+    ...(s.protectedLevel === undefined ? {} : { protectedLevel: protectedLevel(s.protectedLevel) }),
     events: s.events,
     detections: s.detections,
     individuals: s.individuals,
@@ -139,6 +145,13 @@ export function toPublicStats(stats: ProjectStats): PublicStats {
       species: stats.trend.species.map((s) => ({ speciesId: idOf(s.speciesId), name: s.name, detections: numbers(s.detections) })),
     };
   }
+  if (stats.cube) {
+    out.cube = {
+      months: [...stats.cube.months],
+      effort: stats.cube.effort.map((row) => numbers(row)),
+      rows: stats.cube.rows.map(([s, d, m, h, n]) => numbers([s, d, m, h, n]) as [number, number, number, number, number]),
+    };
+  }
   return out;
 }
 
@@ -185,6 +198,7 @@ export function buildReportPayload(input: ReportPayloadInput): ReportPayload {
     items: input.items.map((it, i) => ({
       id: `m${i + 1}`,
       species: it.speciesName,
+      ...(it.contents?.length ? { contents: it.contents.map((c) => ({ name: c.name, count: c.count })) } : {}),
       type: it.type,
       takenAt: iso(it.takenAt),
       hasThumb: it.hasThumb,

@@ -13,7 +13,9 @@ import {
   type ProjectStats,
   type ReportPayload,
   ReportPayloadError,
+  type ReportLayout,
   buildReportMarkdown,
+  reportSectionBlocks,
   buildReportPayload,
   hasBlockingIssues,
   validateReportMarkdown,
@@ -38,6 +40,7 @@ export interface ViewerHelpers {
   loadReport: (id: string) => Promise<LoadedReport | null>;
   speciesLabel: (speciesId: string | null, nameOf: Map<string, string>, other: boolean) => string;
   otherMediaIds: (ids: string[]) => Promise<Set<string>>;
+  contentsByMedia: (ids: string[], nameOf: Map<string, string>) => Promise<Map<string, Array<{ kind: string; name: string; count: number }>>>;
   /** Revokes the pCloud links and clears the publication (also used when a report is deleted). */
   teardown: (report: LoadedReport) => Promise<{ ok: true } | { ok: false; status: number; message: string }>;
 }
@@ -60,7 +63,8 @@ export function registerReportViewerRoutes(
   deps: { share: ShareProvider | null; viewerUrl?: string | null; store?: ReportStore | null },
   h: ViewerHelpers,
 ) {
-  const markdownOf = (r: LoadedReport) => r.bodyMd ?? buildReportMarkdown(r.bodyText, r.chartKeys);
+  const layoutOf = (r: LoadedReport) => r.layout as ReportLayout | null;
+  const markdownOf = (r: LoadedReport) => r.bodyMd ?? buildReportMarkdown(r.bodyText, r.chartKeys, layoutOf(r));
   const orderedItems = (r: LoadedReport) => [...r.items].sort((a, b) => a.sortOrder - b.sortOrder);
 
   /** The payload for this report as it is now. Deleted media make it fail (they cannot be shown or downloaded). */
@@ -76,10 +80,13 @@ export function registerReportViewerRoutes(
     const nameOf = new Map(species.map((s) => [s.id, s.commonName]));
     const others = await h.otherMediaIds(items.map((i) => i.mediaId));
     const project = await prisma.project.findUnique({ where: { id: report.projectId }, select: { name: true } });
+    const contents = await h.contentsByMedia(items.map((i) => i.mediaId), nameOf);
     const itemInputs = items.map((i) => {
       const m = byId.get(i.mediaId);
       return {
         speciesName: h.speciesLabel(i.speciesId, nameOf, others.has(i.mediaId)),
+        // animals only: the public page says nothing about people or vehicles in a file
+        contents: (contents.get(i.mediaId) ?? []).filter((c) => c.kind === "animal"),
         type: (m?.type ?? "PHOTO") as "VIDEO" | "PHOTO",
         takenAt: m?.takenAt ?? new Date(0),
         hasThumb: !!m?.thumbnail,
@@ -165,7 +172,9 @@ export function registerReportViewerRoutes(
     if (!got) return reply;
     const p = await payloadOf(got.report, got.report.publicRev + 1, new Date());
     try {
-      return { payload: buildReportPayload(p.input), issues: p.issues };
+      // The blocks the editor can move or remove; custom markdown (API only) has none.
+      const sections = got.report.bodyMd === null ? reportSectionBlocks(got.report.bodyText, got.report.chartKeys, layoutOf(got.report)) : [];
+      return { payload: buildReportPayload(p.input), issues: p.issues, sections, hidden: layoutOf(got.report)?.hidden ?? [] };
     } catch (e) {
       if (e instanceof ReportPayloadError) return reply.code(422).send({ error: "invalid_markdown", message: e.message, issues: e.issues });
       throw e;

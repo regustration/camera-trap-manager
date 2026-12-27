@@ -7,6 +7,7 @@
 //   RAI                  relative abundance index = independent detections per 100 camera-days
 // The 60-second "events" of this app are NOT independent detections: a deer standing in front of the camera for
 // ten minutes makes many events. Counting events as abundance would overstate every species that lingers.
+import type { ProtectedLevel, SpeciesGroup, SpeciesMarked } from "./species-marks.ts";
 import { wallFromInstant, wallToUtc } from "./time.ts";
 
 export interface StatsDeployment {
@@ -35,7 +36,7 @@ export interface StatsEvent {
 export interface StatsInput {
   deployments: readonly StatsDeployment[];
   events: readonly StatsEvent[];
-  species: ReadonlyMap<string, { name: string; scientificName: string | null; alien?: boolean }>;
+  species: ReadonlyMap<string, { name: string; scientificName: string | null } & SpeciesMarked>;
   /** Calendar days in each deployment's own timezone, inclusive. */
   from?: string;
   to?: string;
@@ -51,6 +52,9 @@ export interface SpeciesStat {
   scientificName: string | null;
   /** Alien (non-native) species. Missing in snapshots saved before the mark existed: read it as `=== true`. */
   alien?: boolean;
+  /** Class and conservation level from the reference list. Missing in older snapshots. */
+  group?: SpeciesGroup;
+  protectedLevel?: ProtectedLevel | null;
   /** 60-second events that contain this species. */
   events: number;
   /** Independent detections. */
@@ -100,6 +104,18 @@ export interface TrendStats {
   species: Array<{ speciesId: string | null; name: string; detections: number[] }>;
 }
 
+/**
+ * Independent detections broken down far enough to redraw a chart for chosen species and sites. Indexes point into
+ * ProjectStats.species and .deployments, so it holds no ids, names or coordinates.
+ */
+export interface StatsCube {
+  months: string[];
+  /** Camera-days per deployment and month. */
+  effort: number[][];
+  /** [species, deployment, month, local hour, detections] */
+  rows: Array<[number, number, number, number, number]>;
+}
+
 export interface ProjectStats {
   independenceMin: number;
   summary: {
@@ -126,6 +142,8 @@ export interface ProjectStats {
   accumulation?: AccumulationPoint[];
   /** Top species per month with the effort of that month. Absent in older reports. */
   trend?: TrendStats;
+  /** Absent in older reports: the reader then cannot choose a site or a month breakdown. */
+  cube?: StatsCube;
 }
 
 const DAY_MS = 86_400_000;
@@ -375,6 +393,7 @@ export function computeStats(input: StatsInput): ProjectStats {
 
   // Trend: effort of each month (wall-clock days of every deployment's working period) next to the top species.
   const effortMonths = new Map<string, number>();
+  const effortByDep = new Map<string, Map<string, number>>();
   for (const d of input.deployments) {
     const e = efforts.get(d.id);
     if (!e) continue;
@@ -385,7 +404,11 @@ export function computeStats(input: StatsInput): ProjectStats {
       const me = Date.parse(`${nextMonth(m)}-01T00:00:00Z`);
       if (ms >= b) break;
       const overlap = Math.min(b, me) - Math.max(a, ms);
-      if (overlap > 0) effortMonths.set(m, (effortMonths.get(m) ?? 0) + overlap / DAY_MS);
+      if (overlap > 0) {
+        effortMonths.set(m, (effortMonths.get(m) ?? 0) + overlap / DAY_MS);
+        const own = effortByDep.get(d.id) ?? effortByDep.set(d.id, new Map()).get(d.id)!;
+        own.set(m, (own.get(m) ?? 0) + overlap / DAY_MS);
+      }
     }
   }
   const trendKeys = [...new Set([...monthCounts.keys(), ...effortMonths.keys()])].sort();
@@ -404,6 +427,22 @@ export function computeStats(input: StatsInput): ProjectStats {
     months: trendMonths,
     cameraDays: trendMonths.map((m) => round1(effortMonths.get(m) ?? 0)),
     species: topSpecies.map((s) => ({ speciesId: s.speciesId, name: s.name, detections: trendMonths.map((m) => speciesMonth.get(s.speciesId!)?.get(m) ?? 0) })),
+  };
+
+  const speciesIndex = new Map(species.map((s, i) => [s.speciesId ?? UNSPECIFIED, i]));
+  const depIndex = new Map(input.deployments.map((d, i) => [d.id, i]));
+  const monthIndex = new Map(trendMonths.map((m, i) => [m, i]));
+  const cells = new Map<string, [number, number, number, number, number]>();
+  for (const d of detections) {
+    const wall = wallFromInstant(d.at, byDep.get(d.depId)!.timezone);
+    const at = [speciesIndex.get(d.speciesId)!, depIndex.get(d.depId)!, monthIndex.get(monthKey(wall))!, wall.getUTCHours()] as const;
+    const cell = cells.get(at.join()) ?? cells.set(at.join(), [...at, 0]).get(at.join())!;
+    cell[4]++;
+  }
+  const cube: StatsCube = {
+    months: trendMonths,
+    effort: input.deployments.map((d) => trendMonths.map((m) => Math.round((effortByDep.get(d.id)?.get(m) ?? 0) * 1000) / 1000)),
+    rows: [...cells.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]),
   };
 
   return {
@@ -428,5 +467,6 @@ export function computeStats(input: StatsInput): ProjectStats {
     monthly,
     accumulation,
     trend,
+    cube,
   };
 }
