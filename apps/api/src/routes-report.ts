@@ -272,7 +272,7 @@ export function registerReportRoutes(app: FastifyInstance, prisma: PrismaClient,
       charts: reportCharts(stats, renderedKeys, report!.metric as AbundanceMetric),
       speciesTable: renderedKeys.includes("speciesTable") ? speciesTableRows(stats, 15, report!.metric as AbundanceMetric) : [],
       chartCatalog: REPORT_CHART_CATALOG,
-      textSections: buildReportSections(stats, report!.metric as AbundanceMetric),
+      textSections: buildReportSections(stats, report!.metric as AbundanceMetric, (await prisma.project.findUnique({ where: { id: report!.projectId }, select: { name: true } }))?.name ?? "專案"),
       items: await describeItems(report!),
       shareReady: !!deps.share,
     };

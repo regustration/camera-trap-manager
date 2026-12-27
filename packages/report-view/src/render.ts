@@ -47,6 +47,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return e;
 }
 
+/** One piece of report text as HTML, with the same rules as the page (no raw HTML; "・" lines are a list). */
+export function textHtml(text: string): string {
+  return md.render(text.replace(/^・/gm, "- "));
+}
+
 export function renderReport(root: HTMLElement, payload: ReportPayload, opts: RenderOptions): void {
   const doc = el("article", "rv-doc");
   doc.append(header(payload));

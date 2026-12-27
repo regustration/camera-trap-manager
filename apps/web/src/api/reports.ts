@@ -1,7 +1,7 @@
 import { json, request } from "./client";
 import type { PlayableMedia } from "./media";
 import type { ProjectStats } from "./stats";
-import type { ReportLayout, ReportPayload, ReportSectionBlock } from "@ctm/core/report";
+import type { ReportLayout, ReportPayload, ReportSection, ReportSectionBlock } from "@ctm/core/report";
 
 export interface ReportSummary {
   id: string;
@@ -38,7 +38,7 @@ export interface ReportDetail extends ReportSummary {
   needsReview: boolean;
   bodyText: string;
   /** Ready-made paragraphs by topic, to put into the text. */
-  textSections: Array<{ key: string; label: string; text: string }>;
+  textSections: ReportSection[];
   summary: ProjectStats["summary"];
   chartKeys: string[];
   metric: "RAI" | "OI";

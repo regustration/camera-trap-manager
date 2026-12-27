@@ -10,6 +10,7 @@ import ReportChartFigures from "./ReportChartFigures.vue";
 import ReportList from "./ReportList.vue";
 import ReportPreview from "./ReportPreview.vue";
 import ReportPublish from "./ReportPublish.vue";
+import ReportTextBlocks from "./ReportTextBlocks.vue";
 import { canDelete, day, period } from "./reportDisplay";
 import { formatBytes } from "@/lib/format";
 import DateField from "@/components/shared/DateField.vue";
@@ -213,24 +214,6 @@ async function create() {
   } finally {
     busy.value = false;
   }
-}
-
-const bodyBox = ref<HTMLTextAreaElement | null>(null);
-/** Puts a topic paragraph where the cursor is (at the end when the box was never clicked), on lines of its own. */
-function insertSection(text: string) {
-  const el = bodyBox.value;
-  const at = el && document.activeElement === el ? el.selectionStart : body.value.length;
-  const before = body.value.slice(0, at).replace(/\n+$/, "");
-  const after = body.value.slice(at).replace(/^\n+/, "");
-  const head = before ? `${before}\n\n` : "";
-  const next = `${head}${text}${after ? `\n\n${after}` : ""}`;
-  if (next.length > 20_000) return toast("內文最多 20000 字，放不下這個段落", "error");
-  body.value = next;
-  void nextTick(() => {
-    const end = head.length + text.length;
-    el?.focus();
-    el?.setSelectionRange(end, end);
-  });
 }
 
 async function saveText() {
@@ -569,14 +552,7 @@ onMounted(async () => {
             .section-head
               h2 摘要與重點發現
               span.small.muted 由統計產生，可自由編輯
-            .topics(role="group" aria-label="插入主題段落")
-              span.small.muted 插入主題段落
-              //- mousedown is stopped so the text keeps its cursor position
-              button(v-for="s in report.textSections" :key="s.key" type="button" :disabled="busy" @mousedown.prevent @click="insertSection(s.text)") ＋ {{ s.label }}
-            label.report__field
-              | 內文
-              textarea(ref="bodyBox" v-model="body" rows="18" maxlength="20000" :readonly="busy")
-            p.small.muted 「### 」開頭的行在網頁上是小標，「・」開頭的行是清單。更新統計時，預設會保留你編輯的文字。
+            ReportTextBlocks(v-model="body" :sections="report.textSections" :busy="busy")
           template(v-else-if="tab === 'charts'")
             .section-head
               h2 圖表與統計
@@ -799,9 +775,6 @@ dd small { margin-left: 4px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 1rem; min-width: 0; }
 input, select { min-width: 0; max-width: 100%; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
-.report__field { margin-bottom: 10px; }
-.topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; width: 100%; }
 .check { flex-direction: row; align-items: center; gap: 8px; }
 .check:has(.ui-select-wrap) { white-space: nowrap; }
 .check select { max-width: 100%; flex-shrink: 1; }
