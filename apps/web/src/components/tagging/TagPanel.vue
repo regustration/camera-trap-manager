@@ -308,9 +308,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     .head-wide
       +head()
     .layout
-      //- left: watch
+      //- wide: the player across the top, the tag tools below it on the left and the tags made on the right
       .watch
-        EventPlayer.evp(ref="player" v-model:clip="clip" :event="event" :next-event="nextEvent")
+        EventPlayer.evp(ref="player" v-model:clip="clip" side-list :event="event" :next-event="nextEvent")
           template(#overlay)
             ClipTools(
               :clip="current"
@@ -336,9 +336,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             @edit="startEdit"
             @remove="remove"
           )
-      //- right: tag
-      //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
-      //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
+      //- tag
+      //- Order matters: nothing above the form changes height (the player keeps its size whatever the number of files),
+      //- so the tag input never moves. Whatever grows (quick buttons, the list of tags) is below or beside it.
       .tagging
         div(v-if="!readonly")
           TagForm(
@@ -408,8 +408,8 @@ header {
 }
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
   align-items: start;
 }
 @container (max-width: 760px) {
@@ -418,8 +418,26 @@ header {
   }
 }
 .watch {
-  position: sticky;
-  top: 8px; /* the player stays in view while the form on the right scrolls */
+  display: contents; /* the player and the list of tags are placed in .layout on their own */
+}
+@container (min-width: 761px) {
+  .evp {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: 100%;
+    /* on a short window the player gives up width, so that the tag form below it stays on screen */
+    max-width: max(560px, calc((100dvh - 460px) * 16 / 9 + 140px));
+  }
+  .tagging {
+    grid-area: 2 / 1;
+  }
+  .rest {
+    grid-area: 2 / 2;
+  }
+  .rest > :deep(section) {
+    margin-top: 0; /* level with the top of the form beside it */
+    padding-top: 10px;
+  }
 }
 .head-narrow {
   display: none;
@@ -428,10 +446,6 @@ header {
   font-size: 0.9rem;
 }
 @container (max-width: 760px) {
-  .watch {
-    position: static;
-    display: contents; /* .stick now sticks within the whole single column, down past the tag form */
-  }
   .head-wide {
     display: none;
   }
