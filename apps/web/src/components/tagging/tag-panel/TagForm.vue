@@ -41,6 +41,11 @@ const blankForm = (): TagFormValues => ({
 });
 const form = reactive(blankForm());
 
+/** The − and + buttons beside the count; an emptied field counts as 0. */
+function stepCount(delta: number) {
+  form.count = Math.min(9999, Math.max(1, (Number(form.count) || 0) + delta));
+}
+
 const isAnimal = computed(() => form.type === "animal");
 const canSave = computed(() => {
   if (!isAnimal.value) return true;
@@ -104,12 +109,12 @@ defineExpose({ reset, load, hasDraft });
         | 學名
         input(v-model="form.newScientificName" type="text" maxlength="200" placeholder="匯出時需要")
     .three(v-if="isAnimal")
-      label
-        | 數量
-        input(v-model.number="form.count" type="number" min="1" max="9999" step="1")
-      label
-        | 年齡階段
-        UiSelect(v-model="form.lifeStage" label="年齡階段" :options="lifeStageOptions")
+      .count
+        label(for="obs-count") 數量
+        .stepper
+          input#obs-count(v-model.number="form.count" type="number" min="1" max="9999" step="1")
+          button(type="button" aria-label="數量減一" :disabled="Number(form.count) <= 1" @click="stepCount(-1)") −
+          button(type="button" aria-label="數量加一" :disabled="Number(form.count) >= 9999" @click="stepCount(1)") +
       .sex
         span.lbl#sex-label 性別
         //- two toggle buttons; pressing the chosen one again goes back to 未記錄
@@ -122,6 +127,9 @@ defineExpose({ reset, load, hasDraft });
             :aria-pressed="form.sex === k"
             @click="form.sex = form.sex === k ? '' : k"
           ) {{ label }}
+      label
+        | 年齡階段
+        UiSelect(v-model="form.lifeStage" label="年齡階段" :options="lifeStageOptions")
     details.more(:open="!!(form.behavior || form.comments)")
       summary 行為、這筆標記的備註
       .top
@@ -167,7 +175,7 @@ h3 {
 }
 .three {
   display: grid;
-  grid-template-columns: 5.5rem 1fr 1fr;
+  grid-template-columns: 8.5rem 1fr 1fr;
   gap: 10px;
   margin-bottom: 10px;
 }
@@ -182,11 +190,47 @@ label input,
 label select {
   width: 100%;
 }
+.count,
 .sex {
   display: flex;
   flex-direction: column;
   gap: 3px;
   font-size: 0.93rem;
+}
+/* one box: the number, then − and + filling its full height on the right */
+.stepper {
+  display: flex;
+  height: var(--control-h);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.stepper:focus-within {
+  border-color: var(--accent);
+}
+.stepper input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  appearance: textfield; /* no native spin buttons */
+}
+.stepper input::-webkit-inner-spin-button,
+.stepper input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.stepper button {
+  flex: none;
+  align-self: stretch;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 1.15rem;
+  line-height: 1;
 }
 .seg {
   display: flex;
@@ -229,18 +273,15 @@ label select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-
-  /* set the save button apart from the navigation beside it; a margin on the right adds no indent when that wraps */
-  :deep(.nav) {
-    &::before {
-      content: "";
-      display: block;
-      margin-inline: 2px;
-      height: 90%;
-      width: 1px;
-      background-color: var(--line);
-    }
-  }
+}
+/* a divider between the save button and the navigation beside it. */
+.actions :deep(.nav)::before {
+  content: "";
+  display: block;
+  margin-inline: 2px;
+  height: 90%;
+  width: 1px;
+  background-color: var(--line);
 }
 .err {
   color: var(--danger);
