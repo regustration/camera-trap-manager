@@ -8,6 +8,7 @@ import { api, type EventRow, type Observation, type ObservationType, type Specie
 import { keyCommand, isTagged, NEW_SPECIES, quickBlocked, type TagFormValues } from "@/lib/tagging/tagging";
 import { formatDuration } from "@/lib/format";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
+import EventNumber from "@/components/shared/EventNumber.vue";
 import ClipTools from "./tag-panel/ClipTools.vue";
 import EventPlayer from "./tag-panel/EventPlayer.vue";
 import KeyHelp from "./tag-panel/KeyHelp.vue";
@@ -17,6 +18,8 @@ import TagForm from "./tag-panel/TagForm.vue";
 
 const props = defineProps<{
   event: EventRow;
+  /** The event's number inside its batch. */
+  number?: number;
   species: Species[];
   projectId: string;
   tz: string;
@@ -269,6 +272,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       path(d=d)
   mixin head()
     header
+      EventNumber.no.mono(v-if="number" :n="number")
       .nav
         button.icon(type="button" title="上一個事件" aria-label="上一個事件" @click="emit('go', 'prev')")
           +chevron("M15 6l-6 6 6 6")
@@ -384,6 +388,10 @@ header {
   align-items: center;
   gap: 4px 12px;
   min-width: 0;
+}
+.no {
+  font-size: 1.15rem;
+  font-weight: 600;
 }
 .icon,
 .step {

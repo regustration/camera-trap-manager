@@ -51,7 +51,7 @@ import { askConfirm } from "@/lib/confirm";
 import { restore } from "@/lib/viewMemory";
 import { createLatest } from "@/lib/latest";
 import { confirmLeave, dirtyDrafts } from "@/lib/leaveGuard";
-import { neighbour, nextUntagged, nextUntaggedInBatch, prevUntaggedInBatch } from "@/lib/tagging/tagging";
+import { eventNumbers, neighbour, nextUntagged, nextUntaggedInBatch, prevUntaggedInBatch } from "@/lib/tagging/tagging";
 const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
@@ -83,6 +83,7 @@ const tz = ref("UTC");
 const media = ref<MediaRow[]>([]);
 const corrections = ref<CorrectionRow[]>([]);
 const events = ref<EventRow[]>([]);
+const numberOfEvent = computed(() => eventNumbers(events.value));
 // Batches (one SD card of one camera) of the active project, and which one the files / events pages show ("" = all).
 const batches = ref<ProjectBatch[]>([]);
 const batchId = ref<string>(ALL_BATCHES);
@@ -1740,6 +1741,7 @@ function openDeployment(id: string) {
                 aside.list-col(v-show="listOpen" ref="listCol" aria-label="事件清單")
                   EventsView(
                     :events="events"
+                    :numbers="numberOfEvent"
                     :tz="tz"
                     :can-edit="canEdit"
                     :active-event-id="tagging?.id ?? null"
@@ -1757,6 +1759,7 @@ function openDeployment(id: string) {
                     v-if="tagging"
                     ref="tagPanelRef"
                     :event="tagging"
+                    :number="numberOfEvent.get(tagging.id)"
                     :species="species"
                     :project-id="current.projectId"
                     :tz="tz"

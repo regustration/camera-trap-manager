@@ -7,11 +7,14 @@ import { batchTitle } from "@/lib/batches";
 import BatchBar, { type BatchAction } from "@/components/upload/BatchBar.vue";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
 import ThumbLength from "@/components/shared/ThumbLength.vue";
+import EventNumber from "@/components/shared/EventNumber.vue";
 import { eventSummary, summarizeObservations } from "@/lib/format";
 import { isTagged } from "@/lib/tagging/tagging";
 
 const props = defineProps<{
   events: EventRow[];
+  /** Each event's number inside its batch (not affected by the filter). */
+  numbers: ReadonlyMap<string, number>;
   tz: string;
   canEdit: boolean;
   activeEventId: string | null;
@@ -183,6 +186,7 @@ function confirmBlank() {
             span.thumb
               img(v-if="thumbOf(e)" :src="api.thumbUrl(thumbOf(e)!)" :alt="''" loading="lazy")
               span.ph(v-else) {{ e.media.length ? "處理中…" : "沒有檔案" }}
+              EventNumber.no(v-if="numbers.has(e.id)" :n="numbers.get(e.id)!")
               ThumbLength(:files="e.media.length" :seconds="eventSummary(e, tz).durationSec" :files-label="`${e.media.length} 個檔案`")
               span.keep(
                 v-if="e.keepBackup"
@@ -322,6 +326,18 @@ function confirmBlank() {
   font-size: 0.9rem;
   color: #aaa;
   line-height: 1.2;
+}
+/* the event's number, bottom-left, dressed like the length on the other corner */
+.no {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  font-size: 0.9rem;
+  line-height: 1.3;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 4px;
 }
 .keep {
   position: absolute;

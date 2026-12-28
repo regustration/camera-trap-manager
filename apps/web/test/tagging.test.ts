@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTagged, keyCommand, neighbour, nextUntagged, rareSpeciesOn } from "@/lib/tagging/tagging";
+import { eventNumbers, isTagged, keyCommand, neighbour, nextUntagged, rareSpeciesOn } from "@/lib/tagging/tagging";
 
 const ev = (id: string, ...types: string[]) => ({ id, observations: types.map((type) => ({ type })) }) as never as Parameters<typeof isTagged>[0] & { id: string };
 
@@ -36,6 +36,13 @@ describe("nextUntagged", () => {
   it("after tagging the current event, moves on instead of staying put", () => {
     const after = [ev("1", "animal"), ev("2", "animal"), ev("3")];
     expect(nextUntagged(after, "2")?.id).toBe("3");
+  });
+});
+
+describe("eventNumbers", () => {
+  it("counts from 1 inside each batch, in list order", () => {
+    const list = [{ id: "a1", batchId: "A" }, { id: "b1", batchId: "B" }, { id: "a2", batchId: "A" }, { id: "x", batchId: null }];
+    expect([...eventNumbers(list)]).toEqual([["a1", 1], ["b1", 1], ["a2", 2], ["x", 1]]);
   });
 });
 
