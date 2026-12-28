@@ -51,7 +51,7 @@ import { askConfirm } from "@/lib/confirm";
 import { restore } from "@/lib/viewMemory";
 import { createLatest } from "@/lib/latest";
 import { confirmLeave, dirtyDrafts } from "@/lib/leaveGuard";
-import { neighbour, nextUntagged, nextUntaggedInBatch } from "@/lib/tagging/tagging";
+import { neighbour, nextUntagged, nextUntaggedInBatch, prevUntaggedInBatch } from "@/lib/tagging/tagging";
 const UiSelect = defineAsyncComponent(() => import("@/components/shared/UiSelect.vue"));
 
 type Filter = "ALL" | "SUSPECT" | "CORRECTED" | "OK" | "NAME_MISMATCH";
@@ -826,17 +826,18 @@ async function onTagChanged(opts?: { advance?: boolean; goto?: string }) {
   }
 }
 
-/** ← / → in the tagging panel: the previous event, or the next one that still needs tagging. */
-async function onTagGo(direction: "next" | "prev") {
+/** Moving from the tagging panel: to the neighbouring event, or to one that still needs tagging. */
+async function onTagGo(direction: "next" | "prev" | "nextUntagged" | "prevUntagged") {
   const id = tagging.value?.id;
   if (!id) return;
   if (!(await confirmLeave())) return;
-  if (direction === "prev") {
-    const prev = neighbour(events.value, id, -1);
-    if (prev) showEvent(prev);
+  if (direction === "prev" || direction === "next") {
+    const beside = neighbour(events.value, id, direction === "prev" ? -1 : 1);
+    if (beside) showEvent(beside);
     return;
   }
-  const next = nextUntaggedInBatch(events.value, id);
+  const find = direction === "prevUntagged" ? prevUntaggedInBatch : nextUntaggedInBatch;
+  const next = find(events.value, id);
   if (next) showEvent(next);
   else tagNote.value = "這一批沒有其他還沒標記的事件了。";
 }
@@ -1484,7 +1485,7 @@ function openDeployment(id: string) {
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
       TaggingBar(
         v-if="focusMode && currentBatch"
-        :camera="currentBatch.cameraName"
+        :place="currentBatch.locationName || currentBatch.cameraName"
         :batch="batchTitle(currentBatch)"
         :total="events.length"
         :pending="untaggedEvents"

@@ -5,7 +5,8 @@ import { NButton } from "naive-ui";
 import Glyph from "@/components/shared/Glyph.vue";
 
 defineProps<{
-  camera: string;
+  /** The deployment's place name (the camera's name when it has none). */
+  place: string;
   batch: string;
   total: number;
   pending: number;
@@ -24,12 +25,12 @@ const emit = defineEmits<{ exit: []; "switch-batch": []; "toggle-list": []; "tog
       <Glyph name="back" :size="16" /> 退出
     </NButton>
     <div class="tbar__where">
-      <strong>{{ camera }}</strong>
+      <strong>{{ place }}</strong>
       <span class="muted">批次 {{ batch }}</span>
       <span v-if="locked" class="tbar__lock">已歸檔 · 只能檢視</span>
     </div>
     <span class="tbar__progress" role="status">
-      <template v-if="total">已標 {{ total - pending }} / {{ total }}<template v-if="pending"> · 待標 {{ pending }}</template><template v-else> · 全部標完</template></template>
+      <template v-if="total">已標 {{ total - pending }} / {{ total }}<template v-if="!pending"> · 全部標完</template></template>
       <template v-else>這一批沒有事件</template>
     </span>
     <span class="tbar__space" />

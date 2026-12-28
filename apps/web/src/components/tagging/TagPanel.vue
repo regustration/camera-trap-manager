@@ -6,7 +6,8 @@ import { useLeaveCheck } from "@/lib/leaveGuard";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type EventRow, type Observation, type ObservationType, type Species } from "@/api";
 import { keyCommand, isTagged, NEW_SPECIES, quickBlocked, type TagFormValues } from "@/lib/tagging/tagging";
-import { formatDuration, formatInstantRange } from "@/lib/format";
+import { formatDuration } from "@/lib/format";
+import WhenStamp from "@/components/shared/WhenStamp.vue";
 import ClipTools from "./tag-panel/ClipTools.vue";
 import EventPlayer from "./tag-panel/EventPlayer.vue";
 import KeyHelp from "./tag-panel/KeyHelp.vue";
@@ -33,7 +34,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   changed: [opts?: { advance?: boolean; goto?: string }];
-  go: [direction: "next" | "prev"];
+  go: [direction: "next" | "prev" | "nextUntagged" | "prevUntagged"];
 }>();
 
 const player = ref<InstanceType<typeof EventPlayer> | null>(null);
@@ -199,10 +200,10 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault();
       void quickTag(cmd.type);
       return;
-    case "next":
+    case "next": // → / N skips to the next event that still needs tagging
     case "prev":
       e.preventDefault();
-      emit("go", cmd.kind);
+      emit("go", cmd.kind === "next" ? "nextUntagged" : "prev");
       return;
     case "undo":
       e.preventDefault();
@@ -263,24 +264,46 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template lang="pug">
+  mixin chevron(d)
+    svg(viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+      path(d=d)
   mixin head()
     header
       .nav
-        button(type="button" @click="emit('go', 'prev')") ← 上一個
-        button(
-          type="button"
-          :title="nextEvent ? '略過這個，到下一個還沒標記的事件' : '這一批沒有其他還沒標記的事件'"
-          :aria-describedby="nextEvent ? undefined : 'no-next-hint'"
-          @click="emit('go', 'next')"
-        ) 下一個未標記 →
-        span.hint.muted#no-next-hint(v-if="!nextEvent" role="status") 這一批沒有其他未標記的事件
-        label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
-          input(v-model="autoAdvance" type="checkbox")
-          |  標完自動跳下一個
-      button.link(@click="emit('close')") 關閉
-    p.muted.when
-      | {{ formatInstantRange(event.startAt, event.endAt, tz) }} · {{ event.media.length }} 個檔案
-      template(v-if="totalSec") （{{ formatDuration(totalSec) }}）
+        button.icon(type="button" title="上一個事件" aria-label="上一個事件" @click="emit('go', 'prev')")
+          +chevron("M15 6l-6 6 6 6")
+        button.icon(type="button" title="下一個事件" aria-label="下一個事件" @click="emit('go', 'next')")
+          +chevron("M9 6l6 6-6 6")
+      .summary
+        WhenStamp.mono(:at="event.startAt" :tz="tz")
+        span.muted
+          | {{ event.media.length }} 個檔案
+          template(v-if="totalSec")  · {{ formatDuration(totalSec) }}
+      button.link(type="button" @click="emit('close')") 關閉
+  //- moving between the events that still need tagging
+  mixin untaggedNav()
+    .nav
+      button.step(
+        type="button"
+        :title="nextEvent ? '到上一個還沒標記的事件' : '這一批沒有其他還沒標記的事件'"
+        aria-label="上一個未標記"
+        @click="emit('go', 'prevUntagged')"
+      )
+        +chevron("M15 6l-6 6 6 6")
+        | 未標記
+      button.step(
+        type="button"
+        :title="nextEvent ? '略過這個，到下一個還沒標記的事件' : '這一批沒有其他還沒標記的事件'"
+        aria-label="下一個未標記"
+        :aria-describedby="nextEvent ? undefined : 'no-next-hint'"
+        @click="emit('go', 'nextUntagged')"
+      )
+        | 未標記
+        +chevron("M9 6l6 6-6 6")
+      label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
+        input(v-model="autoAdvance" type="checkbox")
+        |  標完自動跳下一個
+      span.hint.muted#no-next-hint(v-if="!nextEvent" role="status") 這一批沒有其他未標記的事件
   section.panel(ref="panelEl" aria-label="標記事件")
     .head-wide
       +head()
@@ -329,6 +352,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             @cancel="startAdd"
             @changed="emit('changed')"
           )
+            template(#actions)
+              +untaggedNav()
+        //- a viewer has no form, but still moves between events
+        div(v-else)
+          +untaggedNav()
         div(v-if="!readonly")
           QuickTags(:busy="busy" :tagged="tagged" @tag="quickTag" @undo="undo")
         KeyHelp
@@ -340,17 +368,43 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
   container-type: inline-size; /* the layout follows the panel's own width, not the window's */
 }
 header > button {
+  margin-left: auto;
   flex: none;
   white-space: nowrap;
 }
 header {
-  gap: 8px;
+  gap: 16px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  margin-bottom: 12px;
 }
-.when {
-  margin: 6px 0 12px;
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.icon,
+.step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+/* a whole even number of device pixels at 125% and 150% scaling, so the 16px chevron can sit exactly in the middle */
+.icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+/* optical centring: a chevron centred by its box looks shifted away from its tip */
+.icon:first-child svg {
+  transform: translateX(-1px);
+}
+.icon:last-child svg {
+  transform: translateX(1px);
 }
 .layout {
   display: grid;
@@ -427,7 +481,6 @@ label {
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  margin-left: 8px;
   white-space: nowrap;
 }
 </style>
