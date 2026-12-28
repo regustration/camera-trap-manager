@@ -1485,7 +1485,7 @@ function openDeployment(id: string) {
       //- 製作報告 draws its own big header (this one's content included), so it is skipped there
       TaggingBar(
         v-if="focusMode && currentBatch"
-        :camera="currentBatch.cameraName"
+        :place="currentBatch.locationName || currentBatch.cameraName"
         :batch="batchTitle(currentBatch)"
         :total="events.length"
         :pending="untaggedEvents"
