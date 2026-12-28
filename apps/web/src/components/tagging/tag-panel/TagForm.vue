@@ -155,6 +155,10 @@ h3 {
 .top .type {
   flex: 0 0 7.5rem;
 }
+/* the columns here are narrower than UiSelect's default 160px min-width */
+.card :deep(.ui-select) {
+  min-width: 0;
+}
 .top .tag-form__fill {
   flex: 1 1 0;
   min-width: 0;
