@@ -1,6 +1,15 @@
+<script setup lang="ts">
+// The list of keyboard shortcuts, in a dialog. While it is open the panel ignores its shortcuts (see TagPanel onKey).
+import { NModal } from "naive-ui";
+import { ref } from "vue";
+
+const open = ref(false);
+</script>
+
 <template lang="pug">
-  details.keys-help
-    summary 快捷鍵
+  .keys-help
+    button.link(type="button" aria-haspopup="dialog" @click="open = true") 快捷鍵
+  NModal(v-model:show="open" preset="card" title="快捷鍵" :style="{ width: 'min(440px, 92vw)' }" :content-style="{ maxHeight: '70vh', overflowY: 'auto' }")
     ul.keylist
       li.group 標記
       li
@@ -86,13 +95,10 @@
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
-.keys-help summary {
-  cursor: pointer;
+.keys-help button {
   font-size: 0.93rem;
-  color: var(--muted);
-  margin-bottom: 8px;
 }
-/* shortcut list (the collapsed help at the bottom) */
+/* shortcut list (inside the dialog) */
 .keylist {
   list-style: none;
   margin: 0 0 8px;
