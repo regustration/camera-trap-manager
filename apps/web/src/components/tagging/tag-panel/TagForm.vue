@@ -135,6 +135,7 @@ defineExpose({ reset, load, hasDraft });
     .actions
       button.primary(ref="saveBtn" type="submit" :disabled="busy || !canSave") {{ editing ? "儲存變更" : "加入標記" }}
       button(v-if="editing" type="button" @click="emit('cancel')") 取消編輯
+      slot(name="actions")
 </template>
 
 <style scoped>

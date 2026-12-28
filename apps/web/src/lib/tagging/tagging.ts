@@ -29,6 +29,14 @@ export function nextUntaggedInBatch<E extends Pick<EventRow, "id" | "observation
   return nextUntagged(from ? events.filter((e) => e.batchId === from.batchId) : events, fromId);
 }
 
+/** nextUntaggedInBatch going backwards through the list. */
+export function prevUntaggedInBatch<E extends Pick<EventRow, "id" | "observations" | "batchId">>(
+  events: readonly E[],
+  fromId: string | null,
+): E | null {
+  return nextUntaggedInBatch([...events].reverse(), fromId);
+}
+
 /** The neighbour of `fromId` (delta -1 / +1), without wrapping; null at either end or when `fromId` is unknown. */
 export function neighbour<E extends { id: string }>(events: readonly E[], fromId: string, delta: -1 | 1): E | null {
   const i = events.findIndex((e) => e.id === fromId);

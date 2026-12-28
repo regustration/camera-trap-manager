@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Curation, EventRow, ProjectBatch } from "@/api";
 import { ALL_BATCHES, batchesOf, defaultBatchId, lockedBatchIds, progressOf, rangeLabel, resolveReviewTarget, retrievalGroups, validBatchId } from "@/lib/batches";
-import { nextUntaggedInBatch } from "@/lib/tagging/tagging";
+import { nextUntaggedInBatch, prevUntaggedInBatch } from "@/lib/tagging/tagging";
 
 const b = (id: string, deploymentId: string, retrievedOn: string | null, curation: Curation = "IN_PROGRESS", camera = "cam"): ProjectBatch => ({
   id,
@@ -89,6 +89,10 @@ describe("next untagged stays inside the batch", () => {
   it("does not walk into the next batch", () => {
     expect(nextUntaggedInBatch(list, "a2")).toBeNull(); // b1 is untagged but belongs to B
     expect(nextUntaggedInBatch(list, "a1")?.id).toBe("a2");
+  });
+  it("goes backwards too, staying in the batch and wrapping around", () => {
+    expect(prevUntaggedInBatch(list, "a1")?.id).toBe("a2");
+    expect(prevUntaggedInBatch(list, "a2")).toBeNull();
   });
   it("looks at everything when nothing is open", () => {
     expect(nextUntaggedInBatch(list, null)?.id).toBe("a2");

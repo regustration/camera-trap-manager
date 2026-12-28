@@ -30,7 +30,7 @@ function remove(o: Observation) {
   section.border-t.border-line.mt-4(class="pt-3.5 pb-2.5" aria-label="已有的標記")
     h3.m-0(class="mb-2.5 text-[1rem]")
       | 已標記
-      span.muted(class="text-[0.9rem]") {{ event.observations.length }} 筆
+      span.muted(class="ml-[12px] text-[0.9rem]") {{ event.observations.length }} 筆
     ul.m-0.p-0.list-none.border.border-line.rounded-lg(v-if="event.observations.length")
       li.flex.justify-between.gap-3.px-3.py-2.border-b.border-line(class="last:border-b-0" v-for="o in event.observations" :key="o.id" :class="{ 'bg-corrected-bg': o.id === editingId }")
         div
