@@ -205,8 +205,9 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
       span(v-if="selected")
         strong {{ selected.commonName }}
         i.muted(v-if="selected.scientificName") {{ selected.scientificName }}
-        span.tag(v-if="selected.taicolId" title="來自物種名錄") 名錄
+        span.tag(v-if="!selected.taicolId" title="手動新增，不在物種名錄裡") 自訂
         span.tag.alien(v-if="selected.alien" title="外來種") 外來種
+        span.tag.warn(v-if="selected.protectedLevel" :title="`保育類第 ${selected.protectedLevel} 級`") 保育 {{ selected.protectedLevel }}
       span(v-else)
         strong 手動新增
         | #{' '}
@@ -236,7 +237,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
         role="combobox"
         autocomplete="off"
         spellcheck="false"
-        placeholder="輸入中文名或學名，例如：山羌、石虎、Macaca"
+        placeholder="輸入中文名或學名搜尋物種名錄"
         :aria-expanded="open"
         :aria-controls="listId"
         :aria-activedescendant="active >= 0 ? optId(active) : undefined"
@@ -247,7 +248,7 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
       )
       ul.menu(v-if="open" :id="listId" ref="menuEl" role="listbox" aria-label="物種" :class="{ sheet }")
         li.note.muted(v-if="!query.trim() && !species.length") 還沒有物種。輸入名稱，從全台名錄加入。
-        li.note.muted(v-if="!query.trim() && species.length") 專案物種（依使用次數）。輸入名稱可搜尋全台名錄。
+        li.note.muted(v-if="!query.trim() && species.length") 專案物種（依使用次數）快速選取
         li(
           v-for="(o, i) in options"
           :id="optId(i)"
@@ -263,9 +264,10 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
             span.name {{ o.species.commonName }}
             i.sci(v-if="o.species.scientificName") {{ o.species.scientificName }}
             span.tag.alien(v-if="o.species.alien" title="外來種") 外來種
-            span.meta
-              | 專案物種
-              template(v-if="o.species.usageCount") · 已標 {{ o.species.usageCount }}
+            span.tag.warn(v-if="o.species.protectedLevel" :title="`保育類第 ${o.species.protectedLevel} 級`") 保育 {{ o.species.protectedLevel }}
+            span.meta.count(v-if="o.species.usageCount" :title="`已標 ${o.species.usageCount} 次`")
+              span.sr-only 已標
+              | {{ o.species.usageCount }}
           template(v-else)
             span.name {{ o.taxon.commonNameZh ?? o.taxon.scientificName }}
             i.sci {{ o.taxon.scientificName }}
@@ -274,11 +276,11 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
             span.tag.alien(v-if="o.taxon.isAlien" title="外來種") 外來種
             span.tag.warn(v-if="o.taxon.protectedLevel" :title="`保育類第 ${o.taxon.protectedLevel} 級`") 保育 {{ o.taxon.protectedLevel }}
             span.meta(v-if="matchedAlias(o.taxon, query)") 別名：{{ matchedAlias(o.taxon, query) }}
-            span.meta.add {{ busy ? "加入中…" : "名錄 · 加入專案並選取" }}
+            span.meta.add {{ busy ? "加入中…" : "名錄" }}
         li.note.muted(v-if="loading && query.trim()") 搜尋名錄中…
         li.note.muted(v-else-if="query.trim() && !options.length && listed && !error") 名錄裡找不到「{{ query.trim() }}」。
         li.note.muted(v-if="query.trim() && !listed")
-          | 物種名錄還沒匯入（管理員執行 
+          | 物種名錄還沒匯入（管理員執行
           code pnpm cli import-taxa
           | ），目前只能選專案物種或手動新增。
         li.note.err(v-if="error") 名錄搜尋失敗：{{ error }}
@@ -335,6 +337,11 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+
+    > i,
+    > .tag {
+      margin-left: 8px; /* the scientific name and the marks, apart from what comes before */
+    }
   }
 }
 
@@ -434,6 +441,15 @@ const RANK_LABEL = { Species: "", Subspecies: "亞種" } as const;
 
   &.add {
     color: var(--accent);
+  }
+  /* how many times this species has been tagged */
+  &.count {
+    min-width: 1.6em;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--line);
+    text-align: center;
+    font-weight: 600;
   }
 }
 .tag {
