@@ -302,7 +302,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         +chevron("M9 6l6 6-6 6")
       label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
         input(v-model="autoAdvance" type="checkbox")
-        |  標完自動跳下一個
+        |  自動跳下一個
       span.hint.muted#no-next-hint(v-if="!nextEvent" role="status") 這一批沒有其他未標記的事件
   section.panel(ref="panelEl" aria-label="標記事件")
     .head-wide

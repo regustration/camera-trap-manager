@@ -229,6 +229,18 @@ label select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+
+  /* set the save button apart from the navigation beside it; a margin on the right adds no indent when that wraps */
+  :deep(.nav) {
+    &::before {
+      content: "";
+      display: block;
+      margin-inline: 2px;
+      height: 90%;
+      width: 1px;
+      background-color: var(--line);
+    }
+  }
 }
 .err {
   color: var(--danger);
