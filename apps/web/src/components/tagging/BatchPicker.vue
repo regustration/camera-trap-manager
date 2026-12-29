@@ -8,7 +8,7 @@ import Glyph from "@/components/shared/Glyph.vue";
 import { batchTitle } from "@/lib/batches";
 import { isDark } from "@/lib/theme";
 import { tagButtonColors } from "@/lib/uiTheme";
-import { filterPickerBatches, flatRows, groupPickerBatches, pendingLine, pickerEmpty, stepIndex } from "@/lib/tagging/batchPicker";
+import { filterPickerBatches, flatRows, groupPickerBatches, pickerEmpty, stepIndex, taggedLine } from "@/lib/tagging/batchPicker";
 
 const props = defineProps<{
   batches: ProjectBatch[];
@@ -34,7 +34,10 @@ const current = computed(() => flat.value[cursor.value]);
 const tagging = computed(() => !current.value || !(current.value.curation === "ARCHIVED" || !current.value.untaggedEventCount));
 const tagColors = computed(() => tagButtonColors(isDark.value));
 const empty = computed(() => pickerEmpty(props.batches, rows.value, query.value));
-const pendingTotal = computed(() => rows.value.reduce((n, b) => n + b.untaggedEventCount, 0));
+/** The listed batches added up. */
+const total = computed(() =>
+  rows.value.reduce((n, b) => ({ eventCount: n.eventCount + b.eventCount, untaggedEventCount: n.untaggedEventCount + b.untaggedEventCount }), { eventCount: 0, untaggedEventCount: 0 }),
+);
 
 watch(show, (open) => {
   if (open) {
@@ -96,7 +99,7 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
           </NInput>
           <label class="pick__switch">只看待標記 <NSwitch v-model:value="pendingOnly" aria-label="只看待標記" /></label>
         </div>
-        <div class="pick__count" aria-live="polite">{{ rows.length }} 個批次 · {{ pendingTotal }} 件待標記</div>
+        <div class="pick__count" aria-live="polite">{{ rows.length }} 個批次 · {{ taggedLine(total) }}</div>
         <div class="pick__list">
           <NEmpty v-if="empty === 'no-batches'" description="這個專案還沒有批次">
             <template #extra>
@@ -122,7 +125,7 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
               >
                 <span><strong>{{ batchTitle(b) }}</strong><small>回收日 {{ b.retrievedOn ?? "未設定" }}</small></span>
                 <span class="pick__stats">
-                  <span>{{ pendingLine(b) }}</span>
+                  <span>{{ taggedLine(b) }}</span>
                   <NProgress type="line" :height="4" :percentage="b.eventCount ? (100 * (b.eventCount - b.untaggedEventCount)) / b.eventCount : 0" :show-indicator="false" />
                 </span>
                 <NTag v-if="b.curation === 'ARCHIVED'" size="small" :bordered="false">已歸檔</NTag>
