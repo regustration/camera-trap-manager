@@ -3,6 +3,7 @@
 //   GET  /api/projects/:id/batches
 //   PATCH /api/batches/:id                      rename / start day / collection day / camera (not once archived)
 //   POST /api/batches/:id/complete | archive | reopen   (reopen is also the unlock)
+import { otherCameraRead } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
@@ -165,18 +166,18 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
         name: true,
         startedOn: true,
         retrievedOn: true,
-        camera: { select: { id: true, name: true } },
+        camera: { select: { id: true, name: true, overlayName: true } },
         curation: true,
         completedAt: true,
         archivedAt: true,
         status: true,
         source: true,
         createdAt: true,
-        deployment: { select: { id: true, locationName: true, timezone: true, camera: { select: { id: true, name: true } } } },
+        deployment: { select: { id: true, locationName: true, timezone: true, camera: { select: { id: true, name: true, overlayName: true } } } },
       },
     });
     const ids = batches.map((b) => b.id);
-    const [media, counts, suspect] = await Promise.all([
+    const [media, counts, suspect, names, cameras] = await Promise.all([
       prisma.media.groupBy({
         by: ["batchId"],
         where: { batchId: { in: ids }, deletedAt: null },
@@ -187,6 +188,9 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
       eventCountsByBatch(prisma, ids),
       // the sidebar's 待校時 number: files whose time still looks wrong, per batch (no file rows leave the server)
       prisma.media.groupBy({ by: ["batchId"], where: { batchId: { in: ids }, deletedAt: null, timeStatus: "SUSPECT" }, _count: true }),
+      // the camera name burned into the picture: tells a card that was shot with another camera
+      prisma.media.groupBy({ by: ["batchId", "overlayCameraName"], where: { batchId: { in: ids }, deletedAt: null, overlayCameraName: { not: null } }, _count: true }),
+      prisma.camera.findMany({ where: { projectId: req.params.id }, select: { id: true, name: true, overlayName: true } }),
     ]);
     const suspectOf = new Map(suspect.map((r) => [r.batchId!, r._count]));
     const mediaOf = new Map(media.map((r) => [r.batchId!, r]));
@@ -207,6 +211,11 @@ export function registerBatchRoutes(app: FastifyInstance, prisma: PrismaClient) 
           locationName: b.deployment!.locationName,
           cameraId: (b.camera ?? b.deployment!.camera).id,
           cameraName: (b.camera ?? b.deployment!.camera).name,
+          otherCamera: otherCameraRead(
+            names.filter((n) => n.batchId === b.id).map((n) => ({ name: n.overlayCameraName, count: n._count })),
+            (b.camera ?? b.deployment!.camera).overlayName,
+            cameras,
+          ),
           mediaCount: m?._count ?? 0,
           firstAt: m?._min.takenAt ?? null,
           lastAt: m?._max.takenAt ?? null,

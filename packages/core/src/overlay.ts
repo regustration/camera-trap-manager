@@ -34,7 +34,12 @@ function wall(y: number, mo: number, d: number, h: number, mi: number, s: number
 const clean = (s: string) => s.replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim();
 
 const NAME_TOKEN = /[A-Za-z][A-Za-z0-9_.-]{2,}/g;
-const NOT_A_NAME = /^(inhg|am|pm|[0-9.]+(inhg)?)$/i;
+// The maker's logo is printed next to the name ("Bushnell CORE_CAM 78F"): it is never the camera's name.
+const BRAND = /^(bushnell|browning|reconyx|spypoint)$/i;
+const NOT_A_NAME = /^(inhg|am|pm|[0-9.]+(inhg)?|bushnell|browning|reconyx|spypoint)$/i;
+
+/** A name that is only the maker's logo: what older readings stored by mistake. */
+export const isBrandName = (name: string) => BRAND.test(name);
 
 export function parseOverlayText(raw: string): OverlayReading {
   const text = clean(raw.replace(/\n+/g, " "));
@@ -187,4 +192,30 @@ export function buildOverlayStripArgs(input: string, output: string, seekSec: nu
 export function overlaySeekPoints(durationSec: number | null | undefined): number[] {
   if (!durationSec || durationSec < 2) return [0];
   return [0.15, 0.5, 0.85].map((f) => Math.round(durationSec * f * 100) / 100);
+}
+
+/**
+ * The camera one SD card was really shot with, when it is not the one the batch is registered on: the name most of
+ * its files show, if more than half agree and it does not match. `cameraId` is the project's camera with that
+ * name, or null when none is registered yet.
+ */
+export function otherCameraRead(
+  counts: ReadonlyArray<{ name: string | null; count: number }>,
+  registered: string | null | undefined,
+  cameras: ReadonlyArray<{ id: string; name: string; overlayName: string | null }>,
+): { read: string; cameraId: string | null; cameraName: string | null } | null {
+  const tally = new Map<string, { read: string; n: number }>();
+  let named = 0;
+  for (const c of counts) {
+    if (!c.name || isBrandName(c.name)) continue;
+    const key = normalizeOverlayName(c.name);
+    const cur = tally.get(key) ?? { read: c.name, n: 0 };
+    cur.n += c.count;
+    named += c.count;
+    tally.set(key, cur);
+  }
+  const top = [...tally.values()].sort((a, b) => b.n - a.n)[0];
+  if (!top || top.n * 2 <= named || overlayNameMatches(top.read, registered) !== false) return null;
+  const match = cameras.find((c) => overlayNameMatches(top.read, c.overlayName) === true);
+  return { read: top.read, cameraId: match?.id ?? null, cameraName: match?.name ?? null };
 }

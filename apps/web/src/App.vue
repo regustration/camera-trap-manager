@@ -148,6 +148,15 @@ const nameMismatchRows = computed(() => overlayMismatches(media.value));
 const nameMismatchCount = computed(() => nameMismatchRows.value.length);
 /** What the mismatching files should say: the names registered on the cameras of their cards. */
 const registeredNames = computed(() => [...new Set(nameMismatchRows.value.flatMap((r) => r.overlay.registeredName ?? []))].join("、"));
+/** Batches whose whole card shows another camera: their files are not renamed, the batch is moved instead. */
+const otherCameraOf = (batchId: string | null) => batches.value.find((b) => b.id === batchId)?.otherCamera?.read ?? null;
+const renamableRows = computed(() => nameMismatchRows.value.filter((r) => !otherCameraOf(r.batchId)));
+const swapCount = computed(() => nameMismatchRows.value.length - renamableRows.value.length);
+const renameTargets = computed(() => [...new Set(renamableRows.value.flatMap((r) => r.overlay.registeredName ?? []))].join("、"));
+function goSwapCamera() {
+  nameRow.value = null;
+  go("batches");
+}
 /** Store the registered camera name on files whose name the OCR misread (after asking: it replaces what was read). */
 async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraName: string | null; registeredName?: string | null } }>) {
   const registered = [...new Set(rows.flatMap((r) => r.overlay.registeredName ?? []))].join("、");
@@ -1667,6 +1676,8 @@ function openDeployment(id: string) {
                   :deployment-id="deploymentId"
                   :registered-name="nameRow.overlay.registeredName"
                   :can-fix="canEdit && !currentLocked"
+                  :other-camera="otherCameraOf(nameRow.batchId)"
+                  @swap-camera="goSwapCamera"
                   :anchor-el="nameAnchorEl"
                   @close="nameRow = null"
                   @saved="nameFixed"
@@ -1702,7 +1713,10 @@ function openDeployment(id: string) {
                   p.banner(v-if="nameMismatchCount" role="status")
                     | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和該批次相機登錄的（{{ registeredNames }}）不一樣， 可能是批次的相機選錯，或 SD 卡放錯布設，請確認。 
                     button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
-                    button.link(v-if="canEdit && !currentLocked && registeredNames" @click="correctNameMismatch(nameMismatchRows)") 全部改成 {{ registeredNames }}
+                    template(v-if="swapCount")
+                      |  其中 {{ swapCount }} 個所在的批次整批是另一台相機。
+                      button.link(@click="goSwapCamera") 到批次管理更換相機
+                    button.link(v-if="canEdit && !currentLocked && renameTargets" @click="correctNameMismatch(renamableRows)") {{ swapCount ? `其餘改成 ${renameTargets}` : `全部改成 ${renameTargets}` }}
                   nav.filters(aria-label="篩選")
                     button(
                       v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"

@@ -22,6 +22,8 @@ export interface ProjectBatch {
   locationName: string | null;
   cameraId: string;
   cameraName: string;
+  /** The card shows another camera's name than the one registered; null when they agree or nothing was read. */
+  otherCamera?: { read: string; cameraId: string | null; cameraName: string | null } | null;
   mediaCount: number;
   firstAt: string | null;
   lastAt: string | null;

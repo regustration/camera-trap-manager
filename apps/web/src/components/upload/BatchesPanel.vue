@@ -5,6 +5,7 @@ import { siteName } from "@ctm/core/site";
 // App.vue, which reloads it after a change (`changed`).
 import { computed, defineAsyncComponent, reactive, ref } from "vue";
 import { ApiError, type Camera, type ProjectBatch, api } from "@/api";
+import CameraMismatch from "./CameraMismatch.vue";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { type BatchEdit, planBatchEdit } from "@/lib/batchEdit";
 import type { DateFieldState } from "@/lib/dates";
@@ -65,6 +66,11 @@ async function act(b: ProjectBatch, action: BatchAction) {
   } finally {
     busy.value = false;
   }
+}
+
+function cameraChanged(b: ProjectBatch, text: string) {
+  note.value = `${siteName(b)} ${batchTitle(b)}：${text}`;
+  emit("changed");
 }
 
 function ask(b: ProjectBatch, action: "complete" | "archive") {
@@ -161,6 +167,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
                 template(v-if="b.untaggedEventCount") 待標 {{ b.untaggedEventCount }}
                 template(v-else-if="b.eventCount") 全部標完
                 template(v-else) 沒有事件
+            CameraMismatch(:batch="b" :can-edit="canEdit" @changed="cameraChanged(b, $event)")
             BatchEditForm(
               v-if="editing.id === b.id"
               :batch="b"

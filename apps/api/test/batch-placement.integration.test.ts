@@ -1,5 +1,6 @@
 // A card records its own placement: the day the camera was set out and which camera it was.
 import { LocalStorage } from "@ctm/core";
+import { rereadOverlayNames } from "@ctm/services";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,17 @@ describe.skipIf(!up)("batch placement", () => {
     expect([row.startedOn, row.cameraId]).toEqual([day("2026-08-01"), spare]);
     expect((await send("POST", url, { retrievedOn: "2026-08-11", startedOn: "2026-08-12" })).json().error).toBe("invalid_start");
     expect((await send("POST", url, { cameraId: w.depB.cameraId })).json().error).toBe("invalid_camera");
+  });
+
+  it("reports a card shot with another camera, and rereads names taken from the logo", async () => {
+    const { batch, media } = await card({ retrievedOn: "2026-07-11", overlay: "BUSHNELL" });
+    await prisma.media.update({ where: { id: media.id }, data: { overlayText: "Bushnell SPARE 78F 25C @ 07-09-2026 10:00:00" } });
+    const list = async () => (await send("GET", `/api/projects/${w.projectA.id}/batches`)).json().batches.find((b: { id: string }) => b.id === batch.id);
+    expect((await list()).otherCamera).toBeNull();
+    expect(await rereadOverlayNames(prisma)).toBe(1);
+    expect((await list()).otherCamera).toEqual({ read: "SPARE", cameraId: spare, cameraName: "cam-spare" });
+    await send("PATCH", `/api/batches/${batch.id}`, { cameraId: spare });
+    expect((await list()).otherCamera).toBeNull();
   });
 
   it("compares the name on the frame with the camera of that card", async () => {
