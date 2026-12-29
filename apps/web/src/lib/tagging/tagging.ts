@@ -29,6 +29,21 @@ export function nextUntaggedInBatch<E extends Pick<EventRow, "id" | "observation
   return nextUntagged(from ? events.filter((e) => e.batchId === from.batchId) : events, fromId);
 }
 
+/**
+ * Each event's number inside its batch, from 1, in the order given (the API lists events by start time). The list must
+ * hold whole batches, which it does: it is loaded per batch or for the whole deployment.
+ */
+export function eventNumbers(events: readonly Pick<EventRow, "id" | "batchId">[]): Map<string, number> {
+  const count = new Map<string | null, number>();
+  return new Map(
+    events.map((e) => {
+      const n = (count.get(e.batchId) ?? 0) + 1;
+      count.set(e.batchId, n);
+      return [e.id, n];
+    }),
+  );
+}
+
 /** nextUntaggedInBatch going backwards through the list. */
 export function prevUntaggedInBatch<E extends Pick<EventRow, "id" | "observations" | "batchId">>(
   events: readonly E[],

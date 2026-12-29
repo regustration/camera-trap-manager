@@ -44,8 +44,8 @@ export function pickerEmpty(all: readonly ProjectBatch[], rows: readonly Project
   return all.some(isPending) ? null : "nothing-pending";
 }
 
-/** The event number the picker line shows: "3 / 12 待標記". */
-export const pendingLine = (b: Pick<ProjectBatch, "untaggedEventCount" | "eventCount">) => `${b.untaggedEventCount} / ${b.eventCount} 件待標記`;
+/** How far events are tagged, worded as the tagging bar does: "已標 9 / 12". */
+export const taggedLine = (b: Pick<ProjectBatch, "untaggedEventCount" | "eventCount">) => `已標 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`;
 
 /** Flat order of the rows as drawn (groups in order), for the arrow keys. */
 export const flatRows = (groups: readonly PickerGroup[]) => groups.flatMap((g) => g.batches);

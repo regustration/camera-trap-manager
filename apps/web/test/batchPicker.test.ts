@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectBatch } from "../src/api";
-import { filterPickerBatches, flatRows, groupPickerBatches, isPending, pendingLine, pickerEmpty, stepIndex } from "../src/lib/tagging/batchPicker";
+import { filterPickerBatches, flatRows, groupPickerBatches, isPending, pickerEmpty, stepIndex, taggedLine } from "../src/lib/tagging/batchPicker";
 
 const b = (over: Partial<ProjectBatch>): ProjectBatch => ({
   id: "b", name: "20260501-0510", retrievedOn: "2026-05-10", curation: "IN_PROGRESS", completedAt: null, archivedAt: null, status: "DONE",
@@ -39,7 +39,7 @@ describe("batch picker", () => {
     expect(pickerEmpty(all, filterPickerBatches(all, "", true), "")).toBeNull();
   });
   it("words the pending count and wraps the arrow keys", () => {
-    expect(pendingLine({ untaggedEventCount: 3, eventCount: 12 })).toBe("3 / 12 件待標記");
+    expect(taggedLine({ untaggedEventCount: 3, eventCount: 12 })).toBe("已標 9 / 12");
     expect(stepIndex(0, -1, 3)).toBe(2);
     expect(stepIndex(2, 1, 3)).toBe(0);
     expect(stepIndex(0, 1, 0)).toBe(0);

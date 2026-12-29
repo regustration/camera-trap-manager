@@ -8,7 +8,12 @@ const open = ref(false);
 
 <template lang="pug">
   .keys-help
-    button.link(type="button" aria-haspopup="dialog" @click="open = true") 快捷鍵
+    button.link(type="button" aria-haspopup="dialog" @click="open = true")
+      svg(viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true")
+        circle(cx="12" cy="12" r="10")
+        path(d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3")
+        path(d="M12 17h.01")
+      | 快捷鍵
   NModal(v-model:show="open" preset="card" title="快捷鍵" :style="{ width: 'min(440px, 92vw)' }" :content-style="{ maxHeight: '70vh', overflowY: 'auto' }")
     ul.keylist
       li.group 標記
@@ -92,10 +97,15 @@ const open = ref(false);
 
 <style scoped>
 .keys-help {
+  display: flex;
+  justify-content: flex-end;
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
 .keys-help button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.93rem;
 }
 /* shortcut list (inside the dialog) */

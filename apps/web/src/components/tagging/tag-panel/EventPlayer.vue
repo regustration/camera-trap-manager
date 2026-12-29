@@ -15,6 +15,8 @@ const props = defineProps<{
   nextEvent?: EventRow | null;
   /** The parent moves between files itself (previous / next in a list): the buttons ask it through `move`. */
   external?: boolean;
+  /** On a wide panel, list the clips in a column beside the player (shown even for one, so the player keeps its size). */
+  sideList?: boolean;
 }>();
 const emit = defineEmits<{ move: [direction: -1 | 1] }>();
 /** The index of the clip on screen. */
@@ -203,14 +205,16 @@ function saveSnapshot() {
   }, "image/png");
 }
 const clipsEl = ref<HTMLDivElement | null>(null);
-/** Keep the playing clip's thumbnail visible in the sideways strip. */
+/** Keep the playing clip's thumbnail visible in the list, whether it runs sideways or down. */
 watch(clip, () =>
   nextTick(() => {
     const box = clipsEl.value;
     const el = box?.children[clip.value] as HTMLElement | undefined;
     if (!box || !el) return;
     const left = el.offsetLeft - box.offsetLeft;
+    const top = el.offsetTop - box.offsetTop;
     if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 2, behavior: "smooth" });
+    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: top - 2, behavior: "smooth" });
   }),
 );
 function moveClip(direction: -1 | 1) {
@@ -262,7 +266,7 @@ defineExpose({
 </script>
 
 <template lang="pug">
-  div
+  div(:class="{ side: sideList }")
     .pin
       slot(name="head")
       .player(ref="wrapEl" :class="{ full: isFull }")
@@ -324,7 +328,7 @@ defineExpose({
           span
             kbd N
             | 下一個
-    .clips(v-if="clips.length > 1" ref="clipsEl" role="group" aria-label="這個事件的檔案")
+    .clips(v-if="clips.length > 1 || sideList" ref="clipsEl" :class="{ single: clips.length < 2 }" role="group" aria-label="這個事件的檔案")
       button.clipbtn(
         v-for="(m, i) in clips"
         :key="m.id"
@@ -435,6 +439,27 @@ defineExpose({
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 2px;
   padding: 2px 2px 6px;
+}
+/* one file: nothing to choose in the sideways strip */
+.clips.single {
+  display: none;
+}
+/* wide panel (the same breakpoint as TagPanel): the list is a column beside the player, as tall as the player */
+@container (min-width: 761px) {
+  .side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 132px;
+    gap: 8px;
+  }
+  .side .clips {
+    display: flex;
+    flex-direction: column;
+    height: 0;
+    min-height: 100%; /* takes the player's height without adding to it, and scrolls inside */
+    overflow: hidden auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-type: y mandatory;
+  }
 }
 .clipbtn {
   position: relative;

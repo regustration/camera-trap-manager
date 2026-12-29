@@ -8,6 +8,7 @@ import { api, type EventRow, type Observation, type ObservationType, type Specie
 import { keyCommand, isTagged, NEW_SPECIES, quickBlocked, type TagFormValues } from "@/lib/tagging/tagging";
 import { formatDuration } from "@/lib/format";
 import WhenStamp from "@/components/shared/WhenStamp.vue";
+import EventNumber from "@/components/shared/EventNumber.vue";
 import ClipTools from "./tag-panel/ClipTools.vue";
 import EventPlayer from "./tag-panel/EventPlayer.vue";
 import KeyHelp from "./tag-panel/KeyHelp.vue";
@@ -17,6 +18,8 @@ import TagForm from "./tag-panel/TagForm.vue";
 
 const props = defineProps<{
   event: EventRow;
+  /** The event's number inside its batch. */
+  number?: number;
   species: Species[];
   projectId: string;
   tz: string;
@@ -269,6 +272,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       path(d=d)
   mixin head()
     header
+      EventNumber.no.mono(v-if="number" :n="number")
       .nav
         button.icon(type="button" title="上一個事件" aria-label="上一個事件" @click="emit('go', 'prev')")
           +chevron("M15 6l-6 6 6 6")
@@ -302,15 +306,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         +chevron("M9 6l6 6-6 6")
       label.auto(v-if="!readonly" title="標完第一個標記後，自動跳到下一個未標記的事件")
         input(v-model="autoAdvance" type="checkbox")
-        |  標完自動跳下一個
+        |  自動跳下一個
       span.hint.muted#no-next-hint(v-if="!nextEvent" role="status") 這一批沒有其他未標記的事件
   section.panel(ref="panelEl" aria-label="標記事件")
     .head-wide
       +head()
     .layout
-      //- left: watch
+      //- wide: the player across the top, the tag tools below it on the left and the tags made on the right
       .watch
-        EventPlayer.evp(ref="player" v-model:clip="clip" :event="event" :next-event="nextEvent")
+        EventPlayer.evp(ref="player" v-model:clip="clip" side-list :event="event" :next-event="nextEvent")
           template(#overlay)
             ClipTools(
               :clip="current"
@@ -336,9 +340,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             @edit="startEdit"
             @remove="remove"
           )
-      //- right: tag
-      //- Order matters: the form sits right under the nav and nothing above it changes height, so the tag input
-      //- never moves. Whatever grows (quick buttons, the list of tags) is below it.
+      //- tag
+      //- Order matters: nothing above the form changes height (the player keeps its size whatever the number of files),
+      //- so the tag input never moves. Whatever grows (quick buttons, the list of tags) is below or beside it.
       .tagging
         div(v-if="!readonly")
           TagForm(
@@ -385,6 +389,10 @@ header {
   gap: 4px 12px;
   min-width: 0;
 }
+.no {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
 .icon,
 .step {
   display: inline-flex;
@@ -408,8 +416,8 @@ header {
 }
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
   align-items: start;
 }
 @container (max-width: 760px) {
@@ -418,8 +426,26 @@ header {
   }
 }
 .watch {
-  position: sticky;
-  top: 8px; /* the player stays in view while the form on the right scrolls */
+  display: contents; /* the player and the list of tags are placed in .layout on their own */
+}
+@container (min-width: 761px) {
+  .evp {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: 100%;
+    /* on a short window the player gives up width, so that the tag form below it stays on screen */
+    max-width: max(560px, calc((100dvh - 460px) * 16 / 9 + 140px));
+  }
+  .tagging {
+    grid-area: 2 / 1;
+  }
+  .rest {
+    grid-area: 2 / 2;
+  }
+  .rest > :deep(section) {
+    margin-top: 0; /* level with the top of the form beside it */
+    padding-top: 10px;
+  }
 }
 .head-narrow {
   display: none;
@@ -428,10 +454,6 @@ header {
   font-size: 0.9rem;
 }
 @container (max-width: 760px) {
-  .watch {
-    position: static;
-    display: contents; /* .stick now sticks within the whole single column, down past the tag form */
-  }
   .head-wide {
     display: none;
   }
