@@ -1,11 +1,13 @@
 // Camtrap DP 1.0 export. Anyone who can view a project may export its metadata and tags (the media
 // files themselves are not included; media.csv points at their storage paths).
-import { type CtInput, type CtTaxon, type ObservationType, buildCamtrapDp, taxonIdUrl } from "@ctm/core";
+import { siteName } from "@ctm/core/site";
+import { type CtInput, type CtTaxon, type ObservationType, batchPeriods, buildCamtrapDp, localDay, taxonIdUrl } from "@ctm/core";
 import type { PrismaClient } from "@ctm/db";
 import { strToU8, zipSync } from "fflate";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { authorize } from "./auth/authz.ts";
+import { dayStart } from "./dates.ts";
 
 const exportBody = z.object({
   deploymentIds: z.array(z.uuid()).max(500).optional(),
@@ -51,7 +53,7 @@ export function registerExportRoutes(app: FastifyInstance, prisma: PrismaClient)
     const media = await prisma.media.findMany({
       where: { deploymentId: { in: ids }, deletedAt: null, pcloudPath: { not: null } },
       orderBy: { takenAt: "asc" },
-      select: { id: true, deploymentId: true, takenAt: true, pcloudPath: true, originalFilename: true, mimeType: true, timeStatus: true },
+      select: { id: true, deploymentId: true, batchId: true, takenAt: true, pcloudPath: true, originalFilename: true, mimeType: true, timeStatus: true },
     });
     const corrections = await prisma.timeCorrection.groupBy({
       by: ["deploymentId"],
@@ -93,17 +95,20 @@ export function registerExportRoutes(app: FastifyInstance, prisma: PrismaClient)
       };
     };
 
-    const input: CtInput = {
-      meta: {
-        title: body.title ?? project.name,
-        description: body.description ?? project.description,
-        contributors: body.contributors ?? [{ title: me.name ?? me.email.split("@")[0]!, role: "contact" }],
-        samplingDesign: body.samplingDesign ?? "opportunistic",
-        licenses: body.licenses,
-      },
-      deployments: deployments.map((d) => ({
+    // Camtrap DP allows one camera per deployment, so a deployment whose cards record their own start day or camera
+    // is written as one deployment per card. Others stay as they are.
+    const cards = await prisma.importBatch.findMany({
+      where: { deploymentId: { in: ids }, retrievedOn: { not: null }, media: { some: { deletedAt: null } } },
+      orderBy: [{ retrievedOn: "asc" }, { createdAt: "asc" }],
+      select: { id: true, deploymentId: true, name: true, startedOn: true, retrievedOn: true, camera: true },
+    });
+    /** Cards exported as a deployment of their own. */
+    const split = new Set<string>();
+    const rows: CtInput["deployments"] = [];
+    for (const d of deployments) {
+      const base = {
         id: d.id,
-        label: d.camera.name,
+        label: siteName({ cameraName: d.camera.name, locationName: d.locationName }),
         timezone: d.timezone,
         locationName: d.locationName,
         latitude: d.latitude,
@@ -121,16 +126,58 @@ export function registerExportRoutes(app: FastifyInstance, prisma: PrismaClient)
         comments: d.note,
         // Any clock that was wrong or corrected means timestamps in this deployment deserve a flag.
         timestampIssues: correctedDeployments.has(d.id) || flaggedDeployments.has(d.id),
-      })),
+      };
+      const own = cards.filter((c) => c.deploymentId === d.id);
+      if (!own.some((c) => c.startedOn || (c.camera && c.camera.id !== d.cameraId))) {
+        rows.push(base);
+        continue;
+      }
+      const periods = batchPeriods(
+        own.map((c) => ({ id: c.id, startedDay: c.startedOn?.toISOString().slice(0, 10) ?? null, retrievedDay: c.retrievedOn!.toISOString().slice(0, 10) })),
+        d.deploymentStart ? localDay(d.deploymentStart, d.timezone) : null,
+      );
+      for (const p of periods) {
+        const card = own.find((c) => c.id === p.id)!;
+        const camera = card.camera ?? d.camera;
+        // the days bound the card, widened to its files (the last ones are from the collection day itself)
+        const times = media.filter((m) => m.batchId === card.id).map((m) => m.takenAt.getTime());
+        const from = dayStart(p.fromDay, d.timezone).getTime();
+        const to = dayStart(p.toDay, d.timezone).getTime();
+        const start = Math.max(from, d.deploymentStart?.getTime() ?? from);
+        split.add(card.id);
+        rows.push({
+          ...base,
+          id: card.id,
+          label: `${siteName({ cameraName: camera.name, locationName: d.locationName })}${card.name ? ` ${card.name}` : ""}`,
+          start: new Date(times.reduce((a, t) => Math.min(a, t), start)),
+          end: new Date(times.reduce((a, t) => Math.max(a, t), Math.max(to, start))),
+          cameraId: camera.name,
+          cameraModel: [camera.brand, camera.model].filter(Boolean).join(" ") || null,
+        });
+      }
+      // files outside any card stay with the deployment itself
+      if (media.some((m) => m.deploymentId === d.id && !split.has(m.batchId ?? ""))) rows.push(base);
+    }
+    const exportedAs = (deploymentId: string, batchId: string | null) => (batchId && split.has(batchId) ? batchId : deploymentId);
+
+    const input: CtInput = {
+      meta: {
+        title: body.title ?? project.name,
+        description: body.description ?? project.description,
+        contributors: body.contributors ?? [{ title: me.name ?? me.email.split("@")[0]!, role: "contact" }],
+        samplingDesign: body.samplingDesign ?? "opportunistic",
+        licenses: body.licenses,
+      },
+      deployments: rows,
       media: media.map((m) => ({
         id: m.id,
-        deploymentId: m.deploymentId,
+        deploymentId: exportedAs(m.deploymentId, m.batchId),
         takenAt: m.takenAt,
         filePath: m.pcloudPath!,
         fileName: m.originalFilename,
         mediaType: m.mimeType ?? MIME_BY_EXT[m.originalFilename.split(".").pop()?.toLowerCase() ?? ""] ?? "video/mp4",
       })),
-      events: events.map((e) => ({ id: e.id, deploymentId: e.deploymentId, start: e.startAt, end: e.endAt })),
+      events: events.map((e) => ({ id: e.id, deploymentId: exportedAs(e.deploymentId, e.batchId), start: e.startAt, end: e.endAt })),
       observations: events.flatMap((e) =>
         e.observations.map((o) => ({
           id: o.id,

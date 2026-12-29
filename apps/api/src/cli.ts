@@ -3,6 +3,7 @@
 //   pnpm --filter @ctm/api cli import <dir> <deploymentId> <userId>
 //   pnpm --filter @ctm/api cli list <deploymentId>
 //   pnpm --filter @ctm/api cli import-taxa [--fetch]   species reference list (TaiCOL + GBIF key)
+//   pnpm --filter @ctm/api cli reread-overlay-names     redo camera names that were read as the maker's logo
 //   pnpm --filter @ctm/api cli inbox scan | status      inbox folder (INBOX_DIR): scan once / show batches and files
 import { CATALOG_GROUPS, LocalStorage, toCsv } from "@ctm/core";
 import { createPrisma } from "@ctm/db";
@@ -14,7 +15,7 @@ import { LocalInbox, importFiles, inboxConfig, pendingProxies, putReport, r2From
 import { type TaxaSnapshot, collectTaxa, importSnapshot } from "./services/taxa-import.ts";
 import { logTaxaImport } from "./services/taxa-update.ts";
 import { enqueueMissingDerived, jobSummary, migrateThumbnailsToDb, requeueFailed } from "./services/jobs.ts";
-import { recomputeDeploymentTimes } from "@ctm/services";
+import { recomputeDeploymentTimes, rereadOverlayNames } from "@ctm/services";
 import { backupKeyVideos } from "./services/video-backup.ts";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -263,6 +264,8 @@ try {
     for (const c of r.changes.filter((c) => c.kind === "LEVEL_CHANGED" || c.kind === "NEW_PROTECTED")) {
       console.log(`  ${c.commonNameZh ?? c.scientificName}: ${c.from ?? "-"} -> ${c.to ?? "-"}${c.projectsUsing ? `  (used by ${c.projectsUsing} project species)` : ""}`);
     }
+  } else if (cmd === "reread-overlay-names") {
+    console.log(`reread the camera name on ${await rereadOverlayNames(prisma)} files`);
   } else if (cmd === "recompute" && args[0]) {
     // Re-derive takenAt/status/events from raw times + corrections (e.g. after the rules changed).
     console.log(`recomputed ${await recomputeDeploymentTimes(prisma, args[0])} media`);
@@ -270,7 +273,7 @@ try {
     console.error(
       "Usage: seed-dev | create-user <email> [name] | set-password <email> | add-member <projectId> <email> <role>\n" +
         "       import <dir> <deploymentId> <userId> | list <deploymentId> | recompute <deploymentId>\n" +
-        "       inbox scan | inbox status\n" +
+        "       inbox scan | inbox status | reread-overlay-names\n" +
         "       jobs | enqueue-missing [deploymentId] | upload-proxies [--dry-run] | upload-reports | migrate-thumbnails | requeue-failed | backup-videos [dir] [--dry-run]\n" +
         "       import-taxa [--fetch] [--dry-run] [--groups Mammalia,Aves,Reptilia,Amphibia] [--file <snapshot.json>]",
     );

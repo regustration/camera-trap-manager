@@ -14,6 +14,12 @@ describe("planBatchEdit", () => {
     expect(planBatchEdit(orig, draft({ retrievedOn: "2026-05-11" }))).toEqual({ kind: "save", body: { retrievedOn: "2026-05-11" } });
     expect(planBatchEdit(orig, draft({ name: "a", retrievedOn: "2026-06-01" }))).toEqual({ kind: "save", body: { name: "a", retrievedOn: "2026-06-01" } });
   });
+  it("sends a changed start day or camera, and refuses a start after the collection day", () => {
+    const was = { ...orig, startedOn: "2026-03-10", cameraId: "c1" };
+    expect(planBatchEdit(was, draft({ startedOn: "2026-03-10", cameraId: "c1" }))).toEqual({ kind: "none" });
+    expect(planBatchEdit(was, draft({ startedOn: "2026-04-01", cameraId: "c2" }))).toEqual({ kind: "save", body: { startedOn: "2026-04-01", cameraId: "c2" } });
+    expect(planBatchEdit(was, draft({ startedOn: "2026-06-01" }))).toMatchObject({ kind: "error", field: "startedOn" });
+  });
   it("blocks unfinished, impossible and cleared days", () => {
     expect(planBatchEdit(orig, draft({ retrievedOn: null, dayState: "partial" })).kind).toBe("error");
     expect(planBatchEdit(orig, draft({ retrievedOn: null, dayState: "invalid" })).kind).toBe("error");

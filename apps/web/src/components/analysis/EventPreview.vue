@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // Preview of one event: every file with its real name, time, stars and note. Closing returns the focus to the card
 // that opened it; the filters and the position behind it are never touched, because this is only a layer on top.
 import { NButton, NModal } from "naive-ui";
@@ -86,7 +87,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onEsc));
   <NModal
     :show="!!card"
     preset="card"
-    :title="card ? `事件 · ${card.cameraName}${card.locationName ? ` · ${card.locationName}` : ''}` : ''"
+    :title="card ? `事件 · ${siteName(card)}` : ''"
     :style="{ width: 'min(720px, 96vw)' }"
     :auto-focus="true"
     :trap-focus="true"

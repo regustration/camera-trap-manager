@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // The project's home: what needs doing, how work is going, and when people last did something.
 import { computed, ref, watch } from "vue";
 import { api, type DayCounts, type ProjectBatch, type ProjectDashboard, type Recovery } from "@/api";
@@ -81,7 +82,7 @@ interface Todo {
   /** Where it applies. One target opens it straight away, several are listed first; none = the page itself. */
   targets: TodoTarget[];
 }
-const nameOf = (b: ProjectBatch) => `${b.cameraName}${b.locationName ? ` · ${b.locationName}` : ""} · 批次 ${batchTitle(b)}`;
+const nameOf = (b: ProjectBatch) => `${siteName(b)} · 批次 ${batchTitle(b)}`;
 
 /** Batches whose events are all tagged but that are still "整理中": waiting for a person to mark them completed. */
 const toConfirm = computed(() => (batches.value ?? []).filter((b) => b.curation === "IN_PROGRESS" && b.eventCount > 0 && b.untaggedEventCount === 0));
@@ -151,7 +152,7 @@ function pickTodo(t: Todo) {
 }
 
 const place = (x: { cameraName?: string; camera?: string | null; locationName: string | null }) =>
-  `${x.cameraName ?? x.camera ?? "—"}${x.locationName ? ` · ${x.locationName}` : ""}`;
+  siteName({ cameraName: x.cameraName ?? x.camera ?? "—", locationName: x.locationName });
 </script>
 
 <template lang="pug">

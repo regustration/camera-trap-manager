@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // The inspection form of one visit (one deployment on one trip). The server owns the data: this component edits a draft
 // and sends it; a stale screen gets the current record back and chooses what to do.
 import { computed, reactive, ref, watch } from "vue";
@@ -190,10 +191,10 @@ async function removePhoto(id: string) {
 </script>
 
 <template>
-  <article class="visit-form" :aria-label="`${visit.deployment.cameraName} 巡檢`">
+  <article class="visit-form" :aria-label="`${siteName(visit.deployment)} 巡檢`">
     <header class="visit-form__head">
       <h2>
-        <Glyph name="pin" :size="20" />{{ visit.deployment.cameraName }}<span v-if="visit.deployment.locationName">　{{ visit.deployment.locationName }}</span>
+        <Glyph name="pin" :size="20" />{{ siteName(visit.deployment) }}
       </h2>
       <StatusDot :tone="recorded ? 'ok' : 'pending'">{{ recorded ? "已登記" : "待登記" }}</StatusDot>
     </header>

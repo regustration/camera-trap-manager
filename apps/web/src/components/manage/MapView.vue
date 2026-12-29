@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // Deployments on a map. Circle area follows independent detections; a deployment with none is drawn hollow.
 // The basemap comes from a public tile server by default; that server sees which area is being viewed (never the
 // camera coordinates themselves, which are drawn locally). Set VITE_MAP_TILES to another tile URL, or to "none".
@@ -42,7 +43,7 @@ const missing = computed(() => (stats.value?.deployments ?? []).filter((d) => d.
 const dateProblem = computed(() => (f.from && f.to && f.from > f.to ? "起始日期不能晚於結束日期" : null));
 const maxDet = computed(() => Math.max(1, ...located.value.map((d) => d.detections)));
 
-const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
+const name = (d: DeploymentStat) => siteName(d);
 const radius = (d: DeploymentStat) => (d.detections === 0 ? 6 : 8 + 22 * Math.sqrt(d.detections / maxDet.value)); // area ~ detections
 
 function popupFor(d: DeploymentStat): HTMLElement {

@@ -141,7 +141,7 @@ export function registerTripRoutes(app: FastifyInstance, { prisma, storage }: De
     const open = await prisma.fieldTrip.findMany({
       where: { projectId: req.params.id, visits: { some: { status: "PENDING" } } },
       orderBy: [{ plannedOn: "asc" }, { id: "asc" }],
-      select: { id: true, plannedOn: true, visits: { orderBy: { id: "asc" }, select: { status: true, deployment: { select: { timezone: true, camera: { select: { name: true } } } } } } },
+      select: { id: true, plannedOn: true, visits: { orderBy: { id: "asc" }, select: { status: true, deployment: { select: { timezone: true, locationName: true, camera: { select: { name: true } } } } } } },
     });
     return {
       leadDays: lead,

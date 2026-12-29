@@ -3,6 +3,7 @@
 //
 // Every chart is a card: title + one-line subtitle (what the numbers mean), labelled axes with units, light grid,
 // value labels on the bars, the highest bar in an accent colour, and a footer with the counting rule.
+import { siteName } from "./site.ts";
 import { BADGE_LEGEND, BADGE_SIZE, type SpeciesMarked, badgeShape, bySpeciesGroup, speciesBadges } from "./species-marks.ts";
 import { type AbundanceMetric, METRIC_LABEL, type ProjectStats, abundance } from "./stats.ts";
 
@@ -491,19 +492,18 @@ function hourlyHeat(stats: ProjectStats, limit: number): string {
 const SERIES = ["#2f7d5b", "#e08a2b", "#3b6fb6", "#8a5bb5", "#c4475a"];
 const metricTitle = (m: AbundanceMetric) => `${METRIC_LABEL[m].short}（${METRIC_LABEL[m].unit}）`;
 const day10 = (d: Date | string) => new Date(d).toISOString().slice(0, 10).replace(/-/g, "/");
-const depLabel = (d: { cameraName: string; locationName: string | null }) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
 
 /** Horizontal bars: abundance index of every camera site, highest first. */
 export function deploymentChartSvg(stats: ProjectStats, metric: AbundanceMetric = "RAI", limit = 12): string {
   const title = "各相機點位比較";
   const rows = stats.deployments
     .map((d) => ({ d, v: abundance(metric, d.detections, d.cameraDays) }))
-    .sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || a.d.cameraName.localeCompare(b.d.cameraName))
+    .sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || siteName(a.d).localeCompare(siteName(b.d)))
     .slice(0, limit);
   const sub = `各點位的 ${METRIC_LABEL[metric].short}（已除以各自的調查努力量，可直接比較）；右側為物種數與台日`;
   if (!rows.length) return empty("deployments", title, sub, "尚無相機點位");
   const stacked = compact(); // the name gets a line of its own above the bar
-  const left = stacked ? 24 : labelMargin(rows.map(({ d }) => depLabel(d).slice(0, 14)), 13);
+  const left = stacked ? 24 : labelMargin(rows.map(({ d }) => siteName(d).slice(0, 14)), 13);
   const right = stacked ? 56 : 130;
   const top = 80;
   const rowH = stacked ? 46 : 30;
@@ -526,14 +526,14 @@ export function deploymentChartSvg(stats: ProjectStats, metric: AbundanceMetric 
     const len = v === null ? 0 : Math.max(2, Math.round(x(v) - left));
     body +=
       (stacked
-        ? `<text x="${left}" y="${y + 17}" font-size="13" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>`
-        : `<text x="${left - 10}" y="${y + 19}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>`) +
+        ? `<text x="${left}" y="${y + 17}" font-size="13" fill="${INK}">${escapeXml(siteName(d).slice(0, 14))}</text>`
+        : `<text x="${left - 10}" y="${y + 19}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(siteName(d).slice(0, 14))}</text>`) +
       `<rect x="${left}" y="${barY}" width="${len}" height="20" rx="4" fill="url(#deployments-${i === 0 ? "hith" : "barh"})"/>` +
       `<text x="${left + len + 8}" y="${barY + 15}" font-size="13" font-weight="600" fill="${INK}">${v === null ? "—" : v}</text>` +
       (stacked
         ? `<text x="${W - 14}" y="${y + 17}" font-size="11.5" text-anchor="end" fill="${MUTED}">${d.speciesCount} 種 · ${d.cameraDays} 台日</text>`
         : `<text x="${W - right + 14}" y="${y + 20}" font-size="12" fill="${MUTED}">${d.speciesCount} 種 · ${d.cameraDays} 台日</text>`) +
-      hit(24, y, W - 48, rowH, tip(depLabel(d), `${METRIC_LABEL[metric].short} ${v ?? "—"}（${METRIC_LABEL[metric].unit}）`, `獨立偵測 ${d.detections} 次`, `${d.speciesCount} 種 · ${d.cameraDays} 台日`));
+      hit(24, y, W - 48, rowH, tip(siteName(d), `${METRIC_LABEL[metric].short} ${v ?? "—"}（${METRIC_LABEL[metric].unit}）`, `獨立偵測 ${d.detections} 次`, `${d.speciesCount} 種 · ${d.cameraDays} 台日`));
   });
   body += xTitle(left + plotW / 2, plotBottom + 42, metricTitle(metric));
   return frame("deployments", h, title, sub, body, rule(stats));
@@ -591,7 +591,7 @@ export function effortChartSvg(stats: ProjectStats, limit = 15): string {
     .slice(0, limit);
   if (!rows.length) return empty("effort", title, sub, stats.deployments.some((d) => "effortFrom" in d) ? "尚無調查努力量" : "這份報告建立時沒有記錄這項資料，請重新製作");
   const stacked = compact();
-  const left = stacked ? 24 : labelMargin(rows.map(({ d }) => depLabel(d).slice(0, 14)), 13);
+  const left = stacked ? 24 : labelMargin(rows.map(({ d }) => siteName(d).slice(0, 14)), 13);
   const right = stacked ? 20 : 40;
   const top = 80;
   const rowH = stacked ? 42 : 26;
@@ -612,13 +612,16 @@ export function effortChartSvg(stats: ProjectStats, limit = 15): string {
   }
   rows.forEach(({ d, a, b }, i) => {
     const y = top + i * rowH;
-    const w = Math.max(3, x(b) - x(a));
-    body +=
-      (stacked
-        ? `<text x="${left}" y="${y + 15}" font-size="13" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>`
-        : `<text x="${left - 10}" y="${y + 17}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(depLabel(d).slice(0, 14))}</text>`) +
-      `<rect x="${num(x(a))}" y="${y + (stacked ? 20 : 4)}" width="${num(w)}" height="16" rx="4" fill="url(#effort-barh)"${tip(depLabel(d), `${day10(new Date(a))} – ${day10(new Date(b))}`, `${d.cameraDays} 台日`)}/>`;
-    if (w > 70) body += `<text x="${num(x(a) + 8)}" y="${y + (stacked ? 32 : 16)}" font-size="11" fill="#ffffff">${d.cameraDays} 台日</text>`;
+    // one bar per stretch the camera worked; older reports only know the first and last day
+    const bars = d.effortPeriods?.length ? d.effortPeriods.map((p) => [new Date(p.from).getTime(), new Date(p.to).getTime()] as const) : [[a, b] as const];
+    body += stacked
+      ? `<text x="${left}" y="${y + 15}" font-size="13" fill="${INK}">${escapeXml(siteName(d).slice(0, 14))}</text>`
+      : `<text x="${left - 10}" y="${y + 17}" font-size="13" text-anchor="end" fill="${INK}">${escapeXml(siteName(d).slice(0, 14))}</text>`;
+    for (const [from, to] of bars) {
+      body += `<rect x="${num(x(from))}" y="${y + (stacked ? 20 : 4)}" width="${num(Math.max(3, x(to) - x(from)))}" height="16" rx="4" fill="url(#effort-barh)"${tip(siteName(d), `${day10(new Date(from))} – ${day10(new Date(to))}`, `${d.cameraDays} 台日`)}/>`;
+    }
+    const [first, firstEnd] = bars[0]!;
+    if (x(firstEnd) - x(first) > 70) body += `<text x="${num(x(first) + 8)}" y="${y + (stacked ? 32 : 16)}" font-size="11" fill="#ffffff">${d.cameraDays} 台日</text>`;
   });
   return frame("effort", h, title, sub, body, `共 ${stats.summary.cameraDays} 台日（各相機運作天數加總）`);
 }

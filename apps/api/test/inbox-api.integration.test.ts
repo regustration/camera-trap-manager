@@ -147,7 +147,7 @@ describe.skipIf(!up)("inbox API", () => {
       expect(row.assignedAt).toBeInstanceOf(Date);
       const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "import.assign" } });
       expect(log).toMatchObject({ userId: w.admin.id, entity: "ImportBatch", entityId: b.id });
-      expect(log.detail).toEqual({ deploymentId: w.depA.id });
+      expect(log.detail).toEqual({ deploymentId: w.depA.id, startedOn: "2026-07-01", cameraId: w.depA.cameraId });
     });
 
     it("rejects editors and viewers (403), outsiders and strangers (404) without changing anything", async () => {
@@ -180,7 +180,7 @@ describe.skipIf(!up)("inbox API", () => {
       const row = await prisma.importBatch.findUniqueOrThrow({ where: { id: b.id } });
       expect(row.retrievedOn?.toISOString().slice(0, 10)).toBe("2026-09-01");
       const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "import.assign" } });
-      expect(log.detail).toEqual({ deploymentId: w.depA.id, retrievedOn: "2026-09-01" });
+      expect(log.detail).toEqual({ deploymentId: w.depA.id, retrievedOn: "2026-09-01", startedOn: "2026-07-01", cameraId: w.depA.cameraId });
     });
 
     it("leaves the collection day empty when none is given (it is filled in when the batch is named)", async () => {

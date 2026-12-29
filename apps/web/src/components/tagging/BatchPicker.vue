@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 開始標記 always begins here: which batch (one SD card of one camera) to tag. It never opens the newest or the last
-// batch by itself. Search, "只看待標記", arrow keys, Enter and Esc all work from the keyboard.
+// batch by itself. Search, "隱藏已完成", arrow keys, Enter and Esc all work from the keyboard.
 import { computed, nextTick, ref, watch } from "vue";
 import { NButton, NEmpty, NInput, NModal, NProgress, NSwitch, NTag, type InputInst } from "naive-ui";
 import type { ProjectBatch } from "@/api";
@@ -8,7 +9,7 @@ import Glyph from "@/components/shared/Glyph.vue";
 import { batchTitle } from "@/lib/batches";
 import { isDark } from "@/lib/theme";
 import { tagButtonColors } from "@/lib/uiTheme";
-import { filterPickerBatches, flatRows, groupPickerBatches, pickerEmpty, stepIndex, taggedLine } from "@/lib/tagging/batchPicker";
+import { filterPickerBatches, flatRows, groupPickerBatches, pickerEmpty, startDay, stepIndex, taggedLine } from "@/lib/tagging/batchPicker";
 
 const props = defineProps<{
   batches: ProjectBatch[];
@@ -34,9 +35,11 @@ const current = computed(() => flat.value[cursor.value]);
 const tagging = computed(() => !current.value || !(current.value.curation === "ARCHIVED" || !current.value.untaggedEventCount));
 const tagColors = computed(() => tagButtonColors(isDark.value));
 const empty = computed(() => pickerEmpty(props.batches, rows.value, query.value));
-/** The listed batches added up. */
+/** What the line above the list adds up: the search narrows it, 隱藏已完成 does not. */
+const counted = computed(() => filterPickerBatches(props.batches, query.value, false));
+const mediaTotal = computed(() => counted.value.reduce((n, b) => n + b.mediaCount, 0));
 const total = computed(() =>
-  rows.value.reduce((n, b) => ({ eventCount: n.eventCount + b.eventCount, untaggedEventCount: n.untaggedEventCount + b.untaggedEventCount }), { eventCount: 0, untaggedEventCount: 0 }),
+  counted.value.reduce((n, b) => ({ eventCount: n.eventCount + b.eventCount, untaggedEventCount: n.untaggedEventCount + b.untaggedEventCount }), { eventCount: 0, untaggedEventCount: 0 }),
 );
 
 watch(show, (open) => {
@@ -97,9 +100,9 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
           <NInput ref="search" v-model:value="query" placeholder="搜尋相機、地點、批次或回收日" clearable aria-label="搜尋批次">
             <template #prefix><Glyph name="search" /></template>
           </NInput>
-          <label class="pick__switch">只看待標記 <NSwitch v-model:value="pendingOnly" aria-label="只看待標記" /></label>
+          <label class="pick__switch">隱藏已完成 <NSwitch v-model:value="pendingOnly" aria-label="隱藏已完成" /></label>
         </div>
-        <div class="pick__count" aria-live="polite">{{ rows.length }} 個批次 · {{ taggedLine(total) }}</div>
+        <div class="pick__count" aria-live="polite">{{ counted.length }} 個批次 · {{ mediaTotal }} 個媒體 · {{ taggedLine(total) }}</div>
         <div class="pick__list">
           <NEmpty v-if="empty === 'no-batches'" description="這個專案還沒有批次">
             <template #extra>
@@ -112,7 +115,7 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
             <template #extra><NButton @click="query = ''">清除搜尋</NButton></template>
           </NEmpty>
           <template v-for="g in groups" :key="g.deploymentId">
-            <h3 class="pick__group"><Glyph name="camera" :size="16" />{{ g.cameraName }}<span v-if="g.locationName" class="muted">　{{ g.locationName }}</span></h3>
+            <h3 class="pick__group"><Glyph name="pin" :size="16" />{{ siteName(g) }}</h3>
             <div v-for="b in g.batches" :key="b.id" class="pick__row">
               <button
                 :id="idOf(indexOf(b))"
@@ -123,13 +126,13 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
                 @focus="cursor = indexOf(b)"
                 @dblclick="pick(b)"
               >
-                <span><strong>{{ batchTitle(b) }}</strong><small>回收日 {{ b.retrievedOn ?? "未設定" }}</small></span>
+                <span><strong>{{ batchTitle(b) }}</strong><small>相機 {{ b.cameraName }}</small><small>起始日 {{ startDay(b) ?? "未設定" }} · 回收日 {{ b.retrievedOn ?? "未設定" }}</small></span>
                 <span class="pick__stats">
-                  <span>{{ taggedLine(b) }}</span>
+                  <span>{{ taggedLine(b) }} · {{ b.mediaCount }} 個媒體</span>
                   <NProgress type="line" :height="4" :percentage="b.eventCount ? (100 * (b.eventCount - b.untaggedEventCount)) / b.eventCount : 0" :show-indicator="false" />
                 </span>
-                <NTag v-if="b.curation === 'ARCHIVED'" size="small" :bordered="false">已歸檔</NTag>
-                <NTag v-else-if="!b.untaggedEventCount" size="small" :bordered="false">已完成</NTag>
+                <NTag class="pick__state" v-if="b.curation === 'ARCHIVED'" size="small" :bordered="false">已歸檔</NTag>
+                <NTag class="pick__state" v-else-if="!b.untaggedEventCount" size="small" :bordered="false">已完成</NTag>
               </button>
               <p v-if="b.curation === 'ARCHIVED'" class="pick__lock muted">
                 已歸檔，標記已鎖定，只能檢視。
@@ -189,8 +192,9 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
   margin-bottom: 6px;
 }
 .pick__option {
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr 38% auto;
+  grid-template-columns: 1fr 38%;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -205,6 +209,12 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
   color: var(--ui-accent);
   border-color: var(--ui-accent);
   background: var(--ui-wash);
+}
+/* 已完成 / 已歸檔: the card's top right corner, level with the batch name */
+.pick__state {
+  position: absolute;
+  top: 10px;
+  right: 12px;
 }
 .pick__option small {
   display: block;
@@ -231,7 +241,7 @@ const indexOf = (b: ProjectBatch) => flat.value.findIndex((x) => x.id === b.id);
 }
 @media (max-width: 560px) {
   .pick__option {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
     gap: 6px;
   }
   .pick__stats {

@@ -37,7 +37,7 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
     const { order, limit, offset, ...f } = parsed.data;
     if (f.from && f.to && f.from > f.to) return reply.code(400).send({ error: "invalid_query", message: "起始日期不能晚於結束日期" });
 
-    const { where, info, deploymentIds } = await mediaScope(prisma, req.params.id, f);
+    const { where, info, cameraOf, deploymentIds } = await mediaScope(prisma, req.params.id, f);
     const eventWhere = { deploymentId: { in: deploymentIds }, media: { some: where } };
     const [total, events] = await Promise.all([
       prisma.event.count({ where: eventWhere }),
@@ -110,7 +110,7 @@ export function registerEventCardRoutes(app: FastifyInstance, prisma: PrismaClie
           batchId: e.batchId,
           batchName: e.batch?.name ?? null,
           archived: e.batch?.curation === "ARCHIVED",
-          cameraName: d.camera.name,
+          cameraName: cameraOf(e.deploymentId, e.batchId).name,
           locationName: d.locationName,
           timezone: d.timezone,
           startAt: e.startAt,

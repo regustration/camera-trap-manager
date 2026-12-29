@@ -38,12 +38,12 @@ describe("deploymentChoices", () => {
     ];
     const out = deploymentChoices(deps, { mtimeFrom: "2026-07-09T00:00:00Z", mtimeTo: "2026-07-20T00:00:00Z" });
     expect(out.map((c) => [c.id, c.fits])).toEqual([
-      ["fit-a", true],
       ["fit-b", true],
+      ["fit-a", true],
       ["old", false],
       ["late", false],
     ]);
-    expect(out[1]!.label).toBe("B-cam · 山腰");
+    expect(out.map((c) => c.label).slice(0, 2)).toEqual(["山腰", "A-cam"]); // the site names it; the camera only without one
   });
 });
 

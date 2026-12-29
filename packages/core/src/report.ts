@@ -1,6 +1,7 @@
 // Report building blocks, computed from plain data (no database, no network) so the rules are testable.
 //   pickFeatured     the best-rated media of each species (default 3), the report's featured photos / videos
 //   buildReportText  the first draft of the report text, from the stats snapshot (a person edits it afterwards)
+import { siteName } from "./site.ts";
 import { type SpeciesMarked, bySpeciesGroup } from "./species-marks.ts";
 import { type AbundanceMetric, METRIC_LABEL, type ProjectStats, abundance } from "./stats.ts";
 
@@ -202,7 +203,6 @@ export function buildReportSections(stats: ProjectStats, metric: AbundanceMetric
     .filter((x): x is { d: (typeof stats.deployments)[number]; v: number } => x.v !== null)
     .sort((a, b) => b.v - a.v);
   if (sites.length > 1) {
-    const siteName = (d: (typeof stats.deployments)[number]) => d.locationName ?? d.cameraName;
     const top = sites[0]!;
     const low = sites[sites.length - 1]!;
     const rich = [...stats.deployments].sort((a, b) => b.speciesCount - a.speciesCount)[0]!;

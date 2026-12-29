@@ -5,12 +5,13 @@
 //
 // These numbers are a second group next to the per-deployment reminders. They are never added to them and never write to
 // a deployment's own next collection day.
+import { siteName } from "@ctm/core/site";
 import { dueState, todayIn, type DueState } from "@ctm/core";
 
 export interface TripForReminder {
   id: string;
   plannedOn: Date;
-  visits: Array<{ status: string; deployment: { timezone: string; camera: { name: string } } }>;
+  visits: Array<{ status: string; deployment: { timezone: string; locationName?: string | null; camera: { name: string } } }>;
 }
 
 export interface TripReminder {
@@ -42,7 +43,7 @@ export function tripReminders(trips: TripForReminder[], leadDays: number, now: D
       timezone,
       mixedZones: new Set(open.map((v) => v.deployment.timezone)).size > 1,
       today,
-      stations: open.map((v) => v.deployment.camera.name),
+      stations: open.map((v) => siteName({ cameraName: v.deployment.camera.name, locationName: v.deployment.locationName })),
     });
   }
   return out.sort((a, b) => a.plannedOn.localeCompare(b.plannedOn) || a.id.localeCompare(b.id));

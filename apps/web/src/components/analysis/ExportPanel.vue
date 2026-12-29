@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 import { vReveal } from "@/lib/reveal";
 import { computed, onBeforeUnmount, ref, watch, defineAsyncComponent } from "vue";
 import { ApiError, api, type DeploymentSummary, type ExportCheck, type ExportIssue, type ExportOptions } from "@/api";
@@ -126,7 +127,7 @@ async function download() {
       legend 要匯出的布設
       label.check(v-for="d in deployments" :key="d.id")
         input(v-model="selected" type="checkbox" :value="d.id")
-        |  {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }} 
+        |  {{ siteName(d) }} 
         span.muted （{{ d.mediaCount }} 個檔案）
     .fields
       label
@@ -177,7 +178,7 @@ async function download() {
           strong 缺座標的布設（{{ noCoords.length }}）：修好後會自動重新檢查
           ul
             li(v-for="d in noCoords" :key="d.id")
-              | {{ d.cameraName }}{{ d.locationName ? ` · ${d.locationName}` : "" }}&#32;
+              | {{ siteName(d) }}&#32;
               button.link(v-if="canEdit" type="button" @click="fixCoordinates(d.id)") 補座標
               span.muted.small(v-else) 需要編輯權限才能補座標
         .issues.warn(v-if="warnings.length")

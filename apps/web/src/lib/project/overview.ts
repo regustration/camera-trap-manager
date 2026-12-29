@@ -1,4 +1,5 @@
 // What the overview cards say about collection dates. Pure, so it can be tested without a browser.
+import { siteName } from "@ctm/core/site";
 import type { OverviewProject, OverviewStation } from "@/api";
 
 export type Level = "danger" | "warn" | "none";
@@ -10,7 +11,7 @@ export const daysFrom = (from: string, to: string) => Math.round((Date.parse(to)
 export const fmtDay = (day: string | null, today: string) =>
   day ? (day.slice(0, 4) === today.slice(0, 4) ? day.slice(5) : day).replaceAll("-", "/") : "—";
 
-export const stationName = (s: OverviewStation) => s.cameraName + (s.locationName ? ` · ${s.locationName}` : "");
+export const stationName = (s: OverviewStation) => siteName(s);
 
 export const levelOf = (s: OverviewStation): Level =>
   s.state === "overdue" ? "danger" : s.state === "today" || s.state === "upcoming" ? "warn" : "none";

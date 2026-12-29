@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // Horizontal bars: abundance index of every camera site (already divided by its own effort, so sites compare fairly).
 import { computed } from "vue";
 import type { DeploymentStat } from "@/api";
@@ -9,10 +10,10 @@ const props = defineProps<{ deployments: DeploymentStat[]; metric: Metric }>();
 const rows = computed(() =>
   props.deployments
     .map((d) => ({ d, v: abundance(props.metric, d.detections, d.cameraDays) }))
-    .sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || a.d.cameraName.localeCompare(b.d.cameraName)),
+    .sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || siteName(a.d).localeCompare(siteName(b.d))),
 );
 const max = computed(() => Math.max(1e-9, ...rows.value.map((r) => r.v ?? 0)));
-const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
+const name = (d: DeploymentStat) => siteName(d);
 </script>
 
 <template lang="pug">

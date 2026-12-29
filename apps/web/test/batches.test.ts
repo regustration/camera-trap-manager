@@ -6,6 +6,7 @@ import { nextUntaggedInBatch, prevUntaggedInBatch } from "@/lib/tagging/tagging"
 const b = (id: string, deploymentId: string, retrievedOn: string | null, curation: Curation = "IN_PROGRESS", camera = "cam"): ProjectBatch => ({
   id,
   name: `n-${id}`,
+  startedOn: null,
   retrievedOn,
   curation,
   completedAt: null,

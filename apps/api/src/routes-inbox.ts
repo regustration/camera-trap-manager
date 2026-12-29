@@ -10,11 +10,13 @@ import type { PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
+import { batchDefaults } from "@ctm/services";
+import { asDate, resolvePlacement } from "./placement.ts";
 import { linkVisitToBatch, toDay } from "./visit-link.ts";
 
 // retrievedOn: the day the card was collected (YYYY-MM-DD); left out, the batch gets today's date when it is named.
 // visitId: the inspection this card belongs to; it supplies the collection day when none is given.
-const assignBody = z.object({ deploymentId: z.uuid(), retrievedOn: z.iso.date().optional(), visitId: z.uuid().optional(), confirmDateMismatch: z.boolean().optional() });
+const assignBody = z.object({ deploymentId: z.uuid(), retrievedOn: z.iso.date().optional(), visitId: z.uuid().optional(), confirmDateMismatch: z.boolean().optional(), startedOn: z.iso.date().optional(), cameraId: z.uuid().optional() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Batches the inbox page shows: not finished (waiting, queued, running) or finished but needing a look. */
@@ -84,6 +86,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
         fileCount: true,
         createdAt: true,
         deploymentId: true,
+        camera: { select: { name: true } },
         deployment: { select: { locationName: true, camera: { select: { name: true } } } },
       },
     });
@@ -113,7 +116,12 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
     for (const e of earlier) {
       if (e.deploymentId && !previous[e.deploymentId]) previous[e.deploymentId] = { retrievedOn: e.retrievedOn!.toISOString().slice(0, 10), name: e.name };
     }
+    // What the assign form offers for start day and camera; only worked out while something waits to be assigned.
+    const waiting = batches.some((b) => b.status === "PENDING_ASSIGN");
+    const deployments = waiting ? await prisma.deployment.findMany({ where: { projectId }, select: { id: true } }) : [];
+    const defaults = Object.fromEntries(await Promise.all(deployments.map(async (d) => [d.id, await batchDefaults(prisma, d.id)] as const)));
     return {
+      defaults,
       previous,
       scan: scan ? { scannedAt: scan.scannedAt, warnings: scan.warnings as string[] } : null,
       // Estimated amount still waiting to upload to pCloud, and whether new files are on hold because of it.
@@ -136,7 +144,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
           copying: n("SEEN"), // "還有 N 個檔案複製中"
           progress: { done, total, imported: n("IMPORTED"), duplicate: n("DUPLICATE"), failed: n("FAILED") },
           deploymentId: b.deploymentId,
-          camera: b.deployment?.camera.name ?? null,
+          camera: b.camera?.name ?? b.deployment?.camera.name ?? null,
           locationName: b.deployment?.locationName ?? null,
         };
       }),
@@ -156,7 +164,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
 
     // The client's id is never trusted: the deployment must be in the batch's own project. A deployment of another
     // project gets the same answer as one that does not exist, so ids of other projects cannot be probed.
-    const dep = await prisma.deployment.findUnique({ where: { id: parsed.data.deploymentId }, select: { id: true, projectId: true } });
+    const dep = await prisma.deployment.findUnique({ where: { id: parsed.data.deploymentId }, select: { id: true, projectId: true, timezone: true } });
     if (!dep || dep.projectId !== batch!.projectId) {
       return reply.code(400).send({ error: "invalid_deployment", message: "這個布設不屬於此專案" });
     }
@@ -174,6 +182,9 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
       day = day ?? visitDay ?? undefined;
     }
 
+    const placement = await resolvePlacement(prisma, dep, { startedOn: parsed.data.startedOn, cameraId: parsed.data.cameraId, retrievedOn: day });
+    if (!placement.ok) return reply.code(placement.code).send({ error: placement.error, message: placement.message });
+
     // Conditional update, not read-then-write: two clicks (or two people) cannot both win.
     const won = await prisma.$transaction(async (tx) => {
       const r = await tx.importBatch.updateMany({
@@ -183,7 +194,9 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
           deploymentId: dep.id,
           assignedById: who.userId,
           assignedAt: new Date(),
-          ...(day ? { retrievedOn: new Date(`${day}T00:00:00Z`) } : {}),
+          cameraId: placement.cameraId,
+          ...(placement.startedOn ? { startedOn: asDate(placement.startedOn) } : {}),
+          ...(day ? { retrievedOn: asDate(day) } : {}),
         },
       });
       if (r.count !== 1) return false;
@@ -197,7 +210,7 @@ export function registerInboxRoutes(app: FastifyInstance, prisma: PrismaClient) 
           action: "import.assign",
           entity: "ImportBatch",
           entityId: batch!.id,
-          detail: { deploymentId: dep.id, retrievedOn: day, visitId: parsed.data.visitId },
+          detail: { deploymentId: dep.id, retrievedOn: day, startedOn: placement.startedOn, cameraId: placement.cameraId, visitId: parsed.data.visitId },
         },
       });
       return true;

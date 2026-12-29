@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./report": "./src/report-browser.ts",
     "./schedule": "./src/schedule.ts",
+    "./site": "./src/site.ts",
     "./taxa": "./src/taxa.ts"
   },
   "scripts": {

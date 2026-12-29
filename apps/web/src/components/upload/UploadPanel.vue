@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { ApiError, api } from "@/api";
+import { ApiError, type Camera, api } from "@/api";
+import PlacementFields from "./PlacementFields.vue";
 import { type DayClash, dayClashOf } from "@/lib/trips";
 import { formatBytes } from "@/lib/format";
 import DateField from "@/components/shared/DateField.vue";
@@ -47,12 +48,29 @@ async function loadMissing() {
   }
 }
 onMounted(loadMissing);
+onMounted(loadPlacement);
 const exactItem = (row: Row) => missing.value.find((m) => m.name === row.file.name && m.size === row.file.size && m.lastModified === row.file.lastModified);
 const dragging = ref(false);
 // The day this card was collected: part of the batch's name (start day–collection day).
 const retrievedOn = ref(props.visit?.day ?? today());
 const retrievedModel = dayModel(() => retrievedOn.value, (v) => (retrievedOn.value = v));
 const retrievedState = ref<DateFieldState>("valid");
+// This placement: offered from the deployment's previous card, changed when something was different this time.
+const cameras = ref<Camera[]>([]);
+const startedOn = ref<string | null>(null);
+const startState = ref<DateFieldState>("valid");
+const cameraId = ref("");
+async function loadPlacement() {
+  try {
+    const [defaults, dep] = await Promise.all([api.batchDefaults(props.deploymentId), api.deployments().then((all) => all.find((d) => d.id === props.deploymentId))]);
+    startedOn.value = defaults.startedOn;
+    cameraId.value = defaults.cameraId;
+    if (dep) cameras.value = await api.cameras(dep.projectId);
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+const startTooLate = computed(() => !!startedOn.value && !!retrievedOn.value && startedOn.value > retrievedOn.value);
 /** The server found the visit's day and the typed day different: asks before linking anyway. */
 const clash = ref<DayClash | null>(null);
 const confirmedClash = ref(false);
@@ -122,6 +140,7 @@ function newCard() {
   confirmedClash.value = false;
   clash.value = null;
   retrievedOn.value = today();
+  void loadPlacement();
   emit("newCard");
 }
 
@@ -155,6 +174,8 @@ async function start() {
     const files = rows.value.map((r) => ({ name: r.file.name, size: r.file.size, lastModified: r.file.lastModified, ...(r.replacesItemId ? { replacesItemId: r.replacesItemId } : {}) }));
     const link = {
       files,
+      // a retry continues the batch as it was started
+      ...(retryBatchId.value ? {} : { ...(startedOn.value ? { startedOn: startedOn.value } : {}), ...(cameraId.value ? { cameraId: cameraId.value } : {}) }),
       ...(props.visit ? { visitId: props.visit.id } : {}),
       ...(retryBatchId.value ? { retryBatchId: retryBatchId.value } : {}),
       ...(confirmedClash.value ? { confirmDateMismatch: true } : {}),
@@ -260,6 +281,10 @@ const STATE_LABEL: Record<State, string> = {
       div
         dt 容量
         dd {{ rows.length ? formatBytes(totalBytes) : "—" }}
+    .upload-panel__placement(v-if="phase === 'pick' && !retryBatchId")
+      PlacementFields(v-model:started-on="startedOn" v-model:camera-id="cameraId" :cameras="cameras" @state="startState = $event")
+      p.muted.small 開始日預設為上一批的回收日；中間停過一段時間，或這次換了相機，請在這裡改。
+      p.err.small(v-if="startTooLate" role="alert") 開始日不能晚於回收日。
     p.note(v-if="visit" role="status")
       | 這張卡屬於巡檢「{{ visit.label }}」。選取的檔案全部匯入或確認重複後，回收管理的待匯入才會消失；有檔案沒傳成功時用「只重試沒傳成功的」，會接續同一個批次，不會縮小原本選的清單。
     p.note(v-if="retryBatchId && phase === 'pick'") 尚有 {{ missing.length }} 個缺件。選取原檔案，若檔案經過修復，請指定它所替換的缺件。
@@ -319,7 +344,7 @@ const STATE_LABEL: Record<State, string> = {
               td.end
                 button.link(v-if="phase === 'pick'" @click="removeRow(r.id)") 移除
     .actions
-      button.primary(v-if="phase === 'pick'" :disabled="!rows.length || dayUnfinished(retrievedState)" @click="start") 開始匯入 {{ rows.length ? `（${rows.length} 個）` : "" }}
+      button.primary(v-if="phase === 'pick'" :disabled="!rows.length || dayUnfinished(retrievedState) || (!retryBatchId && (dayUnfinished(startState) || startTooLate))" @click="start") 開始匯入 {{ rows.length ? `（${rows.length} 個）` : "" }}
       button(v-if="phase === 'pick' && rows.length" @click="reset") 清空
       button(v-if="phase === 'uploading'" @click="cancel") 取消（已傳完的會保留）
       button.primary(v-if="phase === 'done' && outcome.missing" @click="retryMissing") 只重試沒傳成功的 {{ outcome.missing }} 個
@@ -375,6 +400,9 @@ const STATE_LABEL: Record<State, string> = {
   font-weight: 600;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+.upload-panel__placement {
+  margin: 0 0 8px;
 }
 .panel {
   background: var(--surface);

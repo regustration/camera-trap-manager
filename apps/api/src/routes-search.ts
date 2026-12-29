@@ -23,7 +23,7 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
     const f = parsed.data;
     if (f.from && f.to && f.from > f.to) return reply.code(400).send({ error: "invalid_query", message: "起始日期不能晚於結束日期" });
 
-    const { where, info } = await mediaScope(prisma, req.params.id, f);
+    const { where, info, cameraOf } = await mediaScope(prisma, req.params.id, f);
 
     const [total, rows] = await Promise.all([
       prisma.media.count({ where }),
@@ -35,6 +35,7 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
         select: {
           id: true,
           deploymentId: true,
+          batchId: true,
           originalFilename: true,
           type: true,
           takenAt: true,
@@ -83,7 +84,7 @@ export function registerSearchRoutes(app: FastifyInstance, prisma: PrismaClient)
           rating: m.rating,
           note: m.note,
           deploymentId: m.deploymentId,
-          cameraName: d.camera.name,
+          cameraName: cameraOf(m.deploymentId, m.batchId).name,
           locationName: d.locationName,
           timezone: d.timezone,
           observations: (m.event?.observations ?? []).map((o) => ({

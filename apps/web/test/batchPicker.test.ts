@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectBatch } from "../src/api";
-import { filterPickerBatches, flatRows, groupPickerBatches, isPending, pickerEmpty, stepIndex, taggedLine } from "../src/lib/tagging/batchPicker";
+import { filterPickerBatches, flatRows, groupPickerBatches, startDay, isPending, pickerEmpty, stepIndex, taggedLine } from "../src/lib/tagging/batchPicker";
 
 const b = (over: Partial<ProjectBatch>): ProjectBatch => ({
-  id: "b", name: "20260501-0510", retrievedOn: "2026-05-10", curation: "IN_PROGRESS", completedAt: null, archivedAt: null, status: "DONE",
+  id: "b", name: "20260501-0510", startedOn: null, retrievedOn: "2026-05-10", curation: "IN_PROGRESS", completedAt: null, archivedAt: null, status: "DONE",
   deploymentId: "d1", timezone: "Asia/Taipei", locationName: "溪谷", cameraId: "c1", cameraName: "A01", mediaCount: 10, firstAt: null, lastAt: null,
   eventCount: 10, untaggedEventCount: 4, suspectCount: 0, ...over,
 });
@@ -27,9 +27,14 @@ describe("batch picker", () => {
   });
   it("groups by deployment, oldest card first, and keeps one arrow-key order", () => {
     const g = groupPickerBatches(filterPickerBatches(all, "", false));
-    expect(g.map((x) => x.cameraName)).toEqual(["A01", "A02"]);
-    expect(g[0]!.batches.map((x) => x.id)).toEqual(["1", "2"]);
-    expect(flatRows(g).map((x) => x.id)).toEqual(["1", "2", "3"]);
+    expect(g.map((x) => x.cameraName)).toEqual(["A02", "A01"]); // by site name: 山脊, then 溪谷
+    expect(g[1]!.batches.map((x) => x.id)).toEqual(["1", "2"]);
+    expect(flatRows(g).map((x) => x.id)).toEqual(["3", "1", "2"]);
+  });
+  it("takes the start day from the record, else from the generated name", () => {
+    expect(startDay({ name: "20260301-0310", startedOn: "2026-03-02" })).toBe("2026-03-02");
+    expect(startDay({ name: "20260301-0310 (2)", startedOn: null })).toBe("2026-03-01");
+    expect(startDay({ name: "春季卡", startedOn: null })).toBeNull();
   });
   it("says why the list is empty", () => {
     expect(pickerEmpty([], [], "")).toBe("no-batches");
@@ -60,6 +65,6 @@ describe("event sheet scope text", () => {
         tagged: "untagged",
         q: "CAM005",
       }),
-    ).toBe("A01 · 溪谷、批次 261011-1014、2026-10-01 起、未標記、含「CAM005」");
+    ).toBe("溪谷、批次 261011-1014、2026-10-01 起、未標記、含「CAM005」");
   });
 });

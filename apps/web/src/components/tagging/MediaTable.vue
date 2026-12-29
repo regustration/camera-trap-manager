@@ -27,8 +27,7 @@ const props = defineProps<{
   activeOverlayId?: string | null;
   /** The file whose camera-name popover is open. */
   activeNameId?: string | null;
-  /** The name registered on the camera: what a misread name can be corrected to (editors only). */
-  registeredName?: string | null;
+
   /** The observations (species tags) of the event each file belongs to, by media id. */
   observationsByMedia: ReadonlyMap<string, Observation[]>;
   /** The file shown as selected (being played, or just closed: the parent clears it after a moment). */
@@ -207,7 +206,7 @@ onBeforeUnmount(() => {
           td.ov.detail
             template(v-if="describeOverlay(r.overlay).state === 'ok'")
               .nw(v-for="p in describeOverlay(r.overlay).parts" :key="p") {{ p }}
-              .mismatch(v-if="r.overlay.nameMatches === false && registeredName")
+              .mismatch(v-if="r.overlay.nameMatches === false && r.overlay.registeredName")
                 button.badge.SUSPECT(
                   type="button"
                   aria-haspopup="dialog"

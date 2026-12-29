@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  otherCameraRead,
   mergeReadings,
   normalizeOverlayName,
   overlayNameMatches,
@@ -128,5 +129,25 @@ describe("overlaySeekPoints", () => {
     expect(overlaySeekPoints(30)).toEqual([4.5, 15, 25.5]);
     expect(overlaySeekPoints(1)).toEqual([0]);
     expect(overlaySeekPoints(null)).toEqual([0]);
+  });
+});
+
+describe("maker logo and swapped camera", () => {
+  it("never takes the logo for the camera name", () => {
+    expect(parseOverlayText("Bushnell CORE_CAM 78F 25C @ 09-24-2025 19:33:01").cameraName).toBe("CORE_CAM");
+    expect(parseOverlayText("Bushnell 78F 25C @ 09-24-2025 19:33:01").cameraName).toBeNull();
+  });
+
+  const cameras = [{ id: "b", name: "Browning-01", overlayName: "CAMERA01" }, { id: "c", name: "Core-01", overlayName: "CORE_CAM" }];
+  it("names the other camera when most of a card shows it", () => {
+    const counts = [{ name: "CORE_CAM", count: 9 }, { name: "CAMERAO1", count: 1 }];
+    expect(otherCameraRead(counts, "CAMERA01", cameras)).toEqual({ read: "CORE_CAM", cameraId: "c", cameraName: "Core-01" });
+    expect(otherCameraRead(counts, "CAMERA01", cameras.slice(0, 1))).toEqual({ read: "CORE_CAM", cameraId: null, cameraName: null });
+  });
+  it("says nothing for a matching card, a split one, or nothing to compare", () => {
+    expect(otherCameraRead([{ name: "CAMERAO1", count: 5 }], "CAMERA01", cameras)).toBeNull();
+    expect(otherCameraRead([{ name: "CORE_CAM", count: 2 }, { name: "CAMERA01", count: 2 }], "CAMERA01", cameras)).toBeNull();
+    expect(otherCameraRead([{ name: "BUSHNELL", count: 5 }], "CAMERA01", cameras)).toBeNull();
+    expect(otherCameraRead([{ name: "CORE_CAM", count: 5 }], null, cameras)).toBeNull();
   });
 });

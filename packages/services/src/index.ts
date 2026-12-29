@@ -13,3 +13,4 @@ export * from "./batch.ts";
 export * from "./object-store.ts";
 export * from "./proxy-sync.ts";
 export * from "./report-store.ts";
+export * from "./overlay-names.ts";
