@@ -9,7 +9,7 @@ import {
 import type { PrismaClient } from "@ctm/db";
 import { extname } from "node:path";
 import { recomputeDeploymentTimes, toCoreCorrection } from "./time.ts";
-import { ensureBatchName } from "./batch.ts";
+import { batchDefaults, ensureBatchName } from "./batch.ts";
 import { rebuildEvents } from "./events.ts";
 
 const MIME: Record<string, string> = {
@@ -91,6 +91,8 @@ export async function importFiles(
     : await prisma.importBatch.create({
         data: {
           deploymentId: deployment.id,
+          // the camera in use since the previous card, which may differ from the one the deployment was made with
+          cameraId: (await batchDefaults(prisma, deployment.id)).cameraId,
           uploadedById: input.uploadedById,
           status: "PROCESSING",
           source: input.source ?? "CLI",

@@ -39,6 +39,7 @@ export interface DeploymentStat {
   rai: number | null;
   top: Array<{ name: string; detections: number }>;
   effortFrom: string | null;
+  effortPeriods?: Array<{ from: string; to: string }>;
   effortTo: string | null;
 }
 

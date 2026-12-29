@@ -1,4 +1,5 @@
 // Inbox page helpers (pure, so they can be tested without a browser).
+import { siteName } from "@ctm/core/site";
 import type { DeploymentSummary, InboxBatch } from "@/api";
 
 type Span = Pick<DeploymentSummary, "deploymentStart" | "deploymentEnd">;
@@ -28,7 +29,7 @@ export function deploymentChoices(
   return deps
     .map((d) => ({
       id: d.id,
-      label: `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`,
+      label: siteName(d),
       fits: fitsDeployment(d, batch.mtimeFrom, batch.mtimeTo),
     }))
     .sort((a, b) => Number(b.fits) - Number(a.fits) || a.label.localeCompare(b.label, "zh-Hant"));

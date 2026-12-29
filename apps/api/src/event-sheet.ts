@@ -13,7 +13,7 @@ export const BOM = "﻿";
 export const SHEET_COLUMNS = [
   "專案",
   "事件編號",
-  "布設（相機）",
+  "相機",
   "地點",
   "批次",
   "開始時間",
@@ -82,7 +82,7 @@ export function eventRow(projectName: string, e: SheetEvent): Record<SheetColumn
   return {
     專案: projectName,
     事件編號: e.id,
-    "布設（相機）": e.cameraName,
+    相機: e.cameraName,
     地點: e.locationName ?? "",
     批次: e.batchName ?? "",
     開始時間: localTime(e.startAt, e.timezone),

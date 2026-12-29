@@ -1,4 +1,5 @@
 // Words for the confirmation line above the event record sheet's download button.
+import { siteName } from "@ctm/core/site";
 import type { DeploymentSummary, ProjectBatch } from "@/api";
 
 export interface SheetScope {
@@ -14,7 +15,7 @@ export interface SheetScope {
 /** "全部布設與批次" or "A01 · 溪谷、批次 261011-1014、2026-10-01 起、未標記、含「CAM005」". */
 export function sheetScopeText(s: SheetScope): string {
   const parts: string[] = [];
-  if (s.deployment) parts.push(`${s.deployment.cameraName}${s.deployment.locationName ? ` · ${s.deployment.locationName}` : ""}`);
+  if (s.deployment) parts.push(siteName(s.deployment));
   if (s.batch) parts.push(`批次 ${s.batchLabel}`);
   if (!s.deployment && !s.batch) parts.push("全部布設與批次");
   if (s.from && s.to) parts.push(`${s.from} 到 ${s.to}`);

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 收件匣: files the worker found in the inbox folder. A person says which deployment each batch (one SD card) belongs to;
 // after that the worker imports it. See docs/inbox-design.md.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, defineAsyncComponent } from "vue";
-import { ApiError, type DeploymentSummary, type InboxBatch, type InboxResponse, type RecoveryItem, api } from "@/api";
+import { ApiError, type Camera, type DeploymentSummary, type InboxBatch, type InboxResponse, type RecoveryItem, api } from "@/api";
+import PlacementFields from "./PlacementFields.vue";
 import { type DayClash, dayClashOf, waitingVisitFor } from "@/lib/trips";
 import { ago } from "@/lib/project/calendar";
 import { formatBytes } from "@/lib/format";
@@ -27,6 +29,24 @@ const error = ref<string | null>(null);
 const picked = reactive<Record<string, string>>({}); // batch id -> chosen deployment id
 const retrievedOn = reactive<Record<string, string>>({}); // batch id -> the day the card was collected
 const dayState = reactive<Record<string, DateFieldState>>({}); // and whether that day field is a whole day
+// This placement. Only what the person changed is kept; otherwise the chosen deployment's defaults show through.
+const cameras = ref<Camera[]>([]);
+const startPick = reactive<Record<string, string | null>>({}); // batch id -> start day
+const startState = reactive<Record<string, DateFieldState>>({});
+const cameraPick = reactive<Record<string, string>>({}); // batch id -> camera id
+const startOf = (b: InboxBatch) => (b.id in startPick ? startPick[b.id]! : (data.value?.defaults[picked[b.id] ?? ""]?.startedOn ?? null));
+const cameraOf = (b: InboxBatch) => cameraPick[b.id] ?? data.value?.defaults[picked[b.id] ?? ""]?.cameraId ?? "";
+const startTooLate = (b: InboxBatch) => {
+  const start = startOf(b);
+  return !!start && !!retrievedOn[b.id] && start > retrievedOn[b.id]!;
+};
+async function loadCameras() {
+  try {
+    cameras.value = await api.cameras(props.projectId);
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 const busy = reactive<Record<string, boolean>>({});
 const notes = reactive<Record<string, string>>({}); // per-batch message (e.g. someone else assigned it first)
 const now = ref(Date.now());
@@ -71,6 +91,7 @@ async function load() {
 }
 
 onMounted(() => {
+  void loadCameras();
   void load();
   timer = setInterval(load, POLL_MS);
 });
@@ -96,7 +117,8 @@ async function assign(b: InboxBatch, confirmed = false) {
   const v = visitFor(b);
   const link = v && linkVisit[b.id] !== false ? { visitId: v.id, ...(confirmed ? { confirmDateMismatch: true } : {}) } : undefined;
   try {
-    await api.assignInboxBatch(b.id, dep, retrievedOn[b.id] || undefined, link);
+    const placement = { startedOn: startOf(b) ?? undefined, cameraId: cameraOf(b) || undefined };
+    await api.assignInboxBatch(b.id, dep, retrievedOn[b.id] || undefined, link, placement);
     await load();
   } catch (e) {
     const clash = e instanceof ApiError ? dayClashOf(e.body) : null;
@@ -112,6 +134,9 @@ async function assign(b: InboxBatch, confirmed = false) {
 }
 /** Choosing a deployment that has a waiting inspection: the collection day follows that inspection. */
 function onPick(b: InboxBatch) {
+  // another deployment has other defaults
+  delete startPick[b.id];
+  delete cameraPick[b.id];
   const v = visitFor(b);
   if (v?.actualOn) retrievedOn[b.id] = v.actualOn;
 }
@@ -182,10 +207,21 @@ const others = computed(() => data.value?.batches.filter((b) => b.status !== "PE
           .inbox__day
             span 回收日
             DateField(:key="b.id" :model-value="retrievedOn[b.id] || null" label="回收日" :invalid="dayUnfinished(dayState[b.id] ?? 'valid')" @update:model-value="(v: string | null) => (retrievedOn[b.id] = v ?? '')" @state="dayState[b.id] = $event")
-          button.primary(:disabled="!picked[b.id] || !retrievedOn[b.id] || dayUnfinished(dayState[b.id] ?? 'valid') || busy[b.id]" @click="assign(b)") {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
+          button.primary(:disabled="!picked[b.id] || !retrievedOn[b.id] || dayUnfinished(dayState[b.id] ?? 'valid') || dayUnfinished(startState[b.id] ?? 'valid') || startTooLate(b) || busy[b.id]" @click="assign(b)") {{ busy[b.id] ? "指派中…" : "指派並開始匯入" }}
+        template(v-if="picked[b.id]")
+          PlacementFields(
+            :key="`${b.id}:${picked[b.id]}`"
+            :started-on="startOf(b)"
+            :camera-id="cameraOf(b)"
+            :cameras="cameras"
+            @update:started-on="(v: string | null) => (startPick[b.id] = v)"
+            @update:camera-id="(v: string) => (cameraPick[b.id] = v)"
+            @state="startState[b.id] = $event"
+          )
+          p.err.small(v-if="startTooLate(b)" role="alert") 開始日不能晚於回收日。
         label.small(v-if="visitFor(b)")
           input(type="checkbox" :checked="linkVisit[b.id] !== false" @change="linkVisit[b.id] = ($event.target as HTMLInputElement).checked")
-          |  這是巡檢「{{ visitFor(b)!.cameraName }} · {{ visitFor(b)!.actualOn }} 回收」的記憶卡（匯入完成後待匯入才會消失）
+          |  這是巡檢「{{ siteName(visitFor(b)!) }} · {{ visitFor(b)!.actualOn }} 回收」的記憶卡（匯入完成後待匯入才會消失）
         p.note.warn.small(v-if="clashes[b.id]" role="alert")
           | 巡檢日期是 {{ clashes[b.id]!.visitDay }}，回收日填了 {{ clashes[b.id]!.batchDay }}。
           button.link(@click="assign(b, true)") 確定是同一張卡，仍要連結

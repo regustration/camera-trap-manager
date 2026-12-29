@@ -11,6 +11,8 @@ export interface OverlayInfo {
   /** The camera clock as printed on the frame (floating, like cameraTimeRaw). */
   time: string | null;
   nameMatches: boolean | null;
+  /** The name registered on the camera of this file's card. */
+  registeredName?: string | null;
 }
 
 export interface MediaRow {

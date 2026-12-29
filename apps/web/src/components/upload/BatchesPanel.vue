@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 批次整理: every batch (one SD card of one camera) of the project, grouped by the day it was collected.
 // Where a batch stands (整理中 → 已完成 → 已歸檔), and the moves between those states. The list itself belongs to
 // App.vue, which reloads it after a change (`changed`).
 import { computed, defineAsyncComponent, reactive, ref } from "vue";
-import { ApiError, type ProjectBatch, api } from "@/api";
+import { ApiError, type Camera, type ProjectBatch, api } from "@/api";
 import StatusDot from "@/components/shared/StatusDot.vue";
 import { type BatchEdit, planBatchEdit } from "@/lib/batchEdit";
 import type { DateFieldState } from "@/lib/dates";
@@ -32,9 +33,18 @@ const asking = reactive<{ id: string | null; action: "complete" | "archive" | nu
 const askingAbout = (b: ProjectBatch, action: "complete" | "archive") => asking.id === b.id && asking.action === action;
 
 // One batch being renamed.
-const editing = reactive<{ id: string | null; name: string; retrievedOn: string | null; dayState: DateFieldState; tried: boolean; error: { field: "name" | "retrievedOn" | "save"; message: string } | null }>({
-  id: null, name: "", retrievedOn: null, dayState: "empty", tried: false, error: null,
+const editing = reactive<{ id: string | null; name: string; retrievedOn: string | null; dayState: DateFieldState; startedOn: string | null; startState: DateFieldState; cameraId: string; tried: boolean; error: { field: "name" | "retrievedOn" | "startedOn" | "save"; message: string } | null }>({
+  id: null, name: "", retrievedOn: null, dayState: "empty", startedOn: null, startState: "empty", cameraId: "", tried: false, error: null,
 });
+const cameras = ref<Camera[]>([]);
+async function loadCameras(deploymentId: string) {
+  try {
+    const dep = (await api.deployments()).find((d) => d.id === deploymentId);
+    if (dep) cameras.value = await api.cameras(dep.projectId);
+  } catch (e) {
+    failed.value = message(e);
+  }
+}
 const stateTone = (b: ProjectBatch) => (b.curation === "IN_PROGRESS" ? "pending" : b.curation === "COMPLETED" ? "ok" : "muted");
 
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
@@ -47,7 +57,7 @@ async function act(b: ProjectBatch, action: BatchAction) {
   asking.id = asking.action = null;
   try {
     await api.batchAction(b.id, action);
-    note.value = `${b.cameraName} ${batchTitle(b)}：${{ complete: "已標記為完成", archive: "已歸檔", reopen: "已重新開啟，可以繼續標記" }[action]}。`;
+    note.value = `${siteName(b)} ${batchTitle(b)}：${{ complete: "已標記為完成", archive: "已歸檔", reopen: "已重新開啟，可以繼續標記" }[action]}。`;
     emit("changed");
   } catch (e) {
     failed.value = message(e);
@@ -71,6 +81,10 @@ function startEdit(b: ProjectBatch) {
   editing.name = b.name ?? "";
   editing.retrievedOn = b.retrievedOn;
   editing.dayState = b.retrievedOn ? "valid" : "empty";
+  editing.startedOn = b.startedOn;
+  editing.startState = b.startedOn ? "valid" : "empty";
+  editing.cameraId = b.cameraId;
+  void loadCameras(b.deploymentId);
   editing.tried = false;
   editing.error = null;
   failed.value = null;
@@ -82,7 +96,7 @@ function cancelEdit() {
 async function saveEdit(b: ProjectBatch) {
   if (busy.value) return;
   editing.tried = true;
-  const plan: BatchEdit = planBatchEdit(b, { name: editing.name, retrievedOn: editing.retrievedOn, dayState: editing.dayState });
+  const plan: BatchEdit = planBatchEdit(b, { name: editing.name, retrievedOn: editing.retrievedOn, dayState: editing.dayState, startedOn: editing.startedOn, startState: editing.startState, cameraId: editing.cameraId });
   if (plan.kind === "none") return cancelEdit();
   if (plan.kind === "error") {
     editing.error = { field: plan.field, message: plan.message };
@@ -127,11 +141,11 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
         li.row(v-for="b in g.batches" :key="b.id" :class="{ archived: b.curation === 'ARCHIVED' }")
           .main
             .line
-              strong {{ b.cameraName }}
+              strong {{ siteName(b) }}
               span.name.mono {{ batchTitle(b) }}
               StatusDot(:tone="stateTone(b)") {{ b.curation === 'ARCHIVED' ? '已歸檔・已鎖定' : CURATION_LABEL[b.curation] }}
             .muted.small
-              template(v-if="b.locationName") {{ b.locationName }} ·
+              template(v-if="b.locationName") 相機 {{ b.cameraName }} ·
               template(v-if="rangeLabel(b)") {{ rangeLabel(b) }} ·
               |  {{ b.mediaCount }} 個檔案 · {{ b.eventCount }} 個事件
             .prog(:title="`已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`")
@@ -140,7 +154,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
                 :aria-valuenow="b.eventCount - b.untaggedEventCount"
                 aria-valuemin="0"
                 :aria-valuemax="b.eventCount"
-                :aria-label="`${b.cameraName} ${batchTitle(b)} 已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`"
+                :aria-label="`${siteName(b)} ${batchTitle(b)} 已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`"
               )
                 span.fill(:style="{ width: `${percent(b)}%` }")
               span.small
@@ -154,7 +168,11 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
               :error="editing.error"
               v-model:name="editing.name"
               v-model:retrieved-on="editing.retrievedOn"
+              v-model:started-on="editing.startedOn"
+              v-model:camera-id="editing.cameraId"
+              :cameras="cameras"
               @state="editing.dayState = $event"
+              @start-state="editing.startState = $event"
               @touch="editing.error = null"
               @save="saveEdit(b)"
               @cancel="cancelEdit"

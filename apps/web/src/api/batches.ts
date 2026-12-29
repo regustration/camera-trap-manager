@@ -8,6 +8,8 @@ export interface ProjectBatch {
   id: string;
   /** "YYYYMMDD-MMDD". */
   name: string | null;
+  /** The day the camera was set out (YYYY-MM-DD); null on older batches. */
+  startedOn: string | null;
   /** The day the card was collected (YYYY-MM-DD). */
   retrievedOn: string | null;
   curation: Curation;
@@ -30,11 +32,11 @@ export interface ProjectBatch {
 }
 
 /** What the batch routes answer after a change. */
-export type BatchState = Pick<ProjectBatch, "id" | "name" | "retrievedOn" | "curation" | "completedAt" | "archivedAt">;
+export type BatchState = Pick<ProjectBatch, "id" | "name" | "startedOn" | "retrievedOn" | "curation" | "completedAt" | "archivedAt">;
 
 export const batchesApi = {
   batches: (projectId: string) => request<{ batches: ProjectBatch[] }>(`/api/projects/${projectId}/batches`),
-  updateBatch: (id: string, body: { name?: string; retrievedOn?: string }) =>
+  updateBatch: (id: string, body: { name?: string; retrievedOn?: string; startedOn?: string; cameraId?: string }) =>
     request<BatchState>(`/api/batches/${id}`, json("PATCH", body)),
   /** complete -> archive -> reopen (reopen is also the unlock of an archived batch). */
   batchAction: (id: string, action: "complete" | "archive" | "reopen") =>

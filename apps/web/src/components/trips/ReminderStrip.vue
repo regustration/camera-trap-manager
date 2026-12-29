@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // The dashboard's collection reminders: due and overdue first, then what is coming up and what was never scheduled.
 // Each number opens 回收管理. A failure to read the schedule never hides the rest of the dashboard.
 import { computed, ref, watch } from "vue";
@@ -43,7 +44,7 @@ const tripGroups = computed(() => {
     .filter((g) => g.list.length);
 });
 const tripLine = (t: TripReminder) => `${shortDay(t.plannedOn)}　${t.pending} 站未完成${t.pending < t.total ? `（共 ${t.total} 站）` : ""}`;
-const name = (i: ScheduleItem) => i.cameraName + (i.locationName ? ` · ${i.locationName}` : "");
+const name = (i: ScheduleItem) => siteName(i);
 </script>
 
 <template>

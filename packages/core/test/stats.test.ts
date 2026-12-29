@@ -304,6 +304,17 @@ describe("accumulation, OI and effort", () => {
 });
 
 describe("effort window and monthly trend", () => {
+  it("leaves the breaks between cards out", () => {
+    const periods = [
+      { from: D("2026-07-01T00:00:00Z"), to: D("2026-07-03T00:00:00Z") },
+      { from: D("2026-07-06T00:00:00Z"), to: D("2026-07-09T00:00:00Z") },
+    ];
+    const s = computeStats({ deployments: [dep({ periods })], events: [], species, now: NOW });
+    expect(s.summary.cameraDays).toBe(5);
+    expect(s.deployments[0]!.effortPeriods).toEqual(periods);
+    expect(s.trend!.cameraDays).toEqual([5]);
+  });
+
   it("reports each deployment's working window, clipped to the period", () => {
     const s = computeStats({ deployments: [dep()], events: [], species, from: "2026-07-05", now: NOW });
     expect(s.deployments[0]!.effortFrom!.toISOString()).toBe("2026-07-04T16:00:00.000Z"); // 07-05 00:00 in Taipei

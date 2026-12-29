@@ -69,6 +69,7 @@ export function registerEventSheetRoutes(app: FastifyInstance, prisma: PrismaCli
         select: {
           id: true,
           deploymentId: true,
+          batchId: true,
           startAt: true,
           endAt: true,
           batch: { select: { name: true } },
@@ -96,7 +97,7 @@ export function registerEventSheetRoutes(app: FastifyInstance, prisma: PrismaCli
             id: e.id,
             startAt: e.startAt,
             endAt: e.endAt,
-            cameraName: d.camera.name,
+            cameraName: s.cameraOf(e.deploymentId, e.batchId).name,
             locationName: d.locationName,
             timezone: d.timezone,
             batchName: e.batch?.name ?? null,

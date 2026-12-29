@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // Which deployment (and, where it applies, which SD card) the page below shows. It used to sit in the sidebar and
 // followed the person to every page; now it sits on the pages whose data it chooses. Pages that answer for the whole
 // project (dashboard, search, statistics, map, report) never show it, so they cannot inherit a pick made elsewhere.
@@ -18,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ "select-deployment": [id: string]; "select-batch": [id: string] }>();
 
 const deploymentOptions = computed(() =>
-  props.deployments.map((d) => ({ value: d.id, label: `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}（${d.mediaCount}）` })),
+  props.deployments.map((d) => ({ value: d.id, label: `${siteName(d)}（${d.mediaCount}）` })),
 );
 const batchOptions = computed(() => [
   { value: ALL_BATCHES, label: `全部批次（${props.batches.length}）` },

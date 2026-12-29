@@ -1,16 +1,20 @@
 <script setup lang="ts">
-// Inline editor for a batch's name and collection day. State and the save itself belong to BatchesPanel.
+// Inline editor for a batch's name, days and camera. State and the save itself belong to BatchesPanel.
 import { NButton, NInput } from "naive-ui";
 import DateField from "@/components/shared/DateField.vue";
-import type { ProjectBatch } from "@/api";
+import type { Camera, ProjectBatch } from "@/api";
+import PlacementFields from "./PlacementFields.vue";
 import type { DateFieldState } from "@/lib/dates";
 
 defineProps<{
   batch: ProjectBatch;
   busy: boolean;
-  error: { field: "name" | "retrievedOn" | "save"; message: string } | null;
+  error: { field: "name" | "retrievedOn" | "startedOn" | "save"; message: string } | null;
+  cameras: Camera[];
 }>();
-const emit = defineEmits<{ state: [state: DateFieldState]; touch: []; save: []; cancel: [] }>();
+const emit = defineEmits<{ state: [state: DateFieldState]; startState: [state: DateFieldState]; touch: []; save: []; cancel: [] }>();
+const startedOn = defineModel<string | null>("startedOn", { required: true });
+const cameraId = defineModel<string>("cameraId", { required: true });
 const name = defineModel<string>("name", { required: true });
 const retrievedOn = defineModel<string | null>("retrievedOn", { required: true });
 </script>
@@ -38,6 +42,17 @@ const retrievedOn = defineModel<string | null>("retrievedOn", { required: true }
         @update:model-value="emit('touch')"
       )
       p.err.small(v-if="error?.field === 'retrievedOn'" role="alert") {{ error.message }}
+    .edit__placement
+      PlacementFields(
+        v-model:started-on="startedOn"
+        v-model:camera-id="cameraId"
+        :cameras="cameras"
+        :disabled="busy"
+        @state="emit('startState', $event)"
+        @update:started-on="emit('touch')"
+        @update:camera-id="emit('touch')"
+      )
+      p.err.small(v-if="error?.field === 'startedOn'" role="alert") {{ error.message }}
     .edit__buttons
       NButton(type="primary" attr-type="submit" :loading="busy" :disabled="busy") 儲存
       NButton(:disabled="busy" @click="emit('cancel')") 取消
@@ -65,6 +80,9 @@ const retrievedOn = defineModel<string | null>("retrievedOn", { required: true }
 }
 .edit__field .err {
   margin: 0;
+}
+.edit__placement .err {
+  margin: 4px 0 0;
 }
 .edit__buttons {
   display: flex;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // One event as a card. The picture opens the preview, which is also where tagging the event starts.
 import { computed } from "vue";
 import { type EventCard, api } from "@/api";
@@ -16,7 +17,7 @@ const when = computed(() => formatInstantRange(props.card.startAt, props.card.en
 // The card shows when the event began; how much footage it holds sits on the picture, as in the tagging list.
 const startedAt = computed(() => formatInstant(props.card.startAt, props.card.timezone).replaceAll("-", "/"));
 const stars = computed(() => Math.min(3, props.card.maxRating ?? 0));
-const place = computed(() => `${props.card.cameraName}${props.card.locationName ? ` · ${props.card.locationName}` : ""}`);
+const place = computed(() => siteName(props.card));
 </script>
 
 <template>

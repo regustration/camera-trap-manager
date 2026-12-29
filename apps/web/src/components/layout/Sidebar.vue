@@ -497,7 +497,8 @@ onBeforeUnmount(() => {
 .start-tag .count {
   padding: 0 7px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.18);
+  color: var(--tag);
+  background: var(--tag-text);
   font-size: 0.9rem;
 }
 

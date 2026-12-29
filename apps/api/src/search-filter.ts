@@ -33,6 +33,8 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 export type SearchScope = {
   where: Prisma.MediaWhereInput;
   info: Map<string, { id: string; timezone: string; locationName: string | null; camera: { name: string } }>;
+  /** The camera a file or event was taken with: its card's own, else the deployment's. */
+  cameraOf: (deploymentId: string, batchId: string | null) => { name: string; overlayName: string | null };
   deploymentIds: string[];
 };
 
@@ -42,13 +44,27 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
     where: {
       projectId,
       ...(f.deployment ? { id: f.deployment } : {}),
-      ...(f.camera ? { cameraId: f.camera } : {}),
+      ...(f.camera ? { OR: [{ cameraId: f.camera }, { batches: { some: { cameraId: f.camera } } }] } : {}),
     },
     select: { id: true, timezone: true, locationName: true, camera: { select: { name: true, overlayName: true } } },
   });
   const info = new Map(deployments.map((d) => [d.id, d]));
+  const own = await prisma.importBatch.findMany({
+    where: { deploymentId: { in: deployments.map((d) => d.id) }, cameraId: { not: null } },
+    select: { id: true, camera: { select: { name: true, overlayName: true } } },
+  });
+  const batchCamera = new Map(own.map((b) => [b.id, b.camera!]));
+  const cameraOf: SearchScope["cameraOf"] = (deploymentId, batchId) => (batchId ? batchCamera.get(batchId) : undefined) ?? info.get(deploymentId)!.camera;
 
   const and: Prisma.MediaWhereInput[] = [];
+  if (f.camera) {
+    and.push({
+      OR: [
+        { batch: { cameraId: f.camera } },
+        { deployment: { cameraId: f.camera }, OR: [{ batchId: null }, { batch: { cameraId: null } }] },
+      ],
+    });
+  }
   if (f.from || f.to) {
     and.push({
       OR: deployments.map((d) => ({
@@ -80,11 +96,13 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
   if (f.tagged === "untagged") and.push({ NOT: hasRealTag });
   if (f.status === "NAME_MISMATCH") {
     const names = await prisma.media.groupBy({
-      by: ["deploymentId", "overlayCameraName"],
+      by: ["deploymentId", "batchId", "overlayCameraName"],
       where: { deletedAt: null, deploymentId: { in: deployments.map((d) => d.id) }, overlayCameraName: { not: null } },
     });
-    and.push({ OR: names.filter((row) => overlayNameMatches(row.overlayCameraName, info.get(row.deploymentId)?.camera.overlayName) === false)
-      .map((row) => ({ deploymentId: row.deploymentId, overlayCameraName: row.overlayCameraName })) });
+    const wrong = names.filter((row) => overlayNameMatches(row.overlayCameraName, cameraOf(row.deploymentId, row.batchId).overlayName) === false)
+      .map((row) => ({ deploymentId: row.deploymentId, batchId: row.batchId, overlayCameraName: row.overlayCameraName }));
+    // an empty OR nested in AND is dropped by Prisma, which would list every file
+    and.push(wrong.length ? { OR: wrong } : { id: { in: [] } });
   }
 
   const where: Prisma.MediaWhereInput = {
@@ -103,5 +121,5 @@ export async function mediaScope(prisma: PrismaClient, projectId: string, f: Med
     ...(f.minRating ? { rating: { gte: f.minRating } } : {}),
     ...(and.length ? { AND: and } : {}),
   };
-  return { where, info, deploymentIds: deployments.map((d) => d.id) };
+  return { where, info, cameraOf, deploymentIds: deployments.map((d) => d.id) };
 }

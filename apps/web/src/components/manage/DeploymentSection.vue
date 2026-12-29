@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 import { vReveal } from "@/lib/reveal";
 import { computed, nextTick, reactive, ref, watch, defineAsyncComponent } from "vue";
 import DateTimeField from "@/components/shared/DateTimeField.vue";
@@ -269,9 +270,9 @@ reset();
       )
         header
           div.min-w-0
-            strong {{ d.cameraName }}
-            .muted.truncate(:title="d.locationName ?? undefined") {{ d.locationName ?? "—" }}
-          CardMenu(:label="`${d.cameraName} 的操作`" :items="menuItems(d)")
+            strong {{ siteName(d) }}
+            .muted.truncate 相機 {{ d.cameraName }}
+          CardMenu(:label="`${siteName(d)} 的操作`" :items="menuItems(d)")
         dl
           dt 座標
           dd.mono

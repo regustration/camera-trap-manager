@@ -186,6 +186,7 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
           curation: true,
           uploadedBy: { select: { name: true, email: true } },
           assignedBy: { select: { name: true, email: true } },
+          camera: { select: { name: true } },
           deployment: { select: { locationName: true, camera: { select: { name: true } } } },
         },
       }),
@@ -246,7 +247,7 @@ export function registerDashboardRoutes(app: FastifyInstance, prisma: PrismaClie
         status: b.status,
         // inbox batches have no uploader; show who assigned them, or "收件匣" while still waiting
         uploadedBy: b.uploadedBy ? (b.uploadedBy.name ?? b.uploadedBy.email) : b.assignedBy ? (b.assignedBy.name ?? b.assignedBy.email) : "收件匣",
-        camera: b.deployment?.camera.name ?? null,
+        camera: b.camera?.name ?? b.deployment?.camera.name ?? null,
         locationName: b.deployment?.locationName ?? null,
       })),
       contributors: contrib

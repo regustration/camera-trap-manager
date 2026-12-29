@@ -33,6 +33,38 @@ export async function archivedMediaInScope(
 /** A `@db.Date` column comes back as midnight UTC of that day. */
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
+/** Batches taken with this camera: their own, else (older batches) the deployment's. */
+export const batchesOfCamera = (cameraId: string) => ({ OR: [{ cameraId }, { cameraId: null, deployment: { cameraId } }] });
+
+/**
+ * What a new card of a deployment most likely was: set out the day the previous card was collected (else the
+ * deployment start), with the same camera (else the deployment's). Only cards that brought files count.
+ */
+export async function batchDefaults(
+  prisma: Pick<PrismaClient, "importBatch" | "deployment">,
+  deploymentId: string,
+  retrievedDay?: string | null,
+): Promise<{ startedOn: string | null; cameraId: string; previousName: string | null }> {
+  const [dep, previous] = await Promise.all([
+    prisma.deployment.findUniqueOrThrow({ where: { id: deploymentId }, select: { cameraId: true, timezone: true, deploymentStart: true } }),
+    prisma.importBatch.findFirst({
+      where: {
+        deploymentId,
+        retrievedOn: { not: null, ...(retrievedDay ? { lte: new Date(`${retrievedDay}T00:00:00Z`) } : {}) },
+        media: { some: { deletedAt: null } },
+      },
+      orderBy: [{ retrievedOn: "desc" }, { createdAt: "desc" }],
+      select: { name: true, retrievedOn: true, cameraId: true },
+    }),
+  ]);
+  const start = previous?.retrievedOn ? dayOf(previous.retrievedOn) : dep.deploymentStart ? localDay(dep.deploymentStart, dep.timezone) : null;
+  return {
+    startedOn: start && retrievedDay && start > retrievedDay ? null : start,
+    cameraId: previous?.cameraId ?? dep.cameraId,
+    previousName: previous?.name ?? null,
+  };
+}
+
 /**
  * Give a batch its collection day and its name ("YYYYMMDD-MMDD", unique per camera), once its deployment is known
  * and its files are in. Never renames: a name that is already there stays, so an archived batch cannot change by itself.
@@ -48,6 +80,7 @@ export async function ensureBatchName(prisma: PrismaClient, batchId: string, now
   if (batch.name && batch.retrievedOn) return batch.name;
 
   const retrievedDay = batch.retrievedOn ? dayOf(batch.retrievedOn) : localDay(now, dep.timezone);
+  const cameraId = batch.cameraId ?? dep.cameraId;
   const name =
     batch.name ??
     (await (async () => {
@@ -59,12 +92,12 @@ export async function ensureBatchName(prisma: PrismaClient, batchId: string, now
         }),
         prisma.media.aggregate({ where: { batchId: batch.id, deletedAt: null }, _min: { takenAt: true } }),
         prisma.importBatch.findMany({
-          where: { id: { not: batch.id }, name: { not: null }, deployment: { cameraId: dep.cameraId } },
+          where: { id: { not: batch.id }, name: { not: null }, ...batchesOfCamera(cameraId) },
           select: { name: true },
         }),
       ]);
       const base = batchName(
-        batchStartDay({
+        batch.startedOn ? dayOf(batch.startedOn) : batchStartDay({
           previousRetrievedDay: previous?.retrievedOn ? dayOf(previous.retrievedOn) : null,
           deploymentStartDay: dep.deploymentStart ? localDay(dep.deploymentStart, dep.timezone) : null,
           firstMediaDay: first._min.takenAt ? localDay(first._min.takenAt, dep.timezone) : null,

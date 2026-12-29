@@ -1,5 +1,6 @@
 // What a reader may change on a report chart: which species, which camera site, which form. Nothing is saved: the
 // page recomputes the statistics for the choice and draws the same kind of chart again.
+import { siteName } from "./site.ts";
 import { gridHeatSvg, hourlyChartSvg, monthlyChartSvg, monthlyLineSvg, deploymentChartSvg, speciesChartSvg, trendChartSvg } from "./report-charts.ts";
 import { type AbundanceMetric, METRIC_LABEL, type ProjectStats, type SpeciesStat, abundance } from "./stats.ts";
 
@@ -23,7 +24,7 @@ export interface ExploreOptions {
 }
 
 const TREND_LINES = 5;
-export const siteName = (d: { cameraName: string; locationName: string | null }) => d.locationName || d.cameraName;
+export { siteName };
 
 /** The controls a chart can offer with this data, or null for none. Older statistics lack the breakdown (cube). */
 export function exploreOptions(stats: ProjectStats, key: string): ExploreOptions | null {

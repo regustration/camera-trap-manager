@@ -61,7 +61,22 @@ export interface InboxBatch {
   locationName: string | null;
 }
 
+/** What a new card of a deployment most likely was: the previous card's collection day and camera. */
+export interface BatchDefaults {
+  startedOn: string | null;
+  cameraId: string;
+  previousName: string | null;
+}
+
+/** This placement as entered; left out, the server uses the defaults. */
+export interface Placement {
+  startedOn?: string;
+  cameraId?: string;
+}
+
 export interface InboxResponse {
+  /** Per deployment, while something waits to be assigned. */
+  defaults: Record<string, BatchDefaults>;
   scan: { scannedAt: string; warnings: string[] } | null;
   /** Estimated bytes waiting to upload to the cloud; null when the worker does not measure it. */
   sync: { measuredAt: string; pendingBytes: number; thresholdBytes: number; paused: boolean } | null;
@@ -74,13 +89,14 @@ export const importsApi = {
   retryInbox: (batchId: string, visitId: string) => request<{ restored: number }>(`/api/import-batches/${batchId}/retry-inbox`, json("POST", { visitId })),
   missingImportFiles: (batchId: string) => request<{ id: string; name: string; size: number | null; lastModified: number | null; error: string | null }[]>(`/api/import-batches/${batchId}/missing-files`),
   inbox: (projectId: string) => request<InboxResponse>(`/api/projects/${projectId}/inbox`),
-  assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }) =>
-    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn, ...link })),
+  assignInboxBatch: (batchId: string, deploymentId: string, retrievedOn?: string, link?: { visitId: string; confirmDateMismatch?: boolean }, placement?: Placement) =>
+    request<{ ok: true }>(`/api/import-batches/${batchId}/assign`, json("POST", { deploymentId, retrievedOn, ...link, ...placement })),
+  batchDefaults: (deploymentId: string) => request<BatchDefaults>(`/api/deployments/${deploymentId}/batch-defaults`),
   /** visitId: the inspection this card belongs to. A second round for it continues the same batch. */
   startImport: (
     deploymentId: string,
     retrievedOn?: string,
-    link?: {
+    link?: Placement & {
       visitId?: string;
       confirmDateMismatch?: boolean;
       /** The list picked for this card: registered first, so the server knows what the card was meant to bring. */

@@ -1,6 +1,6 @@
 // Statistics and map data for a project (one endpoint: the map is the same per-deployment numbers with coordinates).
 // Needs VIEWER. The arithmetic lives in @ctm/core (stats.ts); this file only fetches and filters.
-import { DEFAULT_INDEPENDENCE_MIN, type ProjectStats, type StatsDeployment, computeStats, protectedLevel, speciesGroup } from "@ctm/core";
+import { DEFAULT_INDEPENDENCE_MIN, type ProjectStats, type StatsDeployment, batchPeriods, computeStats, localDay, protectedLevel, speciesGroup } from "@ctm/core";
 import type { Prisma, PrismaClient } from "@ctm/db";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -50,6 +50,21 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
     _max: { takenAt: true },
   });
   const spanOf = new Map(span.map((s) => [s.deploymentId, s]));
+
+  // Cards that brought files. Where a start day was recorded, the days between cards are not working time.
+  const cards = await prisma.importBatch.findMany({
+    where: { deploymentId: { in: ids }, retrievedOn: { not: null }, media: { some: { deletedAt: null } } },
+    orderBy: [{ retrievedOn: "asc" }, { createdAt: "asc" }],
+    select: { id: true, deploymentId: true, startedOn: true, retrievedOn: true },
+  });
+  const periodsOf = (d: (typeof deps)[number]) => {
+    const own = cards.filter((c) => c.deploymentId === d.id);
+    if (!own.some((c) => c.startedOn)) return undefined;
+    return batchPeriods(
+      own.map((c) => ({ id: c.id, startedDay: c.startedOn?.toISOString().slice(0, 10) ?? null, retrievedDay: c.retrievedOn!.toISOString().slice(0, 10) })),
+      d.deploymentStart ? localDay(d.deploymentStart, d.timezone) : null,
+    ).map((p) => ({ from: dayStart(p.fromDay, d.timezone), to: dayStart(p.toDay, d.timezone) }));
+  };
 
   // Files in the period, counted per deployment in its own timezone's days.
   const files = new Map<string, number>();
@@ -118,6 +133,7 @@ export async function loadProjectStats(prisma: PrismaClient, projectId: string, 
     timezone: d.timezone,
     start: d.deploymentStart,
     end: d.deploymentEnd,
+    periods: periodsOf(d),
     firstMedia: spanOf.get(d.id)?._min.takenAt ?? null,
     lastMedia: spanOf.get(d.id)?._max.takenAt ?? null,
     files: files.get(d.id) ?? 0,

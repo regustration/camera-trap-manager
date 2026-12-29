@@ -116,6 +116,7 @@ function publicDeployment(d: DeploymentStat, index: number): DeploymentStat {
     top: (d.top ?? []).map((t) => ({ name: t.name, detections: t.detections })),
     effortFrom: isoOrNull(d.effortFrom) as unknown as Date | null,
     effortTo: isoOrNull(d.effortTo) as unknown as Date | null,
+    ...(d.effortPeriods ? { effortPeriods: d.effortPeriods.map((x) => ({ from: isoOrNull(x.from) as unknown as Date, to: isoOrNull(x.to) as unknown as Date })) } : {}),
   };
 }
 

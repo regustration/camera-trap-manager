@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { remember, restore } from "@/lib/viewMemory";
 import { ApiError, api, type DeploymentSummary, type EventCard as EventCardData, type EventCardFile, type PlayableMedia, type ProjectBatch, type SearchFilters, type SearchItem, type Species } from "@/api";
@@ -125,14 +126,17 @@ let ticket = 0; // a slow answer to an old filter must not overwrite a newer one
 const cameras = computed(() => {
   const seen = new Map<string, string>();
   for (const d of props.deployments) seen.set(d.cameraId, d.cameraName);
+  for (const b of props.batches) seen.set(b.cameraId, b.cameraName);
   return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 });
-const deploymentChoices = computed(() => props.deployments.filter((d) => !f.camera || d.cameraId === f.camera));
+/** The camera stood here: as the deployment's own, or for one of its cards. */
+const usedAt = (d: DeploymentSummary, cam: string) => d.cameraId === cam || props.batches.some((b) => b.deploymentId === d.id && b.cameraId === cam);
+const deploymentChoices = computed(() => props.deployments.filter((d) => !f.camera || usedAt(d, f.camera)));
 // Batches of the chosen camera / deployment (all of them when neither is chosen).
 const batchChoices = computed(() =>
   props.batches.filter((b) => (!f.camera || b.cameraId === f.camera) && (!f.deployment || b.deploymentId === f.deployment)),
 );
-const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
+const label = (d: DeploymentSummary) => siteName(d);
 
 const active = computed(() => Object.entries(f).filter(([k, v]) => v !== "" && !(k === "order" && v === "desc")).length);
 const tableCompatible = computed(() => !!f.deployment && !f.camera && !f.from && !f.to && !f.species && !f.type && !f.tagged && !f.q && !f.minRating && f.order === "desc");
@@ -246,7 +250,7 @@ watch(
 watch(
   () => f.camera,
   (cam) => {
-    if (f.deployment && cam && !props.deployments.some((d) => d.id === f.deployment && d.cameraId === cam)) f.deployment = "";
+    if (f.deployment && cam && !props.deployments.some((d) => d.id === f.deployment && usedAt(d, cam))) f.deployment = "";
   },
 );
 
@@ -254,7 +258,7 @@ watch(
 const filterOptions = computed(() => ({
   camera: cameras.value.map((c) => ({ label: c.name, value: c.id })),
   deployment: deploymentChoices.value.map((d) => ({ label: label(d), value: d.id })),
-  batch: batchChoices.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id })),
+  batch: batchChoices.value.map((b) => ({ label: `${siteName(b)} · ${batchTitle(b)}`, value: b.id })),
   species: props.species.map((sp) => ({ label: sp.commonName, value: sp.id })),
   minRating: [1, 2, 3].map((n) => ({ label: n === 3 ? "3 星" : `${n} 星以上`, value: String(n) })),
   type: Object.entries(OBS_TYPE_LABEL).map(([value, label]) => ({ label, value })),
@@ -302,8 +306,7 @@ const chips = (i: SearchItem) => summarizeObservations(i.observations);
         .meta
           .when.mono {{ formatInstant(i.takenAt, i.timezone) }}
           .muted.small
-            | {{ i.cameraName }}
-            template(v-if="i.locationName") · {{ i.locationName }}
+            | {{ siteName(i) }}
           .muted.small.name {{ i.originalFilename }}
           .note.small(v-if="i.note" :title="i.note") {{ i.note }}
           .chips

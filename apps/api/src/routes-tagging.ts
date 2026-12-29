@@ -388,15 +388,24 @@ export function registerTaggingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!who) return reply;
     const parsed = z.object({ mediaIds: z.array(z.uuid()).min(1).max(1000) }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_body", message: "請指定要修正的檔案" });
-    const name = dep!.camera.overlayName;
-    if (!name) return reply.code(422).send({ error: "no_registered_name", message: "這台相機還沒登錄畫面上的名稱，沒有可以改成的值" });
     const rows = await prisma.media.findMany({
       where: { id: { in: parsed.data.mediaIds }, deploymentId: dep!.id, deletedAt: null, overlayCameraName: { not: null } },
-      select: { id: true, batchId: true },
+      select: { id: true, batchId: true, batch: { select: { camera: { select: { overlayName: true } } } } },
     });
     if (!rows.length) return reply.code(404).send({ error: "not_found", message: "找不到可修正的檔案" });
+    // Each file takes the name registered on the camera of its own card.
+    const byName = new Map<string, string[]>();
+    for (const r of rows) {
+      const registered = r.batch?.camera ? r.batch.camera.overlayName : dep!.camera.overlayName;
+      if (!registered) return reply.code(422).send({ error: "no_registered_name", message: "這台相機還沒登錄畫面上的名稱，沒有可以改成的值" });
+      byName.set(registered, [...(byName.get(registered) ?? []), r.id]);
+    }
     if (await lockedBatch(prisma, reply, rows.map((r) => r.batchId))) return reply;
-    const { count } = await prisma.media.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { overlayCameraName: name } });
+    let count = 0;
+    for (const [overlayName, ids] of byName) {
+      count += (await prisma.media.updateMany({ where: { id: { in: ids } }, data: { overlayCameraName: overlayName } })).count;
+    }
+    const name = [...byName.keys()].join("、");
     await prisma.auditLog.create({
       data: { userId: who.userId, action: "media.overlay_name", entity: "Deployment", entityId: dep!.id, detail: { count, name } },
     });

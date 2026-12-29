@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 事件紀錄表: a CSV with one row per event (untagged ones included) for Excel. The filters are the media page's;
 // before downloading the person sees which project, what range and how many events will be written.
 import { computed, onBeforeUnmount, ref, watch } from "vue";
@@ -26,8 +27,8 @@ watch(deployment, () => {
 });
 
 const ALL = { label: "全部", value: "" };
-const deploymentOptions = computed(() => [{ label: "全部布設", value: "" }, ...props.deployments.map((d) => ({ label: `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`, value: d.id }))]);
-const batchSelectOptions = computed(() => [{ label: "全部批次", value: "" }, ...batchOptions.value.map((b) => ({ label: `${b.cameraName} · ${batchTitle(b)}`, value: b.id }))]);
+const deploymentOptions = computed(() => [{ label: "全部布設", value: "" }, ...props.deployments.map((d) => ({ label: siteName(d), value: d.id }))]);
+const batchSelectOptions = computed(() => [{ label: "全部批次", value: "" }, ...batchOptions.value.map((b) => ({ label: `${siteName(b)} · ${batchTitle(b)}`, value: b.id }))]);
 const taggedOptions = [ALL, { label: "已標記", value: "tagged" }, { label: "未標記", value: "untagged" }];
 const filter = computed<EventSheetFilter>(() => ({
   deployment: deployment.value || undefined,

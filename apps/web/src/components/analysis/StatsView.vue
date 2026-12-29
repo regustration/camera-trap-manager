@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 import { computed, onBeforeUnmount, reactive, ref, watch, defineAsyncComponent } from "vue";
 import { ApiError, api, type DeploymentSummary, type ProjectStats } from "@/api";
 import { HOUR_EDGE_TICKS, hourBars, monthLabel } from "@/lib/analysis/charts";
@@ -38,7 +39,7 @@ const metricOptions = [
   { value: "OI", label: "OI 出現指數（次 / 1000 小時）" },
 ];
 const deploymentOptions = computed(() => [{ value: "", label: "全部" }, ...props.deployments.map((d) => ({ value: d.id, label: label(d) }))]);
-const label = (d: DeploymentSummary) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
+const label = (d: DeploymentSummary) => siteName(d);
 
 async function load() {
   if (dateProblem.value || !gapOk.value) return;
@@ -206,9 +207,7 @@ const filtered = computed(() => f.from !== "" || f.to !== "" || f.deployment !==
               th 最常出現
           tbody
             tr(v-for="d in stats.deployments" :key="d.id")
-              td
-                | {{ d.cameraName }}
-                span.muted(v-if="d.locationName") · {{ d.locationName }}
+              td {{ siteName(d) }}
               td.num {{ num(d.cameraDays) }}
               td.num {{ d.files }}
               td.num {{ d.events }}

@@ -17,7 +17,8 @@ import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { z } from "zod";
 import { IMPORT_MIN_ROLE, authorize } from "./auth/authz.ts";
-import { finishBatch, importFiles } from "@ctm/services";
+import { batchDefaults, finishBatch, importFiles } from "@ctm/services";
+import { asDate, resolvePlacement } from "./placement.ts";
 import { batchSelect, completenessOf, importStateOf, linkVisitToBatch, loadCompleteness, toDay } from "./visit-link.ts";
 
 export { ALLOWED_FILE, safeName };
@@ -48,6 +49,13 @@ export function registerUploadRoutes(
   const audit = (userId: string, action: string, entityId: string, detail?: object) =>
     prisma.auditLog.create({ data: { userId, action, entity: "ImportBatch", entityId, detail } });
 
+  // What the form should offer for a new card of this deployment.
+  app.get<{ Params: { id: string } }>("/api/deployments/:id/batch-defaults", async (req, reply) => {
+    const dep = z.uuid().safeParse(req.params.id).success ? await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } }) : null;
+    if (!(await authorize(prisma, req, reply, dep?.projectId, IMPORT_MIN_ROLE))) return reply;
+    return batchDefaults(prisma, dep!.id);
+  });
+
   app.get<{ Params: { id: string } }>("/api/import-batches/:id/missing-files", async (req, reply) => {
     const { batch, projectId } = await loadBatch(req.params.id);
     if (!(await authorize(prisma, req, reply, projectId, IMPORT_MIN_ROLE)) || !batch) return reply;
@@ -57,7 +65,7 @@ export function registerUploadRoutes(
   });
 
   app.post<{ Params: { id: string } }>("/api/deployments/:id/import-batches", async (req, reply) => {
-    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true } });
+    const dep = await prisma.deployment.findUnique({ where: { id: req.params.id }, select: { id: true, projectId: true, timezone: true } });
     const who = await authorize(prisma, req, reply, dep?.projectId, IMPORT_MIN_ROLE);
     if (!who) return reply;
     // Optional collection day (YYYY-MM-DD); left out, the batch is dated when it is named.
@@ -66,6 +74,9 @@ export function registerUploadRoutes(
     const body = z
       .object({
         retrievedOn: z.iso.date().optional(),
+        // this placement (left out: the day the previous card was collected, and its camera)
+        startedOn: z.iso.date().optional(),
+        cameraId: z.uuid().optional(),
         visitId: z.uuid().optional(),
         confirmDateMismatch: z.boolean().optional(),
         // the picked list, registered before anything is sent: what the card was meant to bring
@@ -149,10 +160,13 @@ export function registerUploadRoutes(
       }
       day = day ?? visitDay ?? undefined;
     }
-    const retrievedOn = day ? new Date(`${day}T00:00:00Z`) : undefined;
+    const retrievedOn = day ? asDate(day) : undefined;
+    const placement = await resolvePlacement(prisma, dep!, { startedOn: body.data.startedOn, cameraId: body.data.cameraId, retrievedOn: day });
+    if (!placement.ok) return reply.code(placement.code).send({ error: placement.error, message: placement.message });
+    const startedOn = placement.startedOn ? asDate(placement.startedOn) : undefined;
     const created = await prisma.$transaction(async (tx) => {
       const b = await tx.importBatch.create({
-        data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn, uploadManifestLocked: body.data.files !== undefined },
+        data: { deploymentId: dep!.id, uploadedById: who.userId, status: "UPLOADING", source: "WEB", retrievedOn, startedOn, cameraId: placement.cameraId, uploadManifestLocked: body.data.files !== undefined },
       });
       if (items.length) await tx.uploadItem.createMany({ data: items.map((i) => ({ ...i, batchId: b.id })), skipDuplicates: true });
       if (body.data.visitId) {
@@ -166,7 +180,7 @@ export function registerUploadRoutes(
       if (!l) throw created;
       return reply.code(l.code).send({ error: l.error, message: l.message });
     }
-    await audit(who.userId, "import.start", created.id, { deploymentId: dep!.id, retrievedOn: day, visitId: body.data.visitId });
+    await audit(who.userId, "import.start", created.id, { deploymentId: dep!.id, retrievedOn: day, startedOn: placement.startedOn, cameraId: placement.cameraId, visitId: body.data.visitId });
     return reply.code(201).send({ batchId: created.id });
   });
 

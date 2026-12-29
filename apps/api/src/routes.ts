@@ -109,6 +109,7 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
         sizeBytes: true,
         eventId: true,
         batchId: true,
+        batch: { select: { camera: { select: { overlayName: true } } } },
         sequenceNumber: true,
         rating: true,
         status: true,
@@ -127,23 +128,28 @@ export function registerDataRoutes(app: FastifyInstance, deps: { prisma: PrismaC
     // Storage keys stay server-side; the client only learns whether a derived file exists.
     return {
       timezone: dep!.timezone,
-      media: rows.map(({ thumbnail, proxyPath, proxySizeBytes, overlayReadAt, overlayCameraName, overlayTime, temperatureC, pressureInHg, ...r }) => ({
+      media: rows.map(({ batch, thumbnail, proxyPath, proxySizeBytes, overlayReadAt, overlayCameraName, overlayTime, temperatureC, pressureInHg, ...r }) => {
+        // the camera of this card, which is not necessarily the one the deployment was made with
+        const registered = batch?.camera ? batch.camera.overlayName : dep!.camera.overlayName;
+        return {
         ...r,
         // The burned-in strip. nameMatches: null = cannot tell (not read yet, or no name registered on the camera).
         overlay: {
           read: overlayReadAt !== null,
           // When it matches, show the registered spelling: the raw OCR text may say CAMERAOG for CAMERA06.
-          cameraName: overlayNameMatches(overlayCameraName, dep!.camera.overlayName) ? dep!.camera.overlayName : overlayCameraName,
+          cameraName: overlayNameMatches(overlayCameraName, registered) ? registered : overlayCameraName,
+          registeredName: registered,
           temperatureC,
           pressureInHg,
           time: overlayTime,
-          nameMatches: overlayNameMatches(overlayCameraName, dep!.camera.overlayName),
+          nameMatches: overlayNameMatches(overlayCameraName, registered),
         },
         sizeBytes: Number(r.sizeBytes),
         hasThumb: thumbnail !== null,
         hasProxy: proxyPath !== null,
         proxySizeBytes: proxySizeBytes === null ? null : Number(proxySizeBytes),
-      })),
+        };
+      }),
     };
   });
 

@@ -30,6 +30,28 @@ export function batchStartDay(i: BatchStartInput): string {
   return guess > i.retrievedDay ? (i.firstMediaDay ?? i.retrievedDay) : guess;
 }
 
+export interface PeriodBatch {
+  id: string;
+  /** "YYYY-MM-DD"; null when nobody recorded it. */
+  startedDay: string | null;
+  retrievedDay: string;
+  /** First recorded day, the last resort for a start. */
+  firstMediaDay?: string | null;
+}
+
+/**
+ * The days each card of one deployment was out, so that a break between two cards is not counted as working time.
+ * A card without a recorded start follows the card before it (else the deployment start, else its first file).
+ */
+export function batchPeriods(batches: readonly PeriodBatch[], deploymentStartDay: string | null): Array<{ id: string; fromDay: string; toDay: string }> {
+  const sorted = [...batches].sort((a, b) => a.retrievedDay.localeCompare(b.retrievedDay));
+  return sorted.map((b, i) => {
+    const previous = sorted[i - 1]?.retrievedDay ?? null;
+    const guess = b.startedDay ?? previous ?? deploymentStartDay ?? b.firstMediaDay ?? b.retrievedDay;
+    return { id: b.id, fromDay: guess > b.retrievedDay ? (b.firstMediaDay ?? b.retrievedDay) : guess, toDay: b.retrievedDay };
+  });
+}
+
 /** Add -2, -3 … until the name is free (names are unique per camera). */
 export function uniqueBatchName(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;

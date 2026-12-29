@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // Timeline: when each camera was working. Gaps explain low monthly counts.
 import { computed } from "vue";
 import type { DeploymentStat } from "@/api";
@@ -8,7 +9,13 @@ const props = defineProps<{ deployments: DeploymentStat[] }>();
 const rows = computed(() =>
   props.deployments
     .filter((d) => d.effortFrom && d.effortTo)
-    .map((d) => ({ d, a: Date.parse(d.effortFrom!), b: Date.parse(d.effortTo!) }))
+    .map((d) => ({
+      d,
+      a: Date.parse(d.effortFrom!),
+      b: Date.parse(d.effortTo!),
+      // one bar per stretch the camera worked: the blank between two cards stays blank
+      bars: (d.effortPeriods?.length ? d.effortPeriods : [{ from: d.effortFrom!, to: d.effortTo! }]).map((p) => ({ a: Date.parse(p.from), b: Date.parse(p.to) })),
+    }))
     .sort((p, q) => p.a - q.a),
 );
 const min = computed(() => Math.min(...rows.value.map((r) => r.a)));
@@ -16,7 +23,7 @@ const max = computed(() => Math.max(...rows.value.map((r) => r.b)));
 const span = computed(() => Math.max(1, max.value - min.value));
 const pct = (ms: number) => ((ms - min.value) / span.value) * 100;
 const ticks = computed(() => Array.from({ length: 6 }, (_, i) => new Date(min.value + (span.value * i) / 5).toISOString().slice(0, 10).replace(/-/g, "/")));
-const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.locationName}` : ""}`;
+const name = (d: DeploymentStat) => siteName(d);
 </script>
 
 <template lang="pug">
@@ -29,8 +36,8 @@ const name = (d: DeploymentStat) => `${d.cameraName}${d.locationName ? ` · ${d.
       .row(v-for="r in rows" :key="r.d.id")
         span.name(:title="name(r.d)") {{ name(r.d) }}
         span.track
-          span.bar(:style="{ left: `${pct(r.a)}%`, width: `max(3px, ${pct(r.b) - pct(r.a)}%)` }" :title="`${r.d.cameraDays} 台日`")
-            | {{ r.d.cameraDays }} 台日
+          span.bar(v-for="(bar, i) in r.bars" :key="bar.a" :style="{ left: `${pct(bar.a)}%`, width: `max(3px, ${pct(bar.b) - pct(bar.a)}%)` }" :title="`${r.d.cameraDays} 台日`")
+            template(v-if="i === 0") {{ r.d.cameraDays }} 台日
       .row.ticks
         span
         span.scale

@@ -173,6 +173,7 @@ model Camera {
   note        String?
   project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   deployments Deployment[]
+  batches     ImportBatch[]
 
   @@index([projectId])
 }
@@ -319,6 +320,11 @@ model ImportBatch {
   // Null until the batch is finished (inbox batches have no deployment before assignment).
   name          String?
   retrievedOn   DateTime?  @db.Date // the day the card was collected; defaults to the day the import finished
+  // This placement: the day the camera was set out, and which camera it was (it can be swapped between cards).
+  // Null on older batches: they follow the previous card / the deployment's camera.
+  startedOn    DateTime?   @db.Date
+  cameraId     String?     @db.Uuid
+  camera       Camera?     @relation(fields: [cameraId], references: [id])
   curation      Curation   @default(IN_PROGRESS)
   completenessConfirmedAt DateTime? // explicit verification of a legacy batch without a manifest
   uploadManifestLocked Boolean @default(false)
@@ -338,6 +344,7 @@ model ImportBatch {
 
   @@index([projectId, status])
   @@index([status, heartbeatAt])
+  @@index([cameraId])
 }
 
 enum InboxFileState {

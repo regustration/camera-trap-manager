@@ -19,6 +19,8 @@ export interface StatsDeployment {
   timezone: string;
   start: Date | null;
   end: Date | null;
+  /** The stretches each card was out; given only when a start day was recorded, so breaks are not counted. */
+  periods?: Array<{ from: Date; to: Date }>;
   /** Fallbacks for effort when the deployment has no start / end set. */
   firstMedia: Date | null;
   lastMedia: Date | null;
@@ -87,6 +89,8 @@ export interface DeploymentStat {
   /** The period this camera counts as working (after clipping to the period and to now); null = no effort. */
   effortFrom: Date | null;
   effortTo: Date | null;
+  /** The working stretches between effortFrom and effortTo. Absent in older reports: one unbroken stretch. */
+  effortPeriods?: Array<{ from: Date; to: Date }>;
 }
 
 /** Species found as samples (deployments) are added: mean and range over random orderings. */
@@ -228,10 +232,7 @@ export function computeStats(input: StatsInput): ProjectStats {
   const events = input.events.filter(inRange);
 
   // --- effort
-  const effortOf = (d: StatsDeployment): { from: Date; to: Date } | null => {
-    let from = d.start ?? d.firstMedia;
-    let to = d.end ?? d.lastMedia;
-    if (!from || !to) return null;
+  const clip = (d: StatsDeployment, from: Date, to: Date): { from: Date; to: Date } | null => {
     if (to > now) to = now;
     if (input.from) {
       const s = dayStart(input.from, d.timezone);
@@ -243,11 +244,28 @@ export function computeStats(input: StatsInput): ProjectStats {
     }
     return to > from ? { from, to } : null;
   };
+  /** The stretches a camera worked, in order and not overlapping. */
+  const effortOf = (d: StatsDeployment): Array<{ from: Date; to: Date }> => {
+    const from = d.start ?? d.firstMedia;
+    const to = d.end ?? d.lastMedia;
+    let raw: Array<{ from: Date; to: Date }> = from && to ? [{ from, to }] : [];
+    if (d.periods?.length) {
+      // the deployment's own start / end still bound what its cards say
+      raw = d.periods.map((p) => ({ from: d.start && d.start > p.from ? d.start : p.from, to: d.end && d.end < p.to ? d.end : p.to }));
+    }
+    const merged: Array<{ from: Date; to: Date }> = [];
+    for (const p of raw.sort((a, b) => a.from.getTime() - b.from.getTime())) {
+      const c = clip(d, p.from, p.to);
+      if (!c) continue;
+      const last = merged[merged.length - 1];
+      if (last && c.from <= last.to) {
+        if (c.to > last.to) last.to = c.to;
+      } else merged.push({ ...c });
+    }
+    return merged;
+  };
   const efforts = new Map(input.deployments.map((d) => [d.id, effortOf(d)]));
-  const days = new Map(input.deployments.map((d) => {
-    const e = efforts.get(d.id);
-    return [d.id, e ? (e.to.getTime() - e.from.getTime()) / DAY_MS : 0] as const;
-  }));
+  const days = new Map(input.deployments.map((d) => [d.id, efforts.get(d.id)!.reduce((a, p) => a + (p.to.getTime() - p.from.getTime()) / DAY_MS, 0)] as const));
   const totalDays = [...days.values()].reduce((a, b) => a + b, 0);
 
   // --- event classification
@@ -371,8 +389,9 @@ export function computeStats(input: StatsInput): ProjectStats {
       detections: n,
       speciesCount: sp.size,
       rai: rai(n, days.get(d.id) ?? 0),
-      effortFrom: efforts.get(d.id)?.from ?? null,
-      effortTo: efforts.get(d.id)?.to ?? null,
+      effortFrom: efforts.get(d.id)?.[0]?.from ?? null,
+      effortTo: efforts.get(d.id)?.at(-1)?.to ?? null,
+      effortPeriods: efforts.get(d.id) ?? [],
       top: [...sp.entries()]
         .map(([sid, detections]) => ({ name: nameOf(sid).name, detections }))
         .sort((a, b) => b.detections - a.detections || a.name.localeCompare(b.name))
@@ -395,8 +414,7 @@ export function computeStats(input: StatsInput): ProjectStats {
   const effortMonths = new Map<string, number>();
   const effortByDep = new Map<string, Map<string, number>>();
   for (const d of input.deployments) {
-    const e = efforts.get(d.id);
-    if (!e) continue;
+    for (const e of efforts.get(d.id)!) {
     const a = wallFromInstant(e.from, d.timezone).getTime();
     const b = wallFromInstant(e.to, d.timezone).getTime();
     for (let m = monthKey(new Date(a)); ; m = nextMonth(m)) {
@@ -409,6 +427,7 @@ export function computeStats(input: StatsInput): ProjectStats {
         const own = effortByDep.get(d.id) ?? effortByDep.set(d.id, new Map()).get(d.id)!;
         own.set(m, (own.get(m) ?? 0) + overlap / DAY_MS);
       }
+    }
     }
   }
   const trendKeys = [...new Set([...monthCounts.keys(), ...effortMonths.keys()])].sort();

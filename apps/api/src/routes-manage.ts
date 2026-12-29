@@ -118,6 +118,8 @@ export function registerManageRoutes(app: FastifyInstance, prisma: PrismaClient)
     if (!who) return reply;
     const n = await prisma.deployment.count({ where: { cameraId: cam!.id } });
     if (n > 0) return reply.code(409).send({ error: "in_use", message: `這台相機還有 ${n} 個布設，無法刪除` });
+    const batches = await prisma.importBatch.count({ where: { cameraId: cam!.id } });
+    if (batches > 0) return reply.code(409).send({ error: "in_use", message: `這台相機還有 ${batches} 個批次，無法刪除` });
     await prisma.camera.delete({ where: { id: cam!.id } });
     await audit(who.userId, "camera.delete", "Camera", cam!.id, { name: cam!.name });
     return { ok: true };

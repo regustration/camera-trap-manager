@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 回收管理: when each deployment is due, the outings planned, and the inspection of every station on an outing.
 // Everyone in the project can read it; only project administrators change it (the server checks again).
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
@@ -227,7 +228,7 @@ async function saveEdit(s: ScheduleItem, confirmCurrent = false) {
   try {
     await api.setSchedule(s.id, { ...body, version: s.version });
     editing.value = null;
-    toast(`${s.cameraName} 的排程已更新`);
+    toast(`${siteName(s)} 的排程已更新`);
     await load();
     emit("changed");
   } catch (err) {
@@ -294,7 +295,7 @@ async function confirmPlan() {
 }
 
 async function onSaved(v: Visit) {
-  toast(`${itemOf(v.deploymentId)?.cameraName ?? "巡檢"} 已儲存${v.nextRetrievalOn && v.scheduleApplied ? ` · 下次回收 ${v.nextRetrievalOn}` : ""}`);
+  toast(`${itemOf(v.deploymentId) ? siteName(itemOf(v.deploymentId)!) : "巡檢"} 已儲存${v.nextRetrievalOn && v.scheduleApplied ? ` · 下次回收 ${v.nextRetrievalOn}` : ""}`);
   await load();
   const next = firstOpen(trip.value);
   if (next) visitId.value = next.id;
@@ -304,10 +305,10 @@ async function onSaved(v: Visit) {
 async function onStale() {
   await load();
 }
-async function removeVisit(v: { id: string; version: number; photos: VisitPhoto[]; deployment: { cameraName: string } }) {
+async function removeVisit(v: { id: string; version: number; photos: VisitPhoto[]; deployment: { cameraName: string; locationName: string | null } }) {
   const photos = v.photos.length;
   const yes = await askConfirm({
-    title: `從這趟移除 ${v.deployment.cameraName}？`,
+    title: `從這趟移除 ${siteName(v.deployment)}？`,
     message: [photos ? `這個佈設已附 ${photos} 張現場照片，移除後照片會一併刪除，無法復原。` : "這個佈設還沒登記巡檢，移除後可以再加回來。"],
     confirmLabel: "移除",
     danger: photos > 0,
@@ -381,14 +382,14 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
         <ul class="trips__schedule">
           <li v-for="s in schedule.items" :key="s.id" :class="{ 'trips__schedule-row--stopped': s.state === 'stopped' }">
             <div class="trips__schedule-main">
-              <strong>{{ s.cameraName }}</strong><span v-if="s.locationName" class="muted">　{{ s.locationName }}</span>
+              <strong>{{ siteName(s) }}</strong>
               <StatusDot :tone="tone(s)">{{ DUE_LABEL[s.state] }}</StatusDot>
             </div>
             <div class="muted small">
               下次回收 {{ s.nextRetrievalOn ?? "—" }} · 週期 {{ s.retrievalMonths ? `${s.retrievalMonths} 個月` : "未設定" }}
               <template v-if="s.lastVisitOn"> · 上次 {{ s.lastVisitOn }}</template>
             </div>
-            <NButton v-if="canManage && editing !== s.id" text type="primary" :aria-label="`調整 ${s.cameraName} 的排程`" @click="startEdit(s)">調整排程</NButton>
+            <NButton v-if="canManage && editing !== s.id" text type="primary" :aria-label="`調整 ${siteName(s)} 的排程`" @click="startEdit(s)">調整排程</NButton>
             <form v-if="editing === s.id" class="trips__edit" novalidate @submit.prevent="saveEdit(s)" @keydown.esc.stop="editing = null">
               <div class="trips__edit-field">
                 <span class="trips__label">佈設狀態</span>
@@ -445,7 +446,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
               <button v-for="v in trip.visits" :key="v.id" type="button" class="trips__station" :aria-pressed="v.id === visitId" @click="pickVisit(v.id)">
                 <Glyph :name="v.status === 'DONE' ? 'check' : 'camera'" :size="18" />
                 <span>
-                  <strong>{{ v.deployment.cameraName }}</strong>
+                  <strong>{{ siteName(v.deployment) }}</strong>
                   <small>
                     <template v-if="v.status === 'DONE'">{{ ({ COLLECTED: "已回收", NO_DATA: "無資料", NOT_REACHED: "未到達" } as const)[v.result!] }}<template v-if="v.nextRetrievalOn && v.scheduleApplied"> · 下次 {{ shortDay(v.nextRetrievalOn) }}</template></template>
                     <template v-else>待登記<template v-if="v.dueOn"> · 原訂 {{ shortDay(v.dueOn) }}</template></template>
@@ -457,7 +458,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
             </nav>
             <div v-if="canManage" class="trips__trip-actions">
               <NButton size="small" @click="openAdd(trip)"><IconLabel><Glyph name="edit" :size="15" />調整佈設</IconLabel></NButton>
-              <NButton v-if="visit && visit.status === 'PENDING'" size="small" @click="removeVisit(visit)">從這趟移除 {{ visit.deployment.cameraName }}</NButton>
+              <NButton v-if="visit && visit.status === 'PENDING'" size="small" @click="removeVisit(visit)">從這趟移除 {{ siteName(visit.deployment) }}</NButton>
             </div>
             <VisitForm
               v-if="visit"
@@ -487,7 +488,7 @@ const hasNext = (v: { id: string }) => !!trip.value?.visits.some((x) => x.status
       <span class="trips__label">佈設（可多選）</span>
       <NCheckboxGroup v-model:value="picked">
         <div v-for="c in candidates" :key="c.id" class="trips__plan-row">
-          <NCheckbox :value="c.id">{{ c.cameraName }}{{ c.locationName ? `　${c.locationName}` : "" }} · {{ DUE_LABEL[c.state] }}<template v-if="c.nextRetrievalOn">（{{ c.nextRetrievalOn }}）</template></NCheckbox>
+          <NCheckbox :value="c.id">{{ siteName(c) }} · {{ DUE_LABEL[c.state] }}<template v-if="c.nextRetrievalOn">（{{ c.nextRetrievalOn }}）</template></NCheckbox>
         </div>
       </NCheckboxGroup>
       <p v-if="!candidates.length" class="muted">沒有可加入的佈設（暫停或結束的佈設要先恢復）。</p>

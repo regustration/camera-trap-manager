@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 // 待匯入: collected cards that are not imported yet. One row per inspection, with the ways to bring the card in
 // (upload, inbox) or to tie it to a batch that already exists. A card is done only when its batch holds files:
 // the state comes from the server, never from this page.
@@ -82,7 +83,7 @@ async function link(i: RecoveryItem, b: BatchBrief, confirmed = false) {
   try {
     await api.linkBatch(i.id, b.id, confirmed);
     picking.value = null;
-    toast(`${i.cameraName} 已連結批次`);
+    toast(`${siteName(i)} 已連結批次`);
     await load();
     emit("changed");
   } catch (e) {
@@ -166,7 +167,7 @@ async function retryInbox(i: RecoveryItem) {
       <ul v-else class="rec__list">
         <li v-for="i in data.pending" :key="i.id" class="rec__row" :data-state="i.importState">
           <div class="rec__main">
-            <strong>{{ i.cameraName }}</strong><span v-if="i.locationName" class="muted">　{{ i.locationName }}</span>
+            <strong>{{ siteName(i) }}</strong>
             <StatusDot :tone="importTone(i.importState)">{{ IMPORT_LABEL[i.importState] }}</StatusDot>
           </div>
           <div class="muted small">回收日 {{ i.actualOn ?? "—" }} · {{ batchLine(i.importBatch) }}</div>

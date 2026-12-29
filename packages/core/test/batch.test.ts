@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { batchName, batchStartDay, groupEventsByBatch, localDay, uniqueBatchName } from "../src/index.ts";
+import { batchName, batchPeriods, batchStartDay, groupEventsByBatch, localDay, uniqueBatchName } from "../src/index.ts";
+
+describe("batch periods", () => {
+  it("uses the recorded start, else follows the card before", () => {
+    const periods = batchPeriods(
+      [
+        { id: "c", startedDay: "2026-08-01", retrievedDay: "2026-09-01" },
+        { id: "a", startedDay: null, retrievedDay: "2026-05-01" },
+        { id: "b", startedDay: null, retrievedDay: "2026-07-01" },
+      ],
+      "2026-03-01",
+    );
+    expect(periods.map((p) => [p.id, p.fromDay, p.toDay])).toEqual([
+      ["a", "2026-03-01", "2026-05-01"],
+      ["b", "2026-05-01", "2026-07-01"],
+      ["c", "2026-08-01", "2026-09-01"],
+    ]);
+  });
+});
 
 describe("batch name", () => {
   it("is YYYYMMDD-MMDD: the start in full, the collection day without a year", () => {

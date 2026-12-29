@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { siteName } from "@ctm/core/site";
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { buildPath, parsePath, type RouteState } from "@/lib/routes";
@@ -138,16 +139,18 @@ const isAdmin = computed(() => isAdminRole(role.value));
 const canInbox = computed(() => !!me.value?.capabilities.inbox && canUseImport(role.value));
 const canUpload = computed(() => !!me.value?.capabilities.upload && canUseImport(role.value));
 const deploymentLabel = computed(() =>
-  current.value ? `${current.value.cameraName}${current.value.locationName ? ` · ${current.value.locationName}` : ""}` : "",
+  current.value ? siteName(current.value) : "",
 );
 // Camera-name mismatches: every file the strip's name disagrees on. (An older version let each browser hide them; that
 // setting is no longer used and is removed.)
 localStorage.removeItem("nameMismatchDismissed");
 const nameMismatchRows = computed(() => overlayMismatches(media.value));
 const nameMismatchCount = computed(() => nameMismatchRows.value.length);
+/** What the mismatching files should say: the names registered on the cameras of their cards. */
+const registeredNames = computed(() => [...new Set(nameMismatchRows.value.flatMap((r) => r.overlay.registeredName ?? []))].join("、"));
 /** Store the registered camera name on files whose name the OCR misread (after asking: it replaces what was read). */
-async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraName: string | null } }>) {
-  const registered = current.value?.cameraOverlayName;
+async function correctNameMismatch(rows: Array<{ id: string; overlay: { cameraName: string | null; registeredName?: string | null } }>) {
+  const registered = [...new Set(rows.flatMap((r) => r.overlay.registeredName ?? []))].join("、");
   if (!rows.length || !registered) return;
   const read = [...new Set(rows.map((r) => r.overlay.cameraName ?? "—"))].join("、");
   const ok = await askConfirm({
@@ -540,7 +543,7 @@ async function actOnBatch(action: BatchAction) {
   await run(async () => {
     try {
       await api.batchAction(b.id, action);
-      tagNote.value = `${b.cameraName} ${batchTitle(b)}：${BATCH_DONE[action]}`;
+      tagNote.value = `${siteName(b)} ${batchTitle(b)}：${BATCH_DONE[action]}`;
     } finally {
       await loadDeployment(); // also when someone else moved it first: show what it is now
     }
@@ -571,7 +574,7 @@ async function startVisitImport(v: RecoveryItem) {
     return;
   }
   uploadRound.value++;
-  uploadVisit.value = { id: v.id, deploymentId: v.deploymentId, day: v.actualOn, label: `${v.cameraName}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
+  uploadVisit.value = { id: v.id, deploymentId: v.deploymentId, day: v.actualOn, label: `${siteName(v)}${v.actualOn ? ` · ${v.actualOn} 回收` : ""}`, retryBatchId: v.importBatch?.id ?? null };
 }
 // Only leaving the upload page drops the card's context: moving to another deployment on the way in (which resets
 // the panel for a moment) must not, or the upload would silently lose its visit and start an unlinked batch.
@@ -668,7 +671,7 @@ async function switchBatchFromBar() {
   await startTagging(); // opening the menu keeps the draft; pickBatch asks once when a target is chosen
 }
 async function unlockFromPicker(b: ProjectBatch) {
-  if (!(await askConfirm({ title: "解除歸檔？", message: [`${b.cameraName} ${batchTitle(b)} 會回到「整理中」，標記與校正可以再修改。`], confirmLabel: "解除歸檔" }))) return;
+  if (!(await askConfirm({ title: "解除歸檔？", message: [`${siteName(b)} ${batchTitle(b)} 會回到「整理中」，標記與校正可以再修改。`], confirmLabel: "解除歸檔" }))) return;
   try {
     await api.batchAction(b.id, "reopen");
     toast("已解除歸檔。", "ok");
@@ -1658,11 +1661,11 @@ function openDeployment(id: string) {
               )
               template(v-else-if="view === 'files'")
                 NameMismatchPanel(
-                  v-if="nameRow && current?.cameraOverlayName"
+                  v-if="nameRow?.overlay.registeredName"
                   :key="nameRow.id"
                   :row="nameRow"
                   :deployment-id="deploymentId"
-                  :registered-name="current.cameraOverlayName"
+                  :registered-name="nameRow.overlay.registeredName"
                   :can-fix="canEdit && !currentLocked"
                   :anchor-el="nameAnchorEl"
                   @close="nameRow = null"
@@ -1697,9 +1700,9 @@ function openDeployment(id: string) {
                     template(v-if="canEdit") 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。點「可疑」篩選後，對該列按「校正時間」。
                     template(v-else) 有 {{ counts.SUSPECT }} 個檔案的時間看起來不對。你是「{{ ROLE_LABEL[role!] }}」，請通知有編輯權限的成員校正。
                   p.banner(v-if="nameMismatchCount" role="status")
-                    | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和「{{ current.cameraName }}」登錄的（{{ current.cameraOverlayName }}）不一樣， 可能是 SD 卡放錯布設，請確認。 
+                    | 有 {{ nameMismatchCount }} 個檔案畫面上的相機名稱和該批次相機登錄的（{{ registeredNames }}）不一樣， 可能是批次的相機選錯，或 SD 卡放錯布設，請確認。 
                     button.link(@click="filter = 'NAME_MISMATCH'") 只看這些檔案
-                    button.link(v-if="canEdit && !currentLocked && current.cameraOverlayName" @click="correctNameMismatch(nameMismatchRows)") 全部改成 {{ current.cameraOverlayName }}
+                    button.link(v-if="canEdit && !currentLocked && registeredNames" @click="correctNameMismatch(nameMismatchRows)") 全部改成 {{ registeredNames }}
                   nav.filters(aria-label="篩選")
                     button(
                       v-for="f in FILTERS.filter((x) => x.key !== 'NAME_MISMATCH' || counts.NAME_MISMATCH > 0 || filter === x.key)"
@@ -1726,7 +1729,6 @@ function openDeployment(id: string) {
                   :active-anchor-id="correcting?.id ?? null"
                   :active-overlay-id="editingOverlay?.id ?? null"
                   :active-name-id="nameRow?.id ?? null"
-                  :registered-name="current.cameraOverlayName ?? null"
                   @name-mismatch="startNameMismatch"
                   @play="playing = $event"
                   :compact="narrow && !fullTable"
