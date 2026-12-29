@@ -10,6 +10,7 @@ import StatusDot from "@/components/shared/StatusDot.vue";
 import { type BatchEdit, planBatchEdit } from "@/lib/batchEdit";
 import type { DateFieldState } from "@/lib/dates";
 import { CURATION_LABEL, batchTitle, rangeLabel, retrievalGroups } from "@/lib/batches";
+import { startDay } from "@/lib/tagging/batchPicker";
 import type { BatchAction } from "./BatchBar.vue";
 
 // The form pulls in Naive UI inputs and the date field: load it the first time someone edits.
@@ -29,9 +30,8 @@ const busy = ref(false);
 const note = ref<string | null>(null);
 const failed = ref<string | null>(null);
 
-// One inline question at a time: which batch, and what is being asked.
-const asking = reactive<{ id: string | null; action: "complete" | "archive" | null }>({ id: null, action: null });
-const askingAbout = (b: ProjectBatch, action: "complete" | "archive") => asking.id === b.id && asking.action === action;
+// One inline question at a time: the batch whose archiving is being confirmed.
+const asking = ref<string | null>(null);
 
 // One batch being renamed.
 const editing = reactive<{ id: string | null; name: string; retrievedOn: string | null; dayState: DateFieldState; startedOn: string | null; startState: DateFieldState; cameraId: string; tried: boolean; error: { field: "name" | "retrievedOn" | "startedOn" | "save"; message: string } | null }>({
@@ -55,7 +55,7 @@ async function act(b: ProjectBatch, action: BatchAction) {
   busy.value = true;
   failed.value = null;
   note.value = null;
-  asking.id = asking.action = null;
+  asking.value = null;
   try {
     await api.batchAction(b.id, action);
     note.value = `${siteName(b)} ${batchTitle(b)}：${{ complete: "已標記為完成", archive: "已歸檔", reopen: "已重新開啟，可以繼續標記" }[action]}。`;
@@ -73,22 +73,20 @@ function cameraChanged(b: ProjectBatch, text: string) {
   emit("changed");
 }
 
-function ask(b: ProjectBatch, action: "complete" | "archive") {
-  if (action === "complete" && b.untaggedEventCount === 0) void act(b, "complete");
-  else {
-    asking.id = b.id;
-    asking.action = action;
-  }
+function ask(b: ProjectBatch) {
+  asking.value = b.id;
 }
 
 function startEdit(b: ProjectBatch) {
   if (b.curation === "ARCHIVED" || !props.canEdit) return; // locked, or read-only: the server refuses it as well
   editing.id = b.id;
+  asking.value = null;
   editing.name = b.name ?? "";
   editing.retrievedOn = b.retrievedOn;
   editing.dayState = b.retrievedOn ? "valid" : "empty";
-  editing.startedOn = b.startedOn;
-  editing.startState = b.startedOn ? "valid" : "empty";
+  // older batches have none recorded: show the day the list shows, so it is there to correct
+  editing.startedOn = startDay(b);
+  editing.startState = editing.startedOn ? "valid" : "empty";
   editing.cameraId = b.cameraId;
   void loadCameras(b.deploymentId);
   editing.tried = false;
@@ -102,7 +100,7 @@ function cancelEdit() {
 async function saveEdit(b: ProjectBatch) {
   if (busy.value) return;
   editing.tried = true;
-  const plan: BatchEdit = planBatchEdit(b, { name: editing.name, retrievedOn: editing.retrievedOn, dayState: editing.dayState, startedOn: editing.startedOn, startState: editing.startState, cameraId: editing.cameraId });
+  const plan: BatchEdit = planBatchEdit({ ...b, startedOn: startDay(b) }, { name: editing.name, retrievedOn: editing.retrievedOn, dayState: editing.dayState, startedOn: editing.startedOn, startState: editing.startState, cameraId: editing.cameraId });
   if (plan.kind === "none") return cancelEdit();
   if (plan.kind === "error") {
     editing.error = { field: plan.field, message: plan.message };
@@ -134,7 +132,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
         | 批次整理 
         span.muted · {{ projectName }}
       button.link(@click="emit('close')") 關閉
-    p.muted.intro 一個批次是一台相機的一張 SD 卡。每次回收會依相機產生多個批次；各批次分開標記，標完按「標記完成」，確認無誤再「歸檔」。 歸檔後標記與時間校正會鎖住，需要時可以解鎖。
+    p.muted.intro 一個批次是一台相機的一張 SD 卡。每次回收會依相機產生多個批次；各批次分開標記，標完後在標記畫面按「標記完成」，確認無誤再回這裡「歸檔」。 歸檔後標記與時間校正會鎖住，需要時可以解鎖。
     p.ok(v-if="note" role="status") {{ note }}
     p.err(v-if="failed" role="alert") {{ failed }}
     p.muted.empty(v-if="!batches.length") 這個專案還沒有批次。匯入並指派布設後，每張 SD 卡會自動成為一個批次。
@@ -152,7 +150,8 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
               StatusDot(:tone="stateTone(b)") {{ b.curation === 'ARCHIVED' ? '已歸檔・已鎖定' : CURATION_LABEL[b.curation] }}
             .muted.small
               template(v-if="b.locationName") 相機 {{ b.cameraName }} ·
-              template(v-if="rangeLabel(b)") {{ rangeLabel(b) }} ·
+              template(v-if="startDay(b)") 起始日 {{ startDay(b) }} ·
+              template(v-if="rangeLabel(b)")  檔案 {{ rangeLabel(b) }} ·
               |  {{ b.mediaCount }} 個檔案 · {{ b.eventCount }} 個事件
             .prog(:title="`已標記 ${b.eventCount - b.untaggedEventCount} / ${b.eventCount}`")
               .track(
@@ -167,7 +166,7 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
                 template(v-if="b.untaggedEventCount") 待標 {{ b.untaggedEventCount }}
                 template(v-else-if="b.eventCount") 全部標完
                 template(v-else) 沒有事件
-            CameraMismatch(:batch="b" :can-edit="canEdit" @changed="cameraChanged(b, $event)")
+            CameraMismatch(v-if="editing.id !== b.id" :batch="b" :can-edit="canEdit" @changed="cameraChanged(b, $event)")
             BatchEditForm(
               v-if="editing.id === b.id"
               :batch="b"
@@ -184,33 +183,24 @@ const dayLabel = (day: string | null) => day ?? "尚未設定回收日";
               @save="saveEdit(b)"
               @cancel="cancelEdit"
             )
-            p.ask.small(v-if="askingAbout(b, 'complete')")
-              | 還有 {{ b.untaggedEventCount }} 個事件沒標記，仍要標記為完成？ 
-              button.primary(type="button" :disabled="busy" @click="act(b, 'complete')") 確定
-              button(type="button" @click="asking.id = asking.action = null") 取消
-            p.ask.small(v-if="askingAbout(b, 'archive')")
+            p.ask.small(v-if="asking === b.id")
               | 歸檔後這批的標記與時間校正會鎖住（之後可以解鎖）。要歸檔嗎？ 
               button.primary(type="button" :disabled="busy" @click="act(b, 'archive')") 確定
-              button(type="button" @click="asking.id = asking.action = null") 取消
-          .actions
+              button(type="button" @click="asking = null") 取消
+          //- while a batch is being edited only the form's own buttons are there, so nothing else is pressed by mistake
+          .actions(v-if="editing.id !== b.id")
             button(type="button" :class="{ 'btn btn--tag': b.curation !== 'ARCHIVED' && !(b.eventCount && !b.untaggedEventCount) }" @click="emit('open', b)") {{ b.curation === "ARCHIVED" ? "查看" : b.eventCount && !b.untaggedEventCount ? "檢視標記" : "開始標記" }}
             template(v-if="canEdit")
               button(
-                v-if="b.curation === 'IN_PROGRESS'"
-                type="button"
-                :disabled="busy"
-                @click="ask(b, 'complete')"
-              ) 標記完成
-              template(v-else-if="b.curation === 'COMPLETED'")
-                button.primary(type="button" :disabled="busy" @click="ask(b, 'archive')") 歸檔
-                button(type="button" :disabled="busy" @click="act(b, 'reopen')") 繼續標記
-              button(v-else type="button" :disabled="busy" @click="act(b, 'reopen')") 解鎖
-              button.link(
-                v-if="b.curation !== 'ARCHIVED' && editing.id !== b.id"
+                v-if="b.curation !== 'ARCHIVED'"
                 type="button"
                 :disabled="busy"
                 @click="startEdit(b)"
-              ) 改名／回收日
+              ) 修改批次資訊
+              template(v-if="b.curation === 'COMPLETED'")
+                button.primary(type="button" :disabled="busy" @click="ask(b)") 歸檔
+                button(type="button" :disabled="busy" @click="act(b, 'reopen')") 繼續標記
+              button(v-else-if="b.curation === 'ARCHIVED'" type="button" :disabled="busy" @click="act(b, 'reopen')") 解鎖
 </template>
 
 <style scoped>
